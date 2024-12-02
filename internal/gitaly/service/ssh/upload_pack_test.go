@@ -694,6 +694,14 @@ func testUploadPackSuccessful(t *testing.T, ctx context.Context, sidechannel boo
 func TestUploadPack_packObjectsHook(t *testing.T) {
 	t.Parallel()
 
+	if testhelper.IsWALEnabled() {
+		// When WAL is enabled, we can use ForceWALSync in gittest.CreateRepository to ensure that any pending changes are applied,
+		// but it leaves a cached snapshot of the repository, so the changes made by the gittest.WriteCommit are not visible.
+		// We could have used ForceSnapshotInvalidation to invalidate the cached snapshot, but since we are using a custom
+		// pack-objects hook, it would abort the ref updates.
+		t.Skip("Skipping test as we are using a custom pack-objects hook and ref updates to invalidate the cached snapshot are aborted by the hook.")
+	}
+
 	ctx := testhelper.Context(t)
 
 	filterDir := testhelper.TempDir(t)
@@ -722,7 +730,9 @@ func TestUploadPack_packObjectsHook(t *testing.T) {
 
 	cfg.SocketPath = runSSHServer(t, cfg)
 
-	repo, repoPath := gittest.CreateRepository(t, testhelper.Context(t), cfg)
+	repo, repoPath := gittest.CreateRepository(t, testhelper.Context(t), cfg, gittest.CreateRepositoryConfig{
+		SkipSnapshotInvalidation: true,
+	})
 	gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch(git.DefaultBranch))
 
 	localRepoPath := testhelper.TempDir(t)

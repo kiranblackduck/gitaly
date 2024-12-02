@@ -276,6 +276,14 @@ func testServerPostUploadPackWithSidechannelUsesPackObjectsHook(t *testing.T, ct
 }
 
 func testServerPostUploadPackUsesPackObjectsHook(t *testing.T, ctx context.Context, makeRequest requestMaker, opts ...testcfg.Option) {
+	if testhelper.IsWALEnabled() {
+		// When WAL is enabled, we can use ForceWALSync in gittest.CreateRepository to ensure that any pending changes are applied,
+		// but it leaves a cached snapshot of the repository, so the changes made by the gittest.WriteCommit are not visible.
+		// We could have used ForceSnapshotInvalidation to invalidate the cached snapshot, but since we are using a custom
+		// pack-objects hook, it would abort the ref updates.
+		t.Skip("Skipping test as we are using a custom pack-objects hook and ref updates to invalidate the cached snapshot are aborted by the hook.")
+	}
+
 	cfg := testcfg.Build(t, append(opts, testcfg.WithPackObjectsCacheEnabled())...)
 
 	outputPath := filepath.Join(cfg.BinDir, "output")
@@ -293,7 +301,9 @@ func testServerPostUploadPackUsesPackObjectsHook(t *testing.T, ctx context.Conte
 
 	cfg.SocketPath = runSmartHTTPServer(t, cfg)
 
-	repo, repoPath := gittest.CreateRepository(t, ctx, cfg)
+	repo, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
+		SkipSnapshotInvalidation: true,
+	})
 	oldHead := gittest.WriteCommit(t, cfg, repoPath)
 	newHead := gittest.WriteCommit(t, cfg, repoPath, gittest.WithParents(oldHead), gittest.WithBranch("master"))
 
