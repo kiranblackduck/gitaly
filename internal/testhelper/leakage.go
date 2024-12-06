@@ -25,6 +25,10 @@ func mustHaveNoGoroutines() {
 		// `init()` function. There is no way to stop this worker, so it will leak
 		// whenever we import the package.
 		goleak.IgnoreTopFunction("go.opencensus.io/stats/view.(*worker).start"),
+		// cloud.google.com/go/storage client leaves cached connections to improve performance,
+		// and idle connections are garbage collected within a reasonable timeframe.
+		// See https://github.com/googleapis/google-cloud-go/issues/10948 for more details.
+		goleak.IgnoreTopFunction("internal/poll.runtime_pollWait"),
 		// The backchannel code is somehow stock on closing its connections. I have no clue
 		// why that is, but we should investigate.
 		goleak.IgnoreTopFunction(PkgPath("internal/grpc/backchannel.clientHandshake.serve.func4")),
