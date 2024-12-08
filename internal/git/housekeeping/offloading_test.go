@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
@@ -273,4 +275,58 @@ func readObjectsFromPackFile(t *testing.T, ctx context.Context, cfg config.Cfg, 
 		objectOIDs = append(objectOIDs, git.ObjectID(obj.OID))
 	}
 	return objectOIDs
+}
+
+type mockOffloadingStorageClient struct {
+}
+
+// Upload of the mock client simulates an upload scenario where
+// the first two file uploads are successful,
+// but the third file upload results in an error, triggering the cancellation
+// of all subsequent uploads.
+func (r *mockOffloadingStorageClient) Upload(ctx context.Context, path string, bucketPrefix string) error {
+	fileNameSplit := strings.Split(path, ".")
+	fileSeqStr := fileNameSplit[1]
+	fileSeq, _ := strconv.Atoi(fileSeqStr)
+	signalCh := make(chan error)
+	go func() {
+		defer close(signalCh)
+
+		var delay time.Duration
+		if fileSeq <= 1 {
+			signalCh <- nil
+			return
+		} else if fileSeq == 2 {
+			delay = 200 * time.Millisecond
+		} else {
+			delay = 500 * time.Millisecond
+		}
+		// Use a ticker for the delay
+		ticker := time.NewTicker(delay)
+		defer ticker.Stop()
+
+		select {
+		case <-ticker.C:
+			signalCh <- fmt.Errorf("an error happened")
+		case <-ctx.Done():
+			fmt.Println("Context canceled during delay")
+			return
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("Context canceled, exiting...")
+			return nil
+		case s := <-signalCh:
+			return s
+		}
+	}
+}
+func (r *mockOffloadingStorageClient) TryDelete(ctx context.Context, bucketPrefix string, paths []string) {
+	// no-op
+}
+func (r *mockOffloadingStorageClient) HasObjects(ctx context.Context, bucketPrefix string) (bool, error) {
+	return false, nil
 }

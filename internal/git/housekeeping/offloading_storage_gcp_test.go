@@ -318,3 +318,62 @@ func teardownGcsEmulator(t *testing.T, client *gs.Client, svr *gcsemu.Server) {
 	require.NoError(t, err)
 	svr.Close()
 }
+
+func TestUploadToOffloadingStorage(t *testing.T) {
+
+	//ignorePoll := goleak.IgnoreTopFunction("internal/poll.runtime_pollWait")
+	//defer goleak.VerifyNone(t, ignorePoll)
+
+	t.Parallel()
+	ctx := testhelper.Context(t)
+	//cfg := testcfg.Build(t)
+
+	client, err := gs.NewClient(ctx)
+	require.NoError(t, err)
+	defer client.Close()
+	bucket := "blob_offloads"
+	//bucketClient := client.Bucket(bucket)
+	offloadingClient := NewOffloadingStorageGcpClient(client, bucket)
+
+	tempDirFrom := testhelper.TempDir(t)
+	var filesToUpload []string
+	for i := 0; i < 5; i++ {
+		suffix := "success"
+		if i%2 == 0 {
+			suffix = "error"
+		}
+		file := filepath.Join(tempDirFrom, fmt.Sprintf("file.%d.%s", i, suffix))
+		err := os.WriteFile(file, []byte("content"), 0644)
+		filesToUpload = append(filesToUpload, file)
+		require.NoError(t, err)
+	}
+
+	t.Run("fail if not empty", func(t *testing.T) {
+		_, err := UploadToOffloadingStorage(ctx, offloadingClient, tempDirFrom, "testing-not-empty")
+		require.Error(t, err)
+		//require.ElementsMatch(t, res.Succeeded, filesToUpload)
+		//offloadingClient.TryDelete(ctx, "testing", res.Succeeded)
+	})
+
+	t.Run("upload to real gcp", func(t *testing.T) {
+		res, err := UploadToOffloadingStorage(ctx, offloadingClient, tempDirFrom, "testing")
+		require.NoError(t, err)
+		require.ElementsMatch(t, res.Succeeded, filesToUpload)
+		offloadingClient.TryDelete(ctx, "testing", res.Succeeded)
+	})
+
+	t.Run("upload with customer uploader", func(t *testing.T) {
+		mockClient := mockOffloadingStorageClient{}
+		res, err := UploadToOffloadingStorage(ctx, &mockClient, tempDirFrom, "testing")
+		require.NoError(t, err)
+		fmt.Println("res.Succeeded: ", res.Succeeded)
+		fmt.Println("res.Failed: ", res.Failed)
+		fmt.Println("res.Cancelled: ", res.Cancelled)
+		require.ElementsMatch(t, res.Succeeded,
+			[]string{filepath.Join(tempDirFrom, "file.0.error"), filepath.Join(tempDirFrom, "file.1.success")})
+		require.ElementsMatch(t, res.Failed,
+			[]string{filepath.Join(tempDirFrom, "file.2.error")})
+		require.ElementsMatch(t, res.Cancelled,
+			[]string{filepath.Join(tempDirFrom, "file.3.success"), filepath.Join(tempDirFrom, "file.4.error")})
+	})
+}

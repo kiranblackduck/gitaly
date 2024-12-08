@@ -3,16 +3,17 @@ package housekeeping
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/transaction"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 )
 
 // OffloadingPromisorRemote is the name of the Git remote used for offloading.
@@ -145,3 +146,135 @@ func PerformRepackingForOffloading(ctx context.Context, repo *localrepo.Repo, fi
 
 	return nil
 }
+
+// OffloadingFileTransferResult is the result of uploading files to offloading storage
+type OffloadingFileTransferResult struct {
+	Succeeded []string
+	Failed    []string
+	Cancelled []string
+}
+
+// UploadToOffloadingStorage uploads all files from the specified fromPath to the offloading
+// bucket under the given toPrefix. If any file upload fails, the entire upload process
+// is cancelled. Additionally, any successfully uploaded files will be deleted as part of
+// the rollback process to ensure consistency.
+func UploadToOffloadingStorage(ctx context.Context, client OffloadingStorageClient,
+	fromPath, toPrefix string) (res OffloadingFileTransferResult, err error) {
+
+	var needRollback bool
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer func() {
+		if needRollback {
+			client.TryDelete(ctx, toPrefix, res.Succeeded)
+		}
+	}()
+
+	// Ensure the prefix is empty
+	hasObjects, err := client.HasObjects(ctx, toPrefix)
+	if err != nil {
+		return res, fmt.Errorf("check if offloading storage has objects: %w", err)
+	}
+	if hasObjects {
+		return res, fmt.Errorf("offloading storage has objects")
+	}
+
+	var filesToUpload []string
+	err = filepath.Walk(fromPath, func(path string, info fs.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			filesToUpload = append(filesToUpload, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return res, fmt.Errorf("walk path %s: %w", fromPath, err)
+	}
+
+	failedFileCh, successFileCh, canceledFileCh := make(chan string), make(chan string), make(chan string)
+
+	// We only have three pack files: .idx, .rev, and .pack.
+	// Hence, it is fine to use a separate goroutine for each file.
+	var wg sync.WaitGroup
+	type uploadResult struct {
+		path string
+		err  error
+	}
+	//resCh := make(chan error)
+
+	done := make(chan struct{})
+
+	for _, f := range filesToUpload {
+		wg.Add(1)
+		go func(path string) {
+			defer wg.Done()
+			err := client.Upload(ctx, path, toPrefix)
+			select {
+			case <-ctx.Done():
+				// cancel is detected, abort waiting for response
+				canceledFileCh <- path
+			default:
+				// Process result
+				if err != nil {
+					failedFileCh <- path
+				} else {
+					successFileCh <- path
+				}
+			}
+		}(f)
+	}
+
+	go func() {
+		wg.Wait()
+		close(failedFileCh)
+		close(successFileCh)
+		close(canceledFileCh)
+		close(done)
+	}()
+
+	// Processing uploading worker results
+	for {
+		select {
+		case f, ok := <-failedFileCh:
+			if !ok {
+				failedFileCh = nil
+				break
+			}
+			needRollback = true
+			cancel()
+			res.Failed = append(res.Failed, f)
+		case f, ok := <-successFileCh:
+			if !ok {
+				successFileCh = nil
+				break
+			}
+			res.Succeeded = append(res.Succeeded, f)
+		case f, ok := <-canceledFileCh:
+			if !ok {
+				canceledFileCh = nil
+				break
+			}
+			res.Cancelled = append(res.Cancelled, f)
+		case <-done:
+			// Ensure all channel are drained
+			if failedFileCh == nil && successFileCh == nil && canceledFileCh == nil {
+				return res, nil
+			}
+			//if resCh == nil && canceledFileCh == nil {
+			//	return res, nil
+			//}
+		}
+	}
+}
+
+// TODO downloading
+//func DownloadAndRemoveFromOffloadStorage(fromPrefix string, toPath string) error {
+//	return nil
+//}
+
+// TODO cleanup all the fmt.print
+// TODO this logic seem can be merged into UploadToOffloadingStorage
+// func uploadObject(ctx context.Context, bucketClient *gs.BucketHandle, path string, bucketPrefix string,
+//
