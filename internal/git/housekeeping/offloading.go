@@ -193,19 +193,11 @@ func UploadToOffloadingStorage(ctx context.Context, client OffloadingStorageClie
 		return res, fmt.Errorf("walk path %s: %w", fromPath, err)
 	}
 
-	failedFileCh, successFileCh, canceledFileCh := make(chan string), make(chan string), make(chan string)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
 
 	// We only have three pack files: .idx, .rev, and .pack.
 	// Hence, it is fine to use a separate goroutine for each file.
-	var wg sync.WaitGroup
-	type uploadResult struct {
-		path string
-		err  error
-	}
-	//resCh := make(chan error)
-
-	done := make(chan struct{})
-
 	for _, f := range filesToUpload {
 		wg.Add(1)
 		go func(path string) {
@@ -213,68 +205,76 @@ func UploadToOffloadingStorage(ctx context.Context, client OffloadingStorageClie
 			err := client.Upload(ctx, path, toPrefix)
 			select {
 			case <-ctx.Done():
-				// cancel is detected, abort waiting for response
-				canceledFileCh <- path
+				mu.Lock()
+				res.Cancelled = append(res.Cancelled, f)
+				mu.Unlock()
 			default:
 				// Process result
+				mu.Lock()
 				if err != nil {
-					failedFileCh <- path
+					res.Failed = append(res.Failed, f)
+					needRollback = true
+					cancel()
 				} else {
-					successFileCh <- path
+					res.Succeeded = append(res.Succeeded, f)
 				}
+				mu.Unlock()
 			}
 		}(f)
 	}
 
-	go func() {
-		wg.Wait()
-		close(failedFileCh)
-		close(successFileCh)
-		close(canceledFileCh)
-		close(done)
-	}()
+	wg.Wait()
+	return res, nil
 
-	// Processing uploading worker results
-	for {
-		select {
-		case f, ok := <-failedFileCh:
-			if !ok {
-				failedFileCh = nil
-				break
-			}
-			needRollback = true
-			cancel()
-			res.Failed = append(res.Failed, f)
-		case f, ok := <-successFileCh:
-			if !ok {
-				successFileCh = nil
-				break
-			}
-			res.Succeeded = append(res.Succeeded, f)
-		case f, ok := <-canceledFileCh:
-			if !ok {
-				canceledFileCh = nil
-				break
-			}
-			res.Cancelled = append(res.Cancelled, f)
-		case <-done:
-			// Ensure all channel are drained
-			if failedFileCh == nil && successFileCh == nil && canceledFileCh == nil {
-				return res, nil
-			}
-			//if resCh == nil && canceledFileCh == nil {
-			//	return res, nil
-			//}
-		}
-	}
 }
 
 // TODO downloading
-//func DownloadAndRemoveFromOffloadStorage(fromPrefix string, toPath string) error {
-//	return nil
-//}
+// Downloading will not remove from bucket, becuase this process is run in staging fomr commit
+// it is possible that commit is not commited or apply failure. It is when the commit is successful
+// we can remove the files from bucket.
+func DownloadFromOffloadStorage(ctx context.Context, client OffloadingStorageClient,
+	fromPrefix string, toPath string) (res OffloadingFileTransferResult, err error) {
+	objectsToDownload, err := client.List(ctx, fromPrefix)
+	if err != nil {
+		return res, fmt.Errorf("list objects: %w", err)
+	}
+	if len(objectsToDownload) == 0 {
+		return res, fmt.Errorf("no objects to download")
+	}
 
-// TODO cleanup all the fmt.print
-// TODO this logic seem can be merged into UploadToOffloadingStorage
-// func uploadObject(ctx context.Context, bucketClient *gs.BucketHandle, path string, bucketPrefix string,
-//
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+
+	for _, f := range objectsToDownload {
+		wg.Add(1)
+		go func(path string) {
+			defer wg.Done()
+			destFile := filepath.Join(toPath, filepath.Base(f))
+			err := client.Download(ctx, f, destFile)
+			select {
+			case <-ctx.Done():
+				mu.Lock()
+				res.Cancelled = append(res.Cancelled, f)
+				mu.Unlock()
+			default:
+				// Process result
+				mu.Lock()
+				if err != nil {
+					cancel()
+					res.Failed = append(res.Failed, f)
+				} else {
+					res.Succeeded = append(res.Succeeded, f)
+				}
+				mu.Unlock()
+			}
+		}(f)
+	}
+
+	wg.Wait()
+	if len(res.Succeeded) != len(objectsToDownload) {
+		return res, fmt.Errorf("downloading from offloading storage failed")
+	}
+	return res, nil
+}

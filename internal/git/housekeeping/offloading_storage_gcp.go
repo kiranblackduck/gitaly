@@ -21,6 +21,8 @@ type OffloadingStorageClient interface {
 	Upload(ctx context.Context, path string, bucketPrefix string) error
 	TryDelete(ctx context.Context, bucketPrefix string, objects []string) map[string]error
 	HasObjects(ctx context.Context, bucketPrefix string) (bool, error)
+	List(ctx context.Context, bucketPrefix string) ([]string, error)
+	Download(ctx context.Context, bucketPath string, localPath string) error
 }
 
 // OffloadingStorageGcpClient is the implementation of OffloadingStorageClient for GCP.
@@ -186,4 +188,45 @@ func (r *OffloadingStorageGcpClient) List(ctx context.Context, bucketPrefix stri
 
 		objects = append(objects, filepath.Base(attrs.Name))
 	}
+}
+
+// TODO Download
+func (r *OffloadingStorageGcpClient) Download(ctx context.Context, bucketPath string, localPath string) error {
+	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
+	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
+	// retry count and will continue retrying until the context is explicitly canceled.
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+
+	file, err := os.Create(localPath)
+	if err != nil {
+		return fmt.Errorf("create file: %w", err)
+	}
+
+	o := r.bucketClient.Object(bucketPath).Retryer(
+		// Use WithBackoff to control the timing of the exponential backoff.
+		gs.WithBackoff(gax.Backoff{
+			Max: 3 * time.Second,
+		}),
+		// We use preconditions when uploading objects to prevent race conditions.
+		// This approach is categorized as "Conditionally idempotent" based on the guidelines at:
+		// https://cloud.google.com/storage/docs/retry-strategy#idempotency-operations
+		gs.WithPolicy(gs.RetryAlways),
+	)
+
+	rc, err := o.NewReader(ctx)
+	if err != nil {
+		return fmt.Errorf("create object reader: %w", err)
+	}
+	_, err = io.Copy(file, rc)
+	if err != nil {
+		return fmt.Errorf("copy local file to object writer: %w", err)
+	}
+	if err := rc.Close(); err != nil {
+		return fmt.Errorf("close object reader: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close local file: %w", err)
+	}
+	return nil
 }

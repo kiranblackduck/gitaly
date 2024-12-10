@@ -271,6 +271,13 @@ func TestOffloadingStorageGcpClient_HasObjects(t *testing.T) {
 	})
 }
 
+// TODO
+func TestOffloadingStorageGcpClient_Download(t *testing.T) {
+	// TODO download from emulator
+	// Download from nothing
+	// Download where file can't already exist
+}
+
 // setupGcsEmulator sets up an in-memory Google bucket emulator
 func setupGcsEmulator(t *testing.T, ctx context.Context) (*gs.Client, *gcsemu.Server) {
 	svr, err := gcsemu.NewServer("localhost:0", gcsemu.Options{})
@@ -351,8 +358,6 @@ func TestUploadToOffloadingStorage(t *testing.T) {
 	t.Run("fail if not empty", func(t *testing.T) {
 		_, err := UploadToOffloadingStorage(ctx, offloadingClient, tempDirFrom, "testing-not-empty")
 		require.Error(t, err)
-		//require.ElementsMatch(t, res.Succeeded, filesToUpload)
-		//offloadingClient.TryDelete(ctx, "testing", res.Succeeded)
 	})
 
 	t.Run("upload to real gcp", func(t *testing.T) {
@@ -375,5 +380,13 @@ func TestUploadToOffloadingStorage(t *testing.T) {
 			[]string{filepath.Join(tempDirFrom, "file.2.error")})
 		require.ElementsMatch(t, res.Cancelled,
 			[]string{filepath.Join(tempDirFrom, "file.3.success"), filepath.Join(tempDirFrom, "file.4.error")})
+		// TODO test roolback
 	})
+
+}
+
+// TODO
+func TestDownloadFromOffloadingStorage(t *testing.T) {
+	// TODO emulaotr
+	// customer downloader then there is error
 }

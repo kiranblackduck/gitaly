@@ -324,9 +324,54 @@ func (r *mockOffloadingStorageClient) Upload(ctx context.Context, path string, b
 		}
 	}
 }
-func (r *mockOffloadingStorageClient) TryDelete(ctx context.Context, bucketPrefix string, paths []string) {
-	// no-op
+func (r *mockOffloadingStorageClient) TryDelete(ctx context.Context, bucketPrefix string, paths []string) map[string]error {
+	return nil
 }
 func (r *mockOffloadingStorageClient) HasObjects(ctx context.Context, bucketPrefix string) (bool, error) {
 	return false, nil
+}
+func (r *mockOffloadingStorageClient) List(ctx context.Context, bucketPrefix string) ([]string, error) {
+	return nil, nil
+}
+
+// TODO add doc
+func (r *mockOffloadingStorageClient) Download(ctx context.Context, bucketPath string, localPath string) error {
+	fileNameSplit := strings.Split(bucketPath, ".")
+	fileSeqStr := fileNameSplit[1]
+	fileSeq, _ := strconv.Atoi(fileSeqStr)
+	signalCh := make(chan error)
+	go func() {
+		defer close(signalCh)
+
+		var delay time.Duration
+		if fileSeq <= 1 {
+			signalCh <- nil
+			return
+		} else if fileSeq == 2 {
+			delay = 200 * time.Millisecond
+		} else {
+			delay = 500 * time.Millisecond
+		}
+		// Use a ticker for the delay
+		ticker := time.NewTicker(delay)
+		defer ticker.Stop()
+
+		select {
+		case <-ticker.C:
+			signalCh <- fmt.Errorf("an error happened")
+		case <-ctx.Done():
+			fmt.Println("Context canceled during delay")
+			return
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("Context canceled, exiting...")
+			return nil
+		case s := <-signalCh:
+			return s
+		}
+	}
 }
