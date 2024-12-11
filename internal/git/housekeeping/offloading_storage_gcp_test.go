@@ -453,7 +453,25 @@ func TestDownloadFromOffloadingStorage(t *testing.T) {
 		_, err := DownloadFromOffloadStorage(ctx, offloadingClient, "nonexistent", localDir)
 		require.Error(t, err)
 	})
-	// customer downloader then there is error
+
+	t.Run("Empty folder", func(t *testing.T) {
+		prefix := "test-has-objects-empty-folder"
+		localDir := testhelper.TempDir(t)
+
+		contentType := `inode/directory`
+		obj := offloadingClient.bucketClient.Object(prefix)
+		writer := obj.NewWriter(ctx)
+		writer.ObjectAttrs.ContentType = contentType
+		_, err := writer.Write(nil)
+		require.NoError(t, err)
+		err = writer.Close()
+		require.NoError(t, err)
+
+		// Validate uploaded files
+		_, err = DownloadFromOffloadStorage(ctx, offloadingClient, prefix, localDir)
+		require.Error(t, err)
+
+	})
 
 	t.Run("download with customer downloader", func(t *testing.T) {
 		bucket := testhelper.TempDir(t)
