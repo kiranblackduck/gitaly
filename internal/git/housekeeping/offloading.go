@@ -166,6 +166,8 @@ func UploadToOffloadingStorage(ctx context.Context, client OffloadingStorageClie
 	defer cancel()
 	defer func() {
 		if needRollback {
+			// TODO we need to be strict on res.Succeeded here
+			// is it with fileDirectory or just file base.
 			client.TryDelete(ctx, toPrefix, res.Succeeded)
 		}
 	}()

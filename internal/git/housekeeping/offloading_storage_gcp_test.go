@@ -358,19 +358,23 @@ func teardownGcsEmulator(t *testing.T, client *gs.Client, svr *gcsemu.Server) {
 
 func TestUploadToOffloadingStorage(t *testing.T) {
 
-	//ignorePoll := goleak.IgnoreTopFunction("internal/poll.runtime_pollWait")
-	//defer goleak.VerifyNone(t, ignorePoll)
-
 	t.Parallel()
 	ctx := testhelper.Context(t)
-	//cfg := testcfg.Build(t)
 
-	client, err := gs.NewClient(ctx)
-	require.NoError(t, err)
-	defer client.Close()
+	client, svr := setupGcsEmulator(t, ctx)
+	defer teardownGcsEmulator(t, client, svr)
 	bucket := "blob_offloads"
-	//bucketClient := client.Bucket(bucket)
 	offloadingClient := NewOffloadingStorageGcpClient(client, bucket)
+
+	// Create a placeholder object first. This is because the emulator behaves
+	// differently from a real GCP bucket. It requires storing something to ensure
+	// the bucket's existence. Without this placeholder, operations like "No existing prefix"
+	// and "Empty prefix" may fail with an error indicating the bucket does not exist.
+	// In contrast, a real GCP bucket would return no error and simply provide an empty result.
+	// To ensure the test behaves consistently with a real GCP environment, we add
+	// placeholder data here to confirm the bucket's existence.
+	prefix := "test-list-to-create-bucket"
+	createObjectsInOffloadingStorage(t, ctx, offloadingClient, prefix, []string{"i-am-just-a-place-holder.txt"})
 
 	tempDirFrom := testhelper.TempDir(t)
 	var filesToUpload []string
@@ -386,7 +390,10 @@ func TestUploadToOffloadingStorage(t *testing.T) {
 	}
 
 	t.Run("fail if not empty", func(t *testing.T) {
-		_, err := UploadToOffloadingStorage(ctx, offloadingClient, tempDirFrom, "testing-not-empty")
+		nonEmptyPrefix := "testing-not-empty"
+		createObjectsInOffloadingStorage(t, ctx, offloadingClient, nonEmptyPrefix, []string{"obj1.txt"})
+
+		_, err := UploadToOffloadingStorage(ctx, offloadingClient, tempDirFrom, nonEmptyPrefix)
 		require.Error(t, err)
 	})
 
@@ -399,19 +406,23 @@ func TestUploadToOffloadingStorage(t *testing.T) {
 	})
 
 	t.Run("upload with customer uploader", func(t *testing.T) {
-		mockClient := mockOffloadingStorageClient{}
-		res, err := UploadToOffloadingStorage(ctx, &mockClient, tempDirFrom, "testing")
+		bucket := testhelper.TempDir(t)
+		mockClient := newMockOffloadingStorageClient(t, bucket)
+		res, err := UploadToOffloadingStorage(ctx, mockClient, tempDirFrom, "testing")
 		require.NoError(t, err)
-		fmt.Println("res.Succeeded: ", res.Succeeded)
-		fmt.Println("res.Failed: ", res.Failed)
-		fmt.Println("res.Cancelled: ", res.Cancelled)
+		//fmt.Println("res.Succeeded: ", res.Succeeded)
+		//fmt.Println("res.Failed: ", res.Failed)
+		//fmt.Println("res.Cancelled: ", res.Cancelled)
 		require.ElementsMatch(t, res.Succeeded,
 			[]string{filepath.Join(tempDirFrom, "file.0.error"), filepath.Join(tempDirFrom, "file.1.success")})
 		require.ElementsMatch(t, res.Failed,
 			[]string{filepath.Join(tempDirFrom, "file.2.error")})
 		require.ElementsMatch(t, res.Cancelled,
 			[]string{filepath.Join(tempDirFrom, "file.3.success"), filepath.Join(tempDirFrom, "file.4.error")})
-		// TODO test roolback
+
+		hasObjects, err := mockClient.HasObjects(ctx, "testing")
+		require.NoError(t, err)
+		require.False(t, hasObjects)
 	})
 
 }

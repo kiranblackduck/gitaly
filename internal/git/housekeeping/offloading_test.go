@@ -3,10 +3,12 @@ package housekeeping
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -278,6 +280,20 @@ func readObjectsFromPackFile(t *testing.T, ctx context.Context, cfg config.Cfg, 
 }
 
 type mockOffloadingStorageClient struct {
+	t      *testing.T
+	bucket string
+	once   sync.Once
+}
+
+func newMockOffloadingStorageClient(t *testing.T, bucket string) *mockOffloadingStorageClient {
+	tmp := testhelper.TempDir(t)
+	err := os.MkdirAll(filepath.Join(tmp, bucket), 0750)
+	require.NoError(t, err)
+	return &mockOffloadingStorageClient{
+		bucket: bucket,
+		t:      t,
+		once:   sync.Once{},
+	}
 }
 
 // Upload of the mock client simulates an upload scenario where
@@ -285,6 +301,11 @@ type mockOffloadingStorageClient struct {
 // but the third file upload results in an error, triggering the cancellation
 // of all subsequent uploads.
 func (r *mockOffloadingStorageClient) Upload(ctx context.Context, path string, bucketPrefix string) error {
+	r.once.Do(func() {
+		err := os.MkdirAll(filepath.Join(r.bucket, bucketPrefix), 0750)
+		require.NoError(r.t, err)
+	})
+	base := filepath.Base(path)
 	fileNameSplit := strings.Split(path, ".")
 	fileSeqStr := fileNameSplit[1]
 	fileSeq, _ := strconv.Atoi(fileSeqStr)
@@ -294,6 +315,12 @@ func (r *mockOffloadingStorageClient) Upload(ctx context.Context, path string, b
 
 		var delay time.Duration
 		if fileSeq <= 1 {
+			//err := os.WriteFile(filepath.Join(r.bucket, bucketPrefix, base), []byte("mockOffloadingStorageClient"), 0o666)
+			input, err := os.ReadFile(path)
+			require.NoError(r.t, err)
+
+			err = os.WriteFile(filepath.Join(r.bucket, bucketPrefix, base), input, 0644)
+			require.NoError(r.t, err)
 			signalCh <- nil
 			return
 		} else if fileSeq == 2 {
@@ -309,7 +336,7 @@ func (r *mockOffloadingStorageClient) Upload(ctx context.Context, path string, b
 		case <-ticker.C:
 			signalCh <- fmt.Errorf("an error happened")
 		case <-ctx.Done():
-			fmt.Println("Context canceled during delay")
+			//r.t.Log("Context canceled during delay")
 			return
 		}
 	}()
@@ -317,21 +344,65 @@ func (r *mockOffloadingStorageClient) Upload(ctx context.Context, path string, b
 	for {
 		select {
 		case <-ctx.Done():
-			fmt.Println("Context canceled, exiting...")
 			return nil
 		case s := <-signalCh:
 			return s
 		}
 	}
 }
-func (r *mockOffloadingStorageClient) TryDelete(ctx context.Context, bucketPrefix string, paths []string) map[string]error {
-	return nil
+func (r *mockOffloadingStorageClient) TryDelete(ctx context.Context, bucketPrefix string, objects []string) map[string]error {
+	res := make(map[string]error)
+	for _, object := range objects {
+		err := os.Remove(filepath.Join(r.bucket, bucketPrefix, filepath.Base(object)))
+		if err != nil {
+			res[object] = err
+		} else {
+			res[object] = nil
+		}
+	}
+	return res
 }
 func (r *mockOffloadingStorageClient) HasObjects(ctx context.Context, bucketPrefix string) (bool, error) {
+	count := 0
+	if _, err := os.Stat(filepath.Join(r.bucket, bucketPrefix)); os.IsNotExist(err) {
+		// not exist
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	err := filepath.WalkDir(filepath.Join(r.bucket, bucketPrefix), func(path string, file fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !file.IsDir() {
+			count++
+		}
+
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return true, nil
+	}
 	return false, nil
 }
 func (r *mockOffloadingStorageClient) List(ctx context.Context, bucketPrefix string) ([]string, error) {
-	return nil, nil
+	var res []string
+	err := filepath.WalkDir(filepath.Join(r.bucket, bucketPrefix), func(path string, file fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !file.IsDir() {
+			res = append(res, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // TODO add doc
@@ -342,7 +413,6 @@ func (r *mockOffloadingStorageClient) Download(ctx context.Context, bucketPath s
 	signalCh := make(chan error)
 	go func() {
 		defer close(signalCh)
-
 		var delay time.Duration
 		if fileSeq <= 1 {
 			signalCh <- nil
