@@ -3,16 +3,17 @@ package housekeeping
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/transaction"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 )
 
 // OffloadingPromisorRemote is the name of the Git remote used for offloading.
@@ -144,4 +145,138 @@ func PerformRepackingForOffloading(ctx context.Context, repo *localrepo.Repo, fi
 	}
 
 	return nil
+}
+
+// OffloadingFileTransferResult is the result of uploading files to offloading storage
+type OffloadingFileTransferResult struct {
+	Succeeded []string
+	Failed    []string
+	Cancelled []string
+}
+
+// UploadToOffloadingStorage uploads all files from the specified fromPath to the offloading
+// bucket under the given toPrefix. If any file upload fails, the entire upload process
+// is cancelled. Additionally, any successfully uploaded files will be deleted as part of
+// the rollback process to ensure consistency.
+func UploadToOffloadingStorage(ctx context.Context, client OffloadingStorageClient,
+	fromPath, toPrefix string) (res OffloadingFileTransferResult, err error) {
+
+	var needRollback bool
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer func() {
+		if needRollback {
+			// TODO we need to be strict on res.Succeeded here
+			// is it with fileDirectory or just file base.
+			client.TryDelete(ctx, toPrefix, res.Succeeded)
+		}
+	}()
+
+	// Ensure the prefix is empty
+	hasObjects, err := client.HasObjects(ctx, toPrefix)
+	if err != nil {
+		return res, fmt.Errorf("check if offloading storage has objects: %w", err)
+	}
+	if hasObjects {
+		return res, fmt.Errorf("offloading storage has objects")
+	}
+
+	var filesToUpload []string
+	err = filepath.Walk(fromPath, func(path string, info fs.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			filesToUpload = append(filesToUpload, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return res, fmt.Errorf("walk path %s: %w", fromPath, err)
+	}
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+
+	// We only have three pack files: .idx, .rev, and .pack.
+	// Hence, it is fine to use a separate goroutine for each file.
+	for _, f := range filesToUpload {
+		wg.Add(1)
+		go func(path string) {
+			defer wg.Done()
+			err := client.Upload(ctx, path, toPrefix)
+			select {
+			case <-ctx.Done():
+				mu.Lock()
+				res.Cancelled = append(res.Cancelled, f)
+				mu.Unlock()
+			default:
+				// Process result
+				mu.Lock()
+				if err != nil {
+					res.Failed = append(res.Failed, f)
+					needRollback = true
+					cancel()
+				} else {
+					res.Succeeded = append(res.Succeeded, f)
+				}
+				mu.Unlock()
+			}
+		}(f)
+	}
+
+	wg.Wait()
+	return res, nil
+
+}
+
+// TODO downloading
+// Downloading will not remove from bucket, becuase this process is run in staging fomr commit
+// it is possible that commit is not commited or apply failure. It is when the commit is successful
+// we can remove the files from bucket.
+func DownloadFromOffloadStorage(ctx context.Context, client OffloadingStorageClient,
+	fromPrefix string, toPath string) (res OffloadingFileTransferResult, err error) {
+	objectsToDownload, err := client.List(ctx, fromPrefix)
+	if err != nil {
+		return res, fmt.Errorf("list objects: %w", err)
+	}
+	if len(objectsToDownload) == 0 {
+		return res, fmt.Errorf("no objects to download")
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+
+	for _, f := range objectsToDownload {
+		wg.Add(1)
+		go func(path string) {
+			defer wg.Done()
+			destFile := filepath.Join(toPath, filepath.Base(f))
+			err := client.Download(ctx, filepath.Join(fromPrefix, f), destFile)
+			select {
+			case <-ctx.Done():
+				mu.Lock()
+				res.Cancelled = append(res.Cancelled, f)
+				mu.Unlock()
+			default:
+				// Process result
+				mu.Lock()
+				if err != nil {
+					cancel()
+					res.Failed = append(res.Failed, f)
+				} else {
+					res.Succeeded = append(res.Succeeded, f)
+				}
+				mu.Unlock()
+			}
+		}(f)
+	}
+
+	wg.Wait()
+	if len(res.Succeeded) != len(objectsToDownload) {
+		return res, fmt.Errorf("downloading from offloading storage failed")
+	}
+	return res, nil
 }
