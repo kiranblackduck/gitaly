@@ -190,20 +190,20 @@ func (r *OffloadingStorageGcpClient) List(ctx context.Context, bucketPrefix stri
 	}
 }
 
-// TODO Download
-func (r *OffloadingStorageGcpClient) Download(ctx context.Context, bucketPath string, localPath string) error {
+// Download downloads a single object from the specified bucketPath to local path.
+func (r *OffloadingStorageGcpClient) Download(ctx context.Context, bucketFullPath string, localFullPath string) error {
 	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
 	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
 	// retry count and will continue retrying until the context is explicitly canceled.
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	file, err := os.Create(localPath)
+	file, err := os.Create(localFullPath)
 	if err != nil {
 		return fmt.Errorf("create file: %w", err)
 	}
 
-	o := r.bucketClient.Object(bucketPath).Retryer(
+	o := r.bucketClient.Object(bucketFullPath).Retryer(
 		// Use WithBackoff to control the timing of the exponential backoff.
 		gs.WithBackoff(gax.Backoff{
 			Max: 3 * time.Second,

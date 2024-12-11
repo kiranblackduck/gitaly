@@ -271,11 +271,41 @@ func TestOffloadingStorageGcpClient_HasObjects(t *testing.T) {
 	})
 }
 
-// TODO
 func TestOffloadingStorageGcpClient_Download(t *testing.T) {
-	// TODO download from emulator
-	// Download from nothing
-	// Download where file can't already exist
+	t.Parallel()
+	ctx := testhelper.Context(t)
+
+	client, svr := setupGcsEmulator(t, ctx)
+	defer teardownGcsEmulator(t, client, svr)
+	bucket := "test-bucket"
+	offloadingClient := NewOffloadingStorageGcpClient(client, bucket)
+
+	prefix := "test-download"
+	filesToUpload := []string{"obj1.txt", "obj2.txt"}
+	createObjectsInOffloadingStorage(t, ctx, offloadingClient, prefix, filesToUpload)
+
+	t.Run("Download existing objects", func(t *testing.T) {
+		localDir := testhelper.TempDir(t)
+		filesToDownload := []string{"obj1.txt", "obj2.txt"}
+		for _, file := range filesToDownload {
+			err := offloadingClient.Download(ctx, filepath.Join(prefix, file), filepath.Join(localDir, file))
+			require.NoError(t, err)
+			require.FileExists(t, filepath.Join(localDir, file))
+		}
+	})
+
+	t.Run("Download nonexistent objects", func(t *testing.T) {
+		localDir := testhelper.TempDir(t)
+		err := offloadingClient.Download(ctx, filepath.Join(prefix, "i-dont-exist"), filepath.Join(localDir, "i-dont-exist"))
+		require.Error(t, err)
+	})
+
+	t.Run("Download nonexistent folder", func(t *testing.T) {
+		prefix := "test-download-nonexistent-folder"
+		localDir := testhelper.TempDir(t)
+		err := offloadingClient.Download(ctx, filepath.Join(prefix, "obj1.txt"), filepath.Join(localDir, "obj1.txt"))
+		require.Error(t, err)
+	})
 }
 
 // setupGcsEmulator sets up an in-memory Google bucket emulator
@@ -360,6 +390,7 @@ func TestUploadToOffloadingStorage(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	// TODO change to emulator
 	t.Run("upload to real gcp", func(t *testing.T) {
 		res, err := UploadToOffloadingStorage(ctx, offloadingClient, tempDirFrom, "testing")
 		require.NoError(t, err)
