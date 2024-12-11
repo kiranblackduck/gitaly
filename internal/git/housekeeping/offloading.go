@@ -254,7 +254,7 @@ func DownloadFromOffloadStorage(ctx context.Context, client OffloadingStorageCli
 		go func(path string) {
 			defer wg.Done()
 			destFile := filepath.Join(toPath, filepath.Base(f))
-			err := client.Download(ctx, f, destFile)
+			err := client.Download(ctx, filepath.Join(fromPrefix, f), destFile)
 			select {
 			case <-ctx.Done():
 				mu.Lock()

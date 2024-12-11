@@ -398,7 +398,7 @@ func TestUploadToOffloadingStorage(t *testing.T) {
 	})
 
 	// TODO change to emulator
-	t.Run("upload to real gcp", func(t *testing.T) {
+	t.Run("upload to emulator", func(t *testing.T) {
 		res, err := UploadToOffloadingStorage(ctx, offloadingClient, tempDirFrom, "testing")
 		require.NoError(t, err)
 		require.ElementsMatch(t, res.Succeeded, filesToUpload)
@@ -429,6 +429,66 @@ func TestUploadToOffloadingStorage(t *testing.T) {
 
 // TODO
 func TestDownloadFromOffloadingStorage(t *testing.T) {
+
+	t.Parallel()
+	ctx := testhelper.Context(t)
+
+	client, svr := setupGcsEmulator(t, ctx)
+	defer teardownGcsEmulator(t, client, svr)
+	bucket := "test-download-from-offloading-storage"
+	offloadingClient := NewOffloadingStorageGcpClient(client, bucket)
+
+	prefix := "test-download"
+	filesToUpload := []string{"obj1.txt", "obj2.txt"}
+	createObjectsInOffloadingStorage(t, ctx, offloadingClient, prefix, filesToUpload)
 	// TODO emulaotr
+	t.Run("can download", func(t *testing.T) {
+		localDir := testhelper.TempDir(t)
+		_, err := DownloadFromOffloadStorage(ctx, offloadingClient, prefix, localDir)
+		require.NoError(t, err)
+	})
+
+	t.Run("nonexistent dir", func(t *testing.T) {
+		localDir := testhelper.TempDir(t)
+		_, err := DownloadFromOffloadStorage(ctx, offloadingClient, "nonexistent", localDir)
+		require.Error(t, err)
+	})
 	// customer downloader then there is error
+
+	t.Run("download with customer downloader", func(t *testing.T) {
+		bucket := testhelper.TempDir(t)
+		prefix := "test-download-with-customer-downloader"
+		bucketDir := filepath.Join(bucket, prefix)
+		err := os.MkdirAll(bucketDir, 0750)
+		require.NoError(t, err)
+
+		// Fake write to bucket
+		for i := 0; i < 5; i++ {
+			suffix := "success"
+			if i%2 == 0 {
+				suffix = "error"
+			}
+			file := filepath.Join(bucketDir, fmt.Sprintf("file.%d.%s", i, suffix))
+			err := os.WriteFile(file, []byte("content"), 0644)
+			require.NoError(t, err)
+		}
+
+		localDir := testhelper.TempDir(t)
+		mockClient := newMockOffloadingStorageClient(t, bucket)
+
+		res, err := DownloadFromOffloadStorage(ctx, mockClient, prefix, localDir)
+		require.Error(t, err)
+
+		require.ElementsMatch(t, res.Succeeded,
+			[]string{filepath.Join(bucketDir, "file.0.error"), filepath.Join(bucketDir, "file.1.success")})
+		require.ElementsMatch(t, res.Failed,
+			[]string{filepath.Join(bucketDir, "file.2.error")})
+		require.ElementsMatch(t, res.Cancelled,
+			[]string{filepath.Join(bucketDir, "file.3.success"), filepath.Join(bucketDir, "file.4.error")})
+
+		// Object on the bucket should not be deleted
+		hasObjects, err := mockClient.HasObjects(ctx, prefix)
+		require.NoError(t, err)
+		require.True(t, hasObjects)
+	})
 }
