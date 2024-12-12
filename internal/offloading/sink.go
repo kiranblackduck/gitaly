@@ -1,0 +1,274 @@
+package offloading
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"gocloud.dev/blob"
+	"google.golang.org/api/iterator"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	_ "gocloud.dev/blob/azureblob" // register Azure driver
+	_ "gocloud.dev/blob/fileblob"  // register file driver
+	_ "gocloud.dev/blob/gcsblob"   // register Google Cloud driver
+	_ "gocloud.dev/blob/memblob"   // register in-memory driver
+	_ "gocloud.dev/blob/s3blob"
+)
+
+// Sink is a wrapper around the storage bucket used for uploading/downloading packfiles
+type Sink struct {
+	//sink    *backup.Sink
+	timeout time.Duration
+	bucket  *blob.Bucket
+	// retry
+}
+
+// NewSink creates a Sink from the given parameters.
+func NewSink(ctx context.Context, uri string, timeout time.Duration) (*Sink, error) {
+	//sink, err := backup.ResolveSink(ctx, uri)
+	bucket, err := blob.OpenBucket(ctx, uri)
+	if err != nil {
+		return nil, fmt.Errorf("open bucket: %w", err)
+	}
+	return &Sink{
+		//sink:    sink,
+		timeout: timeout,
+		bucket:  bucket,
+	}, nil
+}
+
+// Offload
+
+// Rehydrate
+
+// upload just upload one single file to the bucket
+func (r *Sink) Upload(ctx context.Context, fullFilePath string, prefix string) (returnErr error) {
+	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
+	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
+	// retry count and will continue retrying until the context is explicitly canceled.
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+
+	file, err := os.Open(fullFilePath)
+	defer func() {
+		if err := file.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close local file writer: %w", err))
+		}
+	}()
+	if err != nil {
+		return fmt.Errorf("open file: %w", err)
+	}
+
+	objectKey := fmt.Sprintf("%s/%s", prefix, filepath.Base(fullFilePath))
+	if err := r.bucket.Upload(ctx, objectKey, file, &blob.WriterOptions{
+		// 'no-store' - we don't want the backup to be cached as the content could be changed,
+		// so we always want a fresh and up to date data
+		// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control#cacheability
+		// 'no-transform' - disallows intermediates to modify data
+		// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control#other
+		CacheControl: "no-store, no-transform",
+		ContentType:  "application/octet-stream",
+	}); err != nil {
+		return fmt.Errorf("uoload object: %w", err)
+	}
+
+	return nil
+}
+
+// download
+func (r *Sink) Download(ctx context.Context, objectKey string, fullFilePath string) (returnErr error) {
+	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
+	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
+	// retry count and will continue retrying until the context is explicitly canceled.
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+
+	file, err := os.Create(fullFilePath)
+	defer func() {
+		if err := file.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close local file: %w", err))
+		}
+	}()
+	if err != nil {
+		return fmt.Errorf("create file: %w", err)
+	}
+
+	// TODO hwo to do retry?
+	// TODO what is the option?
+	if err := r.bucket.Download(ctx, objectKey, file, nil); err != nil {
+		return fmt.Errorf("download object: %w", err)
+	}
+
+	return nil
+}
+
+//// upload just upload one single file to the bucket
+//func (r *Sink) upload(ctx context.Context, fullFilePath string, prefix string) (returnErr error) {
+//	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
+//	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
+//	// retry count and will continue retrying until the context is explicitly canceled.
+//	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+//	defer cancel()
+//
+//	file, err := os.Open(fullFilePath)
+//	defer func() {
+//		if err := file.Close(); err != nil {
+//			returnErr = errors.Join(returnErr, fmt.Errorf("close local file writer: %w", err))
+//		}
+//	}()
+//	if err != nil {
+//		return fmt.Errorf("open file: %w", err)
+//	}
+//
+//	objectKey := fmt.Sprintf("%s/%s", prefix, filepath.Base(fullFilePath))
+//	wc, err := r.sink.GetWriter(ctx, objectKey)
+//	defer func() {
+//		if err := wc.Close(); err != nil {
+//			returnErr = errors.Join(returnErr, fmt.Errorf("close object writer: %w", err))
+//		}
+//	}()
+//	if err != nil {
+//		return fmt.Errorf("get writer: %w", err)
+//	}
+//
+//	_, err = io.Copy(wc, file)
+//	if err != nil {
+//		return fmt.Errorf("copy local file to object writer: %w", err)
+//	}
+//
+//	return nil
+//}
+//
+//// download
+//func (r *Sink) download(ctx context.Context, objectKey string, fullFilePath string) (returnErr error) {
+//	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
+//	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
+//	// retry count and will continue retrying until the context is explicitly canceled.
+//	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+//	defer cancel()
+//
+//	file, err := os.Create(fullFilePath)
+//	defer func() {
+//		if err := file.Close(); err != nil {
+//			returnErr = errors.Join(returnErr, fmt.Errorf("close local file: %w", err))
+//		}
+//	}()
+//	if err != nil {
+//		return fmt.Errorf("create file: %w", err)
+//	}
+//
+//	// TODO hwo to do retry?
+//	// TODO what is the option?
+//	rc, err := r.sink.GetReader(ctx, objectKey)
+//	defer func() {
+//		if err := rc.Close(); err != nil {
+//			returnErr = errors.Join(returnErr, fmt.Errorf("close obeject reader: %w", err))
+//		}
+//	}()
+//	if err != nil {
+//		return fmt.Errorf("get reader: %w", err)
+//	}
+//	_, err = io.Copy(file, rc)
+//	if err != nil {
+//		return fmt.Errorf("copy object reader to local file: %w", err)
+//	}
+//
+//	return nil
+//}
+
+// List
+func (r *Sink) List(ctx context.Context, prefix string) ([]string, error) {
+	it := r.bucket.List(&blob.ListOptions{
+		Prefix:    prefix + "/",
+		Delimiter: "/",
+	})
+	objects := make([]string, 0)
+	for {
+		attrs, err := it.Next(ctx)
+		if errors.Is(err, iterator.Done) {
+			return objects, nil
+		}
+
+		if err != nil {
+			return []string{}, fmt.Errorf("list objects: %w", err)
+		}
+
+		// Exclude the bucketPrefix "folder" itself
+		if attrs != nil && attrs.Key == prefix+"/" {
+			continue
+		}
+
+		objects = append(objects, filepath.Base(attrs.Key))
+	}
+
+}
+
+// HasObjects
+func (r *Sink) HasObjects(ctx context.Context, prefix string) (bool, error) {
+	it := r.bucket.List(&blob.ListOptions{
+		Prefix:    prefix + "/",
+		Delimiter: "/",
+	})
+
+	for {
+		attrs, err := it.Next(ctx)
+		if errors.Is(err, iterator.Done) {
+			return false, nil
+		}
+
+		if err != nil {
+			return false, fmt.Errorf("list objects: %w", err)
+		}
+
+		// Exclude the bucketPrefix "folder" itself
+		if attrs != nil && attrs.Key == prefix+"/" {
+			continue
+		}
+
+		return true, nil
+	}
+}
+
+// DeleteObjects attempts to delete given objects within the specified bucketPrefix.
+// It employs a retry mechanism to ensure objects are deleted with best-effort.
+func (r *Sink) DeleteObjects(ctx context.Context, prefix string, objectNames []string) map[string]error {
+	res := make(map[string]error)
+	if len(objectNames) == 0 {
+		return res
+	}
+
+	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
+	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
+	// retry count and will continue retrying until the context is explicitly canceled.
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	wg := sync.WaitGroup{}
+	type deleteResult struct {
+		object string
+		err    error
+	}
+	resCh := make(chan deleteResult, len(objectNames))
+
+	// In the context of inactive repo offloading, the number of objects are expected to be small.
+	// Therefore, we can afford to use a goroutine for each object.
+	for _, object := range objectNames {
+		wg.Add(1)
+		objectPath := fmt.Sprintf("%s/%s", prefix, filepath.Base(object))
+		go func(obj string) {
+			defer wg.Done()
+			err := r.bucket.Delete(ctx, obj)
+			resCh <- deleteResult{object: obj, err: err}
+		}(objectPath)
+	}
+
+	wg.Wait()
+	close(resCh)
+	for delRes := range resCh {
+		res[delRes.object] = delRes.err
+	}
+
+	return res
+}
