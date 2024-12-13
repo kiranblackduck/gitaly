@@ -2,6 +2,8 @@ module gitlab.com/gitlab-org/gitaly/tools/gotestsum
 
 go 1.22
 
+toolchain go1.22.8
+
 require gotest.tools/gotestsum v1.12.0
 
 require (
