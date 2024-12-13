@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"gocloud.dev/blob"
-	"google.golang.org/api/iterator"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -40,11 +40,7 @@ func NewSink(ctx context.Context, uri string, timeout time.Duration) (*Sink, err
 	}, nil
 }
 
-// Offload
-
-// Rehydrate
-
-// upload just upload one single file to the bucket
+// TODO upload just upload one single file to the bucket
 func (r *Sink) Upload(ctx context.Context, fullFilePath string, prefix string) (returnErr error) {
 	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
 	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
@@ -188,7 +184,7 @@ func (r *Sink) List(ctx context.Context, prefix string) ([]string, error) {
 	objects := make([]string, 0)
 	for {
 		attrs, err := it.Next(ctx)
-		if errors.Is(err, iterator.Done) {
+		if errors.Is(err, io.EOF) {
 			return objects, nil
 		}
 
@@ -215,7 +211,7 @@ func (r *Sink) HasObjects(ctx context.Context, prefix string) (bool, error) {
 
 	for {
 		attrs, err := it.Next(ctx)
-		if errors.Is(err, iterator.Done) {
+		if errors.Is(err, io.EOF) {
 			return false, nil
 		}
 
@@ -232,8 +228,17 @@ func (r *Sink) HasObjects(ctx context.Context, prefix string) (bool, error) {
 	}
 }
 
+//func (r *Sink) IsEmpty(ctx context.Context, prefix string) (bool, error) {
+//	res, err := r.HasObjects(ctx, prefix)
+//	if err != nil {
+//		return false, err
+//	}
+//	return !res, nil
+//}
+
 // DeleteObjects attempts to delete given objects within the specified bucketPrefix.
 // It employs a retry mechanism to ensure objects are deleted with best-effort.
+// Result is objectKey map to error
 func (r *Sink) DeleteObjects(ctx context.Context, prefix string, objectNames []string) map[string]error {
 	res := make(map[string]error)
 	if len(objectNames) == 0 {
@@ -267,7 +272,9 @@ func (r *Sink) DeleteObjects(ctx context.Context, prefix string, objectNames []s
 	wg.Wait()
 	close(resCh)
 	for delRes := range resCh {
-		res[delRes.object] = delRes.err
+		if delRes.err != nil {
+			res[delRes.object] = delRes.err
+		}
 	}
 
 	return res
