@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/backoff"
 	"gocloud.dev/blob"
 	"io"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"sync"
@@ -21,13 +23,14 @@ import (
 // Sink is a wrapper around the storage bucket used for uploading/downloading packfiles
 type Sink struct {
 	//sink    *backup.Sink
-	timeout time.Duration
-	bucket  *blob.Bucket
-	// retry
+	timeout  time.Duration
+	bucket   *blob.Bucket
+	retry    backoff.Strategy
+	maxRetry uint
 }
 
 // NewSink creates a Sink from the given parameters.
-func NewSink(ctx context.Context, uri string, timeout time.Duration) (*Sink, error) {
+func NewSink(ctx context.Context, uri string, timeout time.Duration, maxRetry uint) (*Sink, error) {
 	//sink, err := backup.ResolveSink(ctx, uri)
 	bucket, err := blob.OpenBucket(ctx, uri)
 	if err != nil {
@@ -35,8 +38,10 @@ func NewSink(ctx context.Context, uri string, timeout time.Duration) (*Sink, err
 	}
 	return &Sink{
 		//sink:    sink,
-		timeout: timeout,
-		bucket:  bucket,
+		timeout:  timeout,
+		bucket:   bucket,
+		retry:    backoff.NewDefaultExponential(rand.New(rand.NewSource(time.Now().UnixNano()))),
+		maxRetry: maxRetry,
 	}, nil
 }
 
@@ -59,18 +64,34 @@ func (r *Sink) Upload(ctx context.Context, fullFilePath string, prefix string) (
 	}
 
 	objectKey := fmt.Sprintf("%s/%s", prefix, filepath.Base(fullFilePath))
-	if err := r.bucket.Upload(ctx, objectKey, file, &blob.WriterOptions{
-		// 'no-store' - we don't want the backup to be cached as the content could be changed,
-		// so we always want a fresh and up to date data
-		// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control#cacheability
-		// 'no-transform' - disallows intermediates to modify data
-		// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control#other
-		CacheControl: "no-store, no-transform",
-		ContentType:  "application/octet-stream",
-	}); err != nil {
-		return fmt.Errorf("uoload object: %w", err)
+	for retry := uint(0); retry <= r.maxRetry; {
+		err = r.bucket.Upload(ctx, objectKey, file, &blob.WriterOptions{
+			// 'no-store' - we don't want the backup to be cached as the content could be changed,
+			// so we always want a fresh and up to date data
+			// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control#cacheability
+			// 'no-transform' - disallows intermediates to modify data
+			// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control#other
+			CacheControl: "no-store, no-transform",
+			ContentType:  "application/octet-stream",
+			ContentMD5:   make([]byte, 0),
+		})
+		if err == nil {
+			break
+		} else {
+			timer := time.NewTimer(r.retry.Backoff(retry))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return fmt.Errorf("uoload object cancelled %q: %w", objectKey, err)
+			case <-timer.C:
+				// Refresh timer expires, issue another try.
+				retry++
+			}
+		}
 	}
-
+	if err != nil {
+		return fmt.Errorf("upload object %q: %w", objectKey, err)
+	}
 	return nil
 }
 
@@ -92,12 +113,25 @@ func (r *Sink) Download(ctx context.Context, objectKey string, fullFilePath stri
 		return fmt.Errorf("create file: %w", err)
 	}
 
-	// TODO hwo to do retry?
-	// TODO what is the option?
-	if err := r.bucket.Download(ctx, objectKey, file, nil); err != nil {
+	for retry := uint(0); retry <= r.maxRetry; {
+		err = r.bucket.Download(ctx, objectKey, file, nil)
+		if err == nil {
+			break
+		} else {
+			timer := time.NewTimer(r.retry.Backoff(retry))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return fmt.Errorf("download object cancelled %q: %w", objectKey, err)
+			case <-timer.C:
+				// Refresh timer expires, issue another try.
+				retry++
+			}
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("download object: %w", err)
 	}
-
 	return nil
 }
 
@@ -264,7 +298,24 @@ func (r *Sink) DeleteObjects(ctx context.Context, prefix string, objectNames []s
 		objectPath := fmt.Sprintf("%s/%s", prefix, filepath.Base(object))
 		go func(obj string) {
 			defer wg.Done()
-			err := r.bucket.Delete(ctx, obj)
+			var err error
+			for retry := uint(0); retry <= r.maxRetry; {
+				err = r.bucket.Delete(ctx, obj)
+				if err == nil {
+					break
+				} else {
+					timer := time.NewTimer(r.retry.Backoff(retry))
+					select {
+					case <-ctx.Done():
+						timer.Stop()
+						err = fmt.Errorf("delete object cancelled %q: %w", obj, err)
+						return
+					case <-timer.C:
+						// Refresh timer expires, issue another try.
+						retry++
+					}
+				}
+			}
 			resCh <- deleteResult{object: obj, err: err}
 		}(objectPath)
 	}

@@ -606,7 +606,7 @@ func setupEmptyLocalBucket(t *testing.T) *Sink {
 	ctx := testhelper.Context(t)
 	localBucket := testhelper.TempDir(t)
 	localBucketUri := fmt.Sprintf("file://%s", localBucket)
-	sink, err := NewSink(ctx, localBucketUri, 60*time.Second)
+	sink, err := NewSink(ctx, localBucketUri, 60*time.Second, 1)
 	require.NoError(t, err)
 	return sink
 }
@@ -623,7 +623,7 @@ func setupLocalBucket(t *testing.T, prefix string, objectsToUpload []fileBucketD
 	ctx := testhelper.Context(t)
 	bucket := testhelper.TempDir(t)
 	localBucketUri := fmt.Sprintf("file://%s", bucket)
-	sink, err := NewSink(ctx, localBucketUri, 60*time.Second)
+	sink, err := NewSink(ctx, localBucketUri, 60*time.Second, 1)
 	require.NoError(t, err)
 
 	for _, obj := range objectsToUpload {
