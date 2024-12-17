@@ -113,7 +113,34 @@ func TestSink_Upload(t *testing.T) {
 
 	}
 
-	// Duplicated key
+	t.Run("upload duplicated key whose writer finished later wins", func(t *testing.T) {
+		ctx := testhelper.Context(t)
+		localDirLoser := testhelper.TempDir(t)
+		err := os.WriteFile(filepath.Join(localDirLoser, "i_am_key"), []byte("hello"), 0o666)
+		require.NoError(t, err)
+		localDirWinner := testhelper.TempDir(t)
+		err = os.WriteFile(filepath.Join(localDirWinner, "i_am_key"), []byte("world"), 0o666)
+		sink := setupEmptyLocalBucket(t)
+
+		resCh := make(chan error, 2)
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			resCh <- sink.Upload(ctx, filepath.Join(localDirLoser, "i_am_key"), "some/prefix")
+		}()
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			resCh <- sink.Upload(ctx, filepath.Join(localDirWinner, "i_am_key"), "some/prefix")
+		}()
+
+		<-resCh
+		<-resCh
+
+		var builder strings.Builder
+		err = sink.bucket.Download(ctx, "some/prefix/i_am_key", &builder, nil)
+		require.NoError(t, err)
+		require.Equal(t, "world", builder.String())
+
+	})
 
 	t.Run("local file path cannot be empty", func(t *testing.T) {
 		ctx := testhelper.Context(t)
@@ -124,102 +151,127 @@ func TestSink_Upload(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	t.Run("upload failed with overall timer timeout no retry", func(t *testing.T) {
-		ctx := testhelper.Context(t)
+}
 
-		localBucket := testhelper.TempDir(t)
-		localBucketUri := fmt.Sprintf("file://%s", localBucket)
-		bucket, err := blob.OpenBucket(ctx, localBucketUri)
-		require.NoError(t, err)
-		simulation := map[string][]Simulation{
-			"some/prefix/a_very_long_delay_key": {
-				{
-					Delay: 10 * time.Second,
-					Err:   nil,
-				},
+func TestSink_Upload_Timeout_Cancellation_And_Retry(t *testing.T) {
+	t.Parallel()
+	ctx := testhelper.Context(t)
+
+	for _, tc := range []struct {
+		desc           string
+		maxRetry       uint
+		overallTimeout time.Duration
+
+		// operationTimeOut is the timer for each operation e.g. upload, download
+		operationTimeOut time.Duration
+		objectName       string
+		simulationData   []Simulation
+		expectedError    error
+	}{
+		{
+			desc:             "upload failed with overall timer timeout no retry",
+			maxRetry:         0,
+			overallTimeout:   100 * time.Millisecond,
+			operationTimeOut: 5 * time.Second,
+			objectName:       "overall_timeout_obj_key",
+			simulationData: []Simulation{
+				{Delay: 10 * time.Second, Err: nil},
 			},
-		}
-		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
-		require.NoError(t, err)
-
-		// 100ms is the overall timeout, 5s is the timeout for each upload
-		sink, err := NewSink(ctx, simuBucket, 100*time.Millisecond, 0, 5*time.Second)
-		require.NoError(t, err)
-		defer closeBucket(t, sink)
-
-		localDir := testhelper.TempDir(t)
-		err = os.WriteFile(filepath.Join(localDir, "a_very_long_delay_key"), []byte("Go long!"), 0o666)
-		require.NoError(t, err)
-		err = sink.Upload(ctx, filepath.Join(localDir, "a_very_long_delay_key"), "some/prefix")
-		require.ErrorIs(t, err, SimulationErrorUploadCanceled)
-	})
-
-	t.Run("upload timeout success with retry", func(t *testing.T) {
-		ctx := testhelper.Context(t)
-
-		localBucket := testhelper.TempDir(t)
-		localBucketUri := fmt.Sprintf("file://%s", localBucket)
-		bucket, err := blob.OpenBucket(ctx, localBucketUri)
-		require.NoError(t, err)
-		simulation := map[string][]Simulation{
-			"some/prefix/a_very_long_delay_key": {
-				{300 * time.Millisecond, nil},
-				{300 * time.Millisecond, nil},
-				{10 * time.Millisecond, nil},
+			expectedError: SimulationErrorUploadCanceled,
+		},
+		{
+			desc:             "upload timeout success with retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 100 * time.Millisecond,
+			objectName:       "success_with_retry",
+			simulationData: []Simulation{
+				{300 * time.Millisecond, nil}, // this will timeout
+				{300 * time.Millisecond, nil}, // this will timeout
+				{10 * time.Millisecond, nil},  // this should succeed
 			},
-		}
-		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
-		require.NoError(t, err)
-
-		sink, err := NewSink(ctx, simuBucket, 60*time.Second, 2, 100*time.Millisecond)
-		require.NoError(t, err)
-		defer closeBucket(t, sink)
-
-		localDir := testhelper.TempDir(t)
-		err = os.WriteFile(filepath.Join(localDir, "a_very_long_delay_key"), []byte("Go long!"), 0o666)
-		require.NoError(t, err)
-		err = sink.Upload(ctx, filepath.Join(localDir, "a_very_long_delay_key"), "some/prefix")
-		require.NoError(t, err)
-	})
-
-	t.Run("upload failed with operation timer timeout and with retry", func(t *testing.T) {
-		ctx := testhelper.Context(t)
-
-		localBucket := testhelper.TempDir(t)
-		localBucketUri := fmt.Sprintf("file://%s", localBucket)
-		bucket, err := blob.OpenBucket(ctx, localBucketUri)
-		require.NoError(t, err)
-		simulation := map[string][]Simulation{
-			"some/prefix/a_very_long_delay_key": {
+			expectedError: nil,
+		},
+		{
+			desc:             "upload failed with operation timer timeout and with retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 50 * time.Millisecond,
+			objectName:       "failed_even_retry",
+			simulationData: []Simulation{
 				{1 * time.Second, nil},
 				{1 * time.Second, nil},
 				{1 * time.Second, nil},
 			},
-		}
-		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
-		require.NoError(t, err)
-		sink, err := NewSink(ctx, simuBucket, 60*time.Second, 2, 50*time.Millisecond)
-		require.NoError(t, err)
-		defer closeBucket(t, sink)
+			expectedError: SimulationErrorUploadCanceled,
+		},
+		{
+			desc:             "upload success with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorUploadCanceled},
+				{500 * time.Millisecond, SimulationErrorUploadCanceled},
+				{500 * time.Millisecond, nil},
+			},
+			expectedError: nil,
+		},
+		{
+			desc:             "upload failed with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorUploadCanceled},
+				{500 * time.Millisecond, SimulationErrorUploadCanceled},
+				{500 * time.Millisecond, SimulationErrorUploadCanceled},
+			},
+			expectedError: SimulationErrorUploadCanceled,
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			prefix := "some/prefix"
+			localBucket := testhelper.TempDir(t)
+			localBucketUri := fmt.Sprintf("file://%s", localBucket)
+			bucket, err := blob.OpenBucket(ctx, localBucketUri)
+			require.NoError(t, err)
 
-		localDir := testhelper.TempDir(t)
-		err = os.WriteFile(filepath.Join(localDir, "a_very_long_delay_key"), []byte("Go long!"), 0o666)
-		require.NoError(t, err)
-		err = sink.Upload(ctx, filepath.Join(localDir, "a_very_long_delay_key"), "some/prefix")
-		require.ErrorIs(t, err, SimulationErrorUploadCanceled)
-	})
+			objectKey := fmt.Sprintf("%s/%s", prefix, tc.objectName)
+			simulation := map[string][]Simulation{
+				objectKey: tc.simulationData,
+			}
+			simuBucket, err := NewSimulationBucket(bucket, true, simulation)
+			require.NoError(t, err)
+
+			sink, err := NewSink(ctx, simuBucket, tc.overallTimeout, tc.maxRetry, tc.operationTimeOut)
+			require.NoError(t, err)
+			defer closeBucket(t, sink)
+
+			localDir := testhelper.TempDir(t)
+			err = os.WriteFile(filepath.Join(localDir, tc.objectName), []byte("Go long!"), 0o666)
+			require.NoError(t, err)
+			err = sink.Upload(ctx, filepath.Join(localDir, tc.objectName), prefix)
+			if tc.expectedError != nil {
+				require.ErrorIs(t, err, SimulationErrorUploadCanceled)
+			} else {
+				require.NoError(t, err)
+			}
+
+		})
+	}
 
 	t.Run("upload failed with overall cancel triggered no retry", func(t *testing.T) {
-		ctx := testhelper.Context(t)
-
+		prefix := "some/prefix"
+		objectName := "overall_cancel_called"
 		localBucket := testhelper.TempDir(t)
 		localBucketUri := fmt.Sprintf("file://%s", localBucket)
 		bucket, err := blob.OpenBucket(ctx, localBucketUri)
-		require.NoError(t, err)
+		objectKey := fmt.Sprintf("%s/%s", prefix, objectName)
 		simulation := map[string][]Simulation{
-			"some/prefix/a_very_long_delay_key": {
-				//Delay: []time.Duration{1 * time.Second},
-				//Err:   nil,
+			objectKey: {
 				{1 * time.Second, nil},
 			},
 		}
@@ -228,83 +280,21 @@ func TestSink_Upload(t *testing.T) {
 		ctx, cancel := context.WithCancel(ctx)
 
 		// the overall timer and operation timer are long enough
-		sink, err := NewSink(ctx, simuBucket, 100*time.Second, 0, 5*time.Second)
+		sink, err := NewSink(ctx, simuBucket, 100*time.Second, 0, 10*time.Second)
 		require.NoError(t, err)
 		defer closeBucket(t, sink)
 
 		localDir := testhelper.TempDir(t)
-		err = os.WriteFile(filepath.Join(localDir, "a_very_long_delay_key"), []byte("Go long!"), 0o666)
+		err = os.WriteFile(filepath.Join(localDir, objectName), []byte("Go long!"), 0o666)
 		require.NoError(t, err)
 		errCh := make(chan error)
 		go func() {
-			errCh <- sink.Upload(ctx, filepath.Join(localDir, "a_very_long_delay_key"), "some/prefix")
+			errCh <- sink.Upload(ctx, filepath.Join(localDir, objectName), prefix)
 		}()
 
 		// trigger cancel
 		cancel()
 		err = <-errCh
-		require.ErrorIs(t, err, SimulationErrorUploadCanceled)
-	})
-
-	t.Run("upload success with simulated cancel and retry", func(t *testing.T) {
-		ctx := testhelper.Context(t)
-
-		localBucket := testhelper.TempDir(t)
-		localBucketUri := fmt.Sprintf("file://%s", localBucket)
-		bucket, err := blob.OpenBucket(ctx, localBucketUri)
-		require.NoError(t, err)
-		simulation := map[string][]Simulation{
-			"some/prefix/a_very_long_delay_key": {
-				//Delay: []time.Duration{1 * time.Second},
-				//Err:   nil,
-				{500 * time.Millisecond, SimulationErrorUploadCanceled},
-				{500 * time.Millisecond, SimulationErrorUploadCanceled},
-				{500 * time.Millisecond, nil},
-			},
-		}
-		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
-		require.NoError(t, err)
-
-		// the overall timer and operation timer are long enough
-		sink, err := NewSink(ctx, simuBucket, 100*time.Second, 2, 5*time.Second)
-		require.NoError(t, err)
-		defer closeBucket(t, sink)
-
-		localDir := testhelper.TempDir(t)
-		err = os.WriteFile(filepath.Join(localDir, "a_very_long_delay_key"), []byte("Go long!"), 0o666)
-		require.NoError(t, err)
-		err = sink.Upload(ctx, filepath.Join(localDir, "a_very_long_delay_key"), "some/prefix")
-		require.NoError(t, err)
-	})
-
-	t.Run("upload failed with simulated cancel and retry", func(t *testing.T) {
-		ctx := testhelper.Context(t)
-
-		localBucket := testhelper.TempDir(t)
-		localBucketUri := fmt.Sprintf("file://%s", localBucket)
-		bucket, err := blob.OpenBucket(ctx, localBucketUri)
-		require.NoError(t, err)
-		simulation := map[string][]Simulation{
-			"some/prefix/a_very_long_delay_key": {
-				//Delay: []time.Duration{1 * time.Second},
-				//Err:   nil,
-				{500 * time.Millisecond, SimulationErrorUploadCanceled},
-				{500 * time.Millisecond, SimulationErrorUploadCanceled},
-				{500 * time.Millisecond, SimulationErrorUploadCanceled},
-			},
-		}
-		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
-		require.NoError(t, err)
-
-		// the overall timer and operation timer are long enough
-		sink, err := NewSink(ctx, simuBucket, 100*time.Second, 2, 5*time.Second)
-		require.NoError(t, err)
-		defer closeBucket(t, sink)
-
-		localDir := testhelper.TempDir(t)
-		err = os.WriteFile(filepath.Join(localDir, "a_very_long_delay_key"), []byte("Go long!"), 0o666)
-		require.NoError(t, err)
-		err = sink.Upload(ctx, filepath.Join(localDir, "a_very_long_delay_key"), "some/prefix")
 		require.ErrorIs(t, err, SimulationErrorUploadCanceled)
 	})
 
