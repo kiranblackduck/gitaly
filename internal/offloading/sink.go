@@ -20,28 +20,41 @@ import (
 	_ "gocloud.dev/blob/s3blob"
 )
 
+type Bucket interface {
+	Download(ctx context.Context, key string, w io.Writer, opts *blob.ReaderOptions) error
+	Upload(ctx context.Context, key string, r io.Reader, opts *blob.WriterOptions) error
+	List(opts *blob.ListOptions) *blob.ListIterator
+	Delete(ctx context.Context, key string) (err error)
+	Attributes(ctx context.Context, key string) (*blob.Attributes, error)
+	Close() error
+}
+
 // Sink is a wrapper around the storage bucket used for uploading/downloading packfiles
 type Sink struct {
 	//sink    *backup.Sink
-	timeout  time.Duration
-	bucket   *blob.Bucket
-	retry    backoff.Strategy
-	maxRetry uint
+	timeout time.Duration
+	bucket  Bucket
+	retry   backoff.Strategy
+
+	// maxRetry is 0 mean no retry
+	maxRetry     uint
+	retryTimeout time.Duration
 }
 
 // NewSink creates a Sink from the given parameters.
-func NewSink(ctx context.Context, uri string, timeout time.Duration, maxRetry uint) (*Sink, error) {
+func NewSink(ctx context.Context, bucket Bucket, timeout time.Duration, maxRetry uint, retryTimeout time.Duration) (*Sink, error) {
 	//sink, err := backup.ResolveSink(ctx, uri)
-	bucket, err := blob.OpenBucket(ctx, uri)
-	if err != nil {
-		return nil, fmt.Errorf("open bucket: %w", err)
-	}
+	//bucket, err := blob.OpenBucket(ctx, uri)
+	//if err != nil {
+	//	return nil, fmt.Errorf("open bucket: %w", err)
+	//}
 	return &Sink{
 		//sink:    sink,
-		timeout:  timeout,
-		bucket:   bucket,
-		retry:    backoff.NewDefaultExponential(rand.New(rand.NewSource(time.Now().UnixNano()))),
-		maxRetry: maxRetry,
+		timeout:      timeout,
+		bucket:       bucket,
+		retry:        backoff.NewDefaultExponential(rand.New(rand.NewSource(time.Now().UnixNano()))),
+		maxRetry:     maxRetry,
+		retryTimeout: retryTimeout,
 	}, nil
 }
 
@@ -51,6 +64,7 @@ func (r *Sink) Upload(ctx context.Context, fullFilePath string, prefix string) (
 	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
 	// retry count and will continue retrying until the context is explicitly canceled.
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	//var cancel context.CancelFunc
 	defer cancel()
 
 	file, err := os.Open(fullFilePath)
@@ -65,7 +79,8 @@ func (r *Sink) Upload(ctx context.Context, fullFilePath string, prefix string) (
 
 	objectKey := fmt.Sprintf("%s/%s", prefix, filepath.Base(fullFilePath))
 	for retry := uint(0); retry <= r.maxRetry; {
-		err = r.bucket.Upload(ctx, objectKey, file, &blob.WriterOptions{
+		operationCtx, operationCancel := context.WithTimeout(ctx, r.retryTimeout)
+		err = r.bucket.Upload(operationCtx, objectKey, file, &blob.WriterOptions{
 			// 'no-store' - we don't want the backup to be cached as the content could be changed,
 			// so we always want a fresh and up to date data
 			// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control#cacheability
@@ -75,7 +90,8 @@ func (r *Sink) Upload(ctx context.Context, fullFilePath string, prefix string) (
 			ContentType:  "application/octet-stream",
 			ContentMD5:   make([]byte, 0),
 		})
-		if err == nil {
+		operationCancel()
+		if err == nil || r.maxRetry == 0 {
 			break
 		} else {
 			timer := time.NewTimer(r.retry.Backoff(retry))
