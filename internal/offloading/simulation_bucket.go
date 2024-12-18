@@ -46,10 +46,6 @@ type Simulation struct {
 // to create a mock bucket
 
 func NewSimulationBucket(bucket *blob.Bucket, simulationOn bool, simulation map[string][]Simulation) (Bucket, error) {
-	//b, err := fileblob.OpenBucket(dir, nil)
-	//if err != nil {
-	//	return nil, err
-	//}
 	itSimulation := make([]Simulation, 0)
 	for _, s := range simulation {
 		itSimulation = append(itSimulation, s...)
@@ -153,38 +149,6 @@ func (r *SimulationBucket) Delete(ctx context.Context, key string) error {
 
 }
 
-//func (r *SimulationBucket) List(opts *blob.ListOptions) *blob.ListIterator {
-//
-//	simulation, found := r.Simulation[opts.Prefix]
-//	if !r.SimulationOn || !found {
-//		return r.Bucket.List(opts)
-//	}
-//
-//	r.mu.Lock()
-//	retryIndex, found := r.retryStat[opts.Prefix]
-//	if found {
-//		r.retryStat[opts.Prefix] = r.retryStat[opts.Prefix] + 1
-//	} else {
-//		r.retryStat[opts.Prefix] = 1
-//	}
-//	thisSimulation := simulation[retryIndex]
-//	timer := time.NewTimer(thisSimulation.Delay)
-//	r.mu.Unlock()
-//
-//	select {
-//	case <-r.ListOperationCtx.Done():
-//		r.ListOperationErr = SimulationErrorListCanceled
-//		return nil
-//	case <-timer.C:
-//		if thisSimulation.Err != nil {
-//			r.ListOperationErr = thisSimulation.Err
-//			return nil
-//		}
-//		return r.Bucket.List(opts)
-//	}
-//
-//}
-
 func (r *SimulationBucket) ListSimu(opts *blob.ListOptions) *ListIteratorWrapper {
 	defer func() {
 		r.ListCurrentSimulationRound++
@@ -219,8 +183,6 @@ type ListIteratorWrapper struct {
 }
 
 func (r *ListIteratorWrapper) Next(ctx context.Context) (*blob.ListObject, error) {
-	// Create a channel for signaling when each timer completes
-	//done := make(chan err)
 	if !r.SimulationOn {
 		return r.ListIterator.Next(ctx)
 	}
@@ -235,18 +197,4 @@ func (r *ListIteratorWrapper) Next(ctx context.Context) (*blob.ListObject, error
 		}
 		return r.ListIterator.Next(ctx)
 	}
-
-	// Iterate over durations and start a goroutine for each timer
-	//for i, d := range r.Simulation {
-	//	go func(idx int, s Simulation) {
-	//		// Wait for the time to pass
-	//		<-time.After(s.Delay)
-	//		r.ListIterator.Next(ctx)
-	//	}(i, d)
-	//}
-
-	// Listen for the completion of each timer
-	//for range durations {
-	//	fmt.Println(<-done)
-	//}
 }

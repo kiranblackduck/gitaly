@@ -969,12 +969,6 @@ func TestSink_List(t *testing.T) {
 			require.Equal(t, tc.expectedRes, res)
 		})
 	}
-	//sink := setupLocalBucket(t)
-	//defer closeBucket(t, sink)
-	//
-	//res, err := sink.List(ctx, "jerryboree")
-	//require.NoError(t, err)
-	//require.ElementsMatch(t, res, []string{"C-137", "C-131"})
 }
 
 func TestSink_List_Timeout_Cancellation_And_Retry(t *testing.T) {
@@ -1070,10 +1064,6 @@ func TestSink_List_Timeout_Cancellation_And_Retry(t *testing.T) {
 			}
 			_, bucket := setupLocalBucket(t, prefix, objects)
 
-			// When simulating listing, simulation data key is prefix + "/"
-			// Since we pass prefix in List()
-			// TODO why
-			//simulationKey := fmt.Sprintf("%s/", prefix)
 			objectKey := fmt.Sprintf("%s/%s", prefix, tc.objectName)
 			simulation := map[string][]Simulation{
 				objectKey: tc.simulationData,
@@ -1097,17 +1087,6 @@ func TestSink_List_Timeout_Cancellation_And_Retry(t *testing.T) {
 				require.NoError(t, err)
 				require.ElementsMatch(t, res, []string{tc.objectName})
 			}
-
-			//res := sink.DeleteObjects(ctx, prefix, []string{objectKey})
-
-			//if tc.expectedError != nil {
-			//	require.ErrorIs(t, res[objectKey], tc.expectedError)
-			//} else {
-			//	require.NoError(t, res[objectKey])
-			//	actualObjectsLeft, err := sink.List(ctx, prefix)
-			//	require.NoError(t, err)
-			//	require.Empty(t, actualObjectsLeft)
-			//}
 		})
 	}
 

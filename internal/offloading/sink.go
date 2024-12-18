@@ -161,165 +161,10 @@ func (r *Sink) Download(ctx context.Context, objectKey string, fullFilePath stri
 	return nil
 }
 
-//// upload just upload one single file to the bucket
-//func (r *Sink) upload(ctx context.Context, fullFilePath string, prefix string) (returnErr error) {
-//	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
-//	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
-//	// retry count and will continue retrying until the context is explicitly canceled.
-//	ctx, cancel := context.WithTimeout(ctx, r.timeout)
-//	defer cancel()
-//
-//	file, err := os.Open(fullFilePath)
-//	defer func() {
-//		if err := file.Close(); err != nil {
-//			returnErr = errors.Join(returnErr, fmt.Errorf("close local file writer: %w", err))
-//		}
-//	}()
-//	if err != nil {
-//		return fmt.Errorf("open file: %w", err)
-//	}
-//
-//	objectKey := fmt.Sprintf("%s/%s", prefix, filepath.Base(fullFilePath))
-//	wc, err := r.sink.GetWriter(ctx, objectKey)
-//	defer func() {
-//		if err := wc.Close(); err != nil {
-//			returnErr = errors.Join(returnErr, fmt.Errorf("close object writer: %w", err))
-//		}
-//	}()
-//	if err != nil {
-//		return fmt.Errorf("get writer: %w", err)
-//	}
-//
-//	_, err = io.Copy(wc, file)
-//	if err != nil {
-//		return fmt.Errorf("copy local file to object writer: %w", err)
-//	}
-//
-//	return nil
-//}
-//
-//// download
-//func (r *Sink) download(ctx context.Context, objectKey string, fullFilePath string) (returnErr error) {
-//	// Use context timeouts to set an overall deadline for the operation, including all potential retries.
-//	// Having a cancelable context is critical here because the retry mechanism does not have a maximum
-//	// retry count and will continue retrying until the context is explicitly canceled.
-//	ctx, cancel := context.WithTimeout(ctx, r.timeout)
-//	defer cancel()
-//
-//	file, err := os.Create(fullFilePath)
-//	defer func() {
-//		if err := file.Close(); err != nil {
-//			returnErr = errors.Join(returnErr, fmt.Errorf("close local file: %w", err))
-//		}
-//	}()
-//	if err != nil {
-//		return fmt.Errorf("create file: %w", err)
-//	}
-//
-//	// TODO hwo to do retry?
-//	// TODO what is the option?
-//	rc, err := r.sink.GetReader(ctx, objectKey)
-//	defer func() {
-//		if err := rc.Close(); err != nil {
-//			returnErr = errors.Join(returnErr, fmt.Errorf("close obeject reader: %w", err))
-//		}
-//	}()
-//	if err != nil {
-//		return fmt.Errorf("get reader: %w", err)
-//	}
-//	_, err = io.Copy(file, rc)
-//	if err != nil {
-//		return fmt.Errorf("copy object reader to local file: %w", err)
-//	}
-//
-//	return nil
-//}
-
 // List
 func (r *Sink) List(ctx context.Context, prefix string) (res []string, err error) {
-
 	return list(ctx, r, prefix, r.bucket.List)
-
-	//ctx, cancel := context.WithTimeout(ctx, r.timeout)
-	//defer cancel()
-	//for retry := uint(0); retry <= r.maxRetry; {
-	//
-	//	res, err = list(ctx, r, prefix, r.bucket.List)
-	//
-	//	if err == nil || r.maxRetry == 0 {
-	//		break
-	//	} else {
-	//		timer := time.NewTimer(r.retry.Backoff(retry))
-	//		select {
-	//		case <-ctx.Done():
-	//			timer.Stop()
-	//			return []string{}, fmt.Errorf("list object cancelled %w", err)
-	//		case <-timer.C:
-	//			// Refresh timer expires, issue another try.
-	//			retry++
-	//		}
-	//	}
-	//}
-	//
-	////listFunc :=
-	////r.bucket.List(&blob.ListOptions{
-	////			Prefix:    prefix + "/",
-	////			Delimiter: "/",
-	////		})
-	//if err != nil {
-	//	return []string{}, fmt.Errorf("list object %w", err)
-	//
-	//}
-	//return res, nil
-	//defer r.globalCancel()
-	//for retry := uint(0); retry <= r.maxRetry; {
-	//	operationCtx, operationCancel := context.WithTimeout(r.ctx, r.retryTimeout)
-	//	it := r.bucket.List(&blob.ListOptions{
-	//		Prefix:    prefix + "/",
-	//		Delimiter: "/",
-	//	})
-	//	objects := make([]string, 0)
-	//	for {
-	//		var err error
-	//		var attrs *blob.ListObject
-	//		if it != nil {
-	//			attrs, err = it.Next(operationCtx)
-	//			if errors.Is(err, io.EOF) {
-	//				operationCancel()
-	//				return objects, nil
-	//			}
-	//		}
-	//
-	//		if it == nil || err != nil {
-	//			if r.maxRetry == 0 {
-	//				operationCancel()
-	//				return []string{}, fmt.Errorf("list objects: %w", err)
-	//			}
-	//			timer := time.NewTimer(r.retry.Backoff(retry))
-	//			select {
-	//			case <-ctx.Done():
-	//				timer.Stop()
-	//				operationCancel()
-	//				return []string{}, fmt.Errorf("download object cancelled: %w", err)
-	//			case <-timer.C:
-	//				// Refresh timer expires, issue another try.
-	//				retry++
-	//				break
-	//			}
-	//		}
-	//
-	//		// Exclude the bucketPrefix "folder" itself
-	//		if attrs != nil && attrs.Key == prefix+"/" {
-	//			continue
-	//		}
-	//		objects = append(objects, filepath.Base(attrs.Key))
-	//	}
-	//}
-	//return []string{}, fmt.Errorf("list object enter iteration loop")
 }
-
-//type originalListFunc func(opts *blob.ListOptions) *blob.ListIterator
-//type wrapperListFunc func(opts *blob.ListOptions) *ListIteratorWrapper
 
 type ListFunc[T Iterator] func(opts *blob.ListOptions) T
 
@@ -383,59 +228,6 @@ func list[T Iterator](ctx context.Context, r *Sink, prefix string, listFunc List
 	}
 	return res, nil
 
-	//ctx, cancel := context.WithTimeout(ctx, r.timeout)
-	//defer cancel()
-	//for retry := uint(0); retry <= r.maxRetry; {
-	//	//it := r.bucket.List(&blob.ListOptions{
-	//	//	Prefix:    prefix + "/",
-	//	//	Delimiter: "/",
-	//	//})
-	//	it := listFunc(&blob.ListOptions{
-	//		Prefix:    prefix + "/",
-	//		Delimiter: "/",
-	//	})
-	//	objects := make([]string, 0)
-	//	for {
-	//		var err error
-	//		var attrs *blob.ListObject
-	//
-	//		operationCtx, operationCancel := context.WithTimeout(r.ctx, r.retryTimeout)
-	//		attrs, err = it.Next(operationCtx)
-	//		if errors.Is(err, io.EOF) {
-	//			operationCancel()
-	//			return objects, nil
-	//		}
-	//
-	//		if err != nil {
-	//			if r.maxRetry == 0 {
-	//				operationCancel()
-	//				return []string{}, fmt.Errorf("list objects: %w", err)
-	//			}
-	//			timer := time.NewTimer(r.retry.Backoff(retry))
-	//			select {
-	//			case <-ctx.Done():
-	//				timer.Stop()
-	//				operationCancel()
-	//				return []string{}, fmt.Errorf("download object cancelled: %w", err)
-	//			case <-timer.C:
-	//				// Refresh timer expires, issue another try.
-	//				retry++
-	//				break
-	//			}
-	//		}
-	//
-	//		// Exclude the bucketPrefix "folder" itself
-	//		if attrs != nil && attrs.Key == prefix+"/" {
-	//			continue
-	//		}
-	//
-	//		if attrs != nil {
-	//			objects = append(objects, filepath.Base(attrs.Key))
-	//		}
-	//
-	//	}
-	//}
-	//return []string{}, fmt.Errorf("list object enter iteration loop")
 }
 
 // HasObjects
@@ -463,14 +255,6 @@ func (r *Sink) HasObjects(ctx context.Context, prefix string) (bool, error) {
 		return true, nil
 	}
 }
-
-//func (r *Sink) IsEmpty(ctx context.Context, prefix string) (bool, error) {
-//	res, err := r.HasObjects(ctx, prefix)
-//	if err != nil {
-//		return false, err
-//	}
-//	return !res, nil
-//}
 
 // DeleteObjects attempts to delete given objects within the specified bucketPrefix.
 // It employs a retry mechanism to ensure objects are deleted with best-effort.
