@@ -29,8 +29,14 @@ type Bucket interface {
 	Close() error
 }
 
+type Iterator interface {
+	Next(ctx context.Context) (*blob.ListObject, error)
+}
+
 // Sink is a wrapper around the storage bucket used for uploading/downloading packfiles
 type Sink struct {
+	ctx          context.Context
+	globalCancel context.CancelFunc
 	//sink    *backup.Sink
 	timeout time.Duration
 	bucket  Bucket
@@ -48,8 +54,10 @@ func NewSink(ctx context.Context, bucket Bucket, timeout time.Duration, maxRetry
 	//if err != nil {
 	//	return nil, fmt.Errorf("open bucket: %w", err)
 	//}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	return &Sink{
-		//sink:    sink,
+		ctx:          ctx,
+		globalCancel: cancel,
 		timeout:      timeout,
 		bucket:       bucket,
 		retry:        backoff.NewDefaultExponential(rand.New(rand.NewSource(time.Now().UnixNano()))),
@@ -130,8 +138,10 @@ func (r *Sink) Download(ctx context.Context, objectKey string, fullFilePath stri
 	}
 
 	for retry := uint(0); retry <= r.maxRetry; {
-		err = r.bucket.Download(ctx, objectKey, file, nil)
-		if err == nil {
+		operationCtx, operationCancel := context.WithTimeout(ctx, r.retryTimeout)
+		err = r.bucket.Download(operationCtx, objectKey, file, nil)
+		operationCancel()
+		if err == nil || r.maxRetry == 0 {
 			break
 		} else {
 			timer := time.NewTimer(r.retry.Backoff(retry))
@@ -226,30 +236,206 @@ func (r *Sink) Download(ctx context.Context, objectKey string, fullFilePath stri
 //}
 
 // List
-func (r *Sink) List(ctx context.Context, prefix string) ([]string, error) {
-	it := r.bucket.List(&blob.ListOptions{
-		Prefix:    prefix + "/",
-		Delimiter: "/",
-	})
-	objects := make([]string, 0)
-	for {
-		attrs, err := it.Next(ctx)
-		if errors.Is(err, io.EOF) {
-			return objects, nil
-		}
+func (r *Sink) List(ctx context.Context, prefix string) (res []string, err error) {
 
-		if err != nil {
-			return []string{}, fmt.Errorf("list objects: %w", err)
-		}
+	return list(ctx, r, prefix, r.bucket.List)
 
-		// Exclude the bucketPrefix "folder" itself
-		if attrs != nil && attrs.Key == prefix+"/" {
-			continue
-		}
+	//ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	//defer cancel()
+	//for retry := uint(0); retry <= r.maxRetry; {
+	//
+	//	res, err = list(ctx, r, prefix, r.bucket.List)
+	//
+	//	if err == nil || r.maxRetry == 0 {
+	//		break
+	//	} else {
+	//		timer := time.NewTimer(r.retry.Backoff(retry))
+	//		select {
+	//		case <-ctx.Done():
+	//			timer.Stop()
+	//			return []string{}, fmt.Errorf("list object cancelled %w", err)
+	//		case <-timer.C:
+	//			// Refresh timer expires, issue another try.
+	//			retry++
+	//		}
+	//	}
+	//}
+	//
+	////listFunc :=
+	////r.bucket.List(&blob.ListOptions{
+	////			Prefix:    prefix + "/",
+	////			Delimiter: "/",
+	////		})
+	//if err != nil {
+	//	return []string{}, fmt.Errorf("list object %w", err)
+	//
+	//}
+	//return res, nil
+	//defer r.globalCancel()
+	//for retry := uint(0); retry <= r.maxRetry; {
+	//	operationCtx, operationCancel := context.WithTimeout(r.ctx, r.retryTimeout)
+	//	it := r.bucket.List(&blob.ListOptions{
+	//		Prefix:    prefix + "/",
+	//		Delimiter: "/",
+	//	})
+	//	objects := make([]string, 0)
+	//	for {
+	//		var err error
+	//		var attrs *blob.ListObject
+	//		if it != nil {
+	//			attrs, err = it.Next(operationCtx)
+	//			if errors.Is(err, io.EOF) {
+	//				operationCancel()
+	//				return objects, nil
+	//			}
+	//		}
+	//
+	//		if it == nil || err != nil {
+	//			if r.maxRetry == 0 {
+	//				operationCancel()
+	//				return []string{}, fmt.Errorf("list objects: %w", err)
+	//			}
+	//			timer := time.NewTimer(r.retry.Backoff(retry))
+	//			select {
+	//			case <-ctx.Done():
+	//				timer.Stop()
+	//				operationCancel()
+	//				return []string{}, fmt.Errorf("download object cancelled: %w", err)
+	//			case <-timer.C:
+	//				// Refresh timer expires, issue another try.
+	//				retry++
+	//				break
+	//			}
+	//		}
+	//
+	//		// Exclude the bucketPrefix "folder" itself
+	//		if attrs != nil && attrs.Key == prefix+"/" {
+	//			continue
+	//		}
+	//		objects = append(objects, filepath.Base(attrs.Key))
+	//	}
+	//}
+	//return []string{}, fmt.Errorf("list object enter iteration loop")
+}
 
-		objects = append(objects, filepath.Base(attrs.Key))
+//type originalListFunc func(opts *blob.ListOptions) *blob.ListIterator
+//type wrapperListFunc func(opts *blob.ListOptions) *ListIteratorWrapper
+
+type ListFunc[T Iterator] func(opts *blob.ListOptions) T
+
+func list[T Iterator](ctx context.Context, r *Sink, prefix string, listFunc ListFunc[T]) (res []string, err error) {
+	//defer r.globalCancel()
+
+	core := func() (res []string, err error) {
+		var listErr error
+		var attrs *blob.ListObject
+		it := listFunc(&blob.ListOptions{
+			Prefix:    prefix + "/",
+			Delimiter: "/",
+		})
+		objects := make([]string, 0)
+		for {
+			operationCtx, operationCancel := context.WithTimeout(ctx, r.retryTimeout)
+			attrs, listErr = it.Next(operationCtx)
+			operationCancel()
+
+			if errors.Is(listErr, io.EOF) {
+				return objects, nil
+			}
+
+			if listErr != nil {
+				return []string{}, fmt.Errorf("list object on GCP bucket: %w", listErr)
+			}
+
+			// Exclude the bucketPrefix "folder" itself
+			if attrs != nil && attrs.Key == prefix+"/" {
+				continue
+			}
+
+			objects = append(objects, filepath.Base(attrs.Key))
+		}
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	for retry := uint(0); retry <= r.maxRetry; {
+
+		res, err = core()
+
+		if err == nil || r.maxRetry == 0 {
+			break
+		} else {
+			timer := time.NewTimer(r.retry.Backoff(retry))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return []string{}, fmt.Errorf("list object cancelled %w", err)
+			case <-timer.C:
+				// Refresh timer expires, issue another try.
+				retry++
+			}
+		}
+	}
+
+	if err != nil {
+		return []string{}, fmt.Errorf("list object %w", err)
+
+	}
+	return res, nil
+
+	//ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	//defer cancel()
+	//for retry := uint(0); retry <= r.maxRetry; {
+	//	//it := r.bucket.List(&blob.ListOptions{
+	//	//	Prefix:    prefix + "/",
+	//	//	Delimiter: "/",
+	//	//})
+	//	it := listFunc(&blob.ListOptions{
+	//		Prefix:    prefix + "/",
+	//		Delimiter: "/",
+	//	})
+	//	objects := make([]string, 0)
+	//	for {
+	//		var err error
+	//		var attrs *blob.ListObject
+	//
+	//		operationCtx, operationCancel := context.WithTimeout(r.ctx, r.retryTimeout)
+	//		attrs, err = it.Next(operationCtx)
+	//		if errors.Is(err, io.EOF) {
+	//			operationCancel()
+	//			return objects, nil
+	//		}
+	//
+	//		if err != nil {
+	//			if r.maxRetry == 0 {
+	//				operationCancel()
+	//				return []string{}, fmt.Errorf("list objects: %w", err)
+	//			}
+	//			timer := time.NewTimer(r.retry.Backoff(retry))
+	//			select {
+	//			case <-ctx.Done():
+	//				timer.Stop()
+	//				operationCancel()
+	//				return []string{}, fmt.Errorf("download object cancelled: %w", err)
+	//			case <-timer.C:
+	//				// Refresh timer expires, issue another try.
+	//				retry++
+	//				break
+	//			}
+	//		}
+	//
+	//		// Exclude the bucketPrefix "folder" itself
+	//		if attrs != nil && attrs.Key == prefix+"/" {
+	//			continue
+	//		}
+	//
+	//		if attrs != nil {
+	//			objects = append(objects, filepath.Base(attrs.Key))
+	//		}
+	//
+	//	}
+	//}
+	//return []string{}, fmt.Errorf("list object enter iteration loop")
 }
 
 // HasObjects
@@ -316,8 +502,10 @@ func (r *Sink) DeleteObjects(ctx context.Context, prefix string, objectNames []s
 			defer wg.Done()
 			var err error
 			for retry := uint(0); retry <= r.maxRetry; {
-				err = r.bucket.Delete(ctx, obj)
-				if err == nil {
+				operationCtx, operationCancel := context.WithTimeout(ctx, r.retryTimeout)
+				err = r.bucket.Delete(operationCtx, obj)
+				operationCancel()
+				if err == nil || r.maxRetry == 0 {
 					break
 				} else {
 					timer := time.NewTimer(r.retry.Backoff(retry))
@@ -325,7 +513,6 @@ func (r *Sink) DeleteObjects(ctx context.Context, prefix string, objectNames []s
 					case <-ctx.Done():
 						timer.Stop()
 						err = fmt.Errorf("delete object cancelled %q: %w", obj, err)
-						return
 					case <-timer.C:
 						// Refresh timer expires, issue another try.
 						retry++

@@ -180,7 +180,7 @@ func TestSink_Upload_Timeout_Cancellation_And_Retry(t *testing.T) {
 			expectedError: SimulationErrorUploadCanceled,
 		},
 		{
-			desc:             "upload timeout success with retry",
+			desc:             "upload success with some operation timeout and retry",
 			maxRetry:         2,
 			overallTimeout:   60 * time.Second,
 			operationTimeOut: 100 * time.Millisecond,
@@ -360,7 +360,7 @@ func TestSink_Download(t *testing.T) {
 					},
 				},
 			}
-			sink = setupLocalBucket(t, prefix, objects)
+			sink, _ = setupLocalBucket(t, prefix, objects)
 			defer closeBucket(t, sink)
 			localDir := testhelper.TempDir(t)
 
@@ -369,7 +369,6 @@ func TestSink_Download(t *testing.T) {
 				localFullPath := filepath.Join(localDir, obj)
 				err := sink.Download(ctx, objectKey, localFullPath)
 				if err == nil {
-					require.NoError(t, err)
 					buf, err := os.ReadFile(localFullPath)
 					require.NoError(t, err)
 					require.Equal(t, tc.expectedContent[obj], string(buf))
@@ -380,6 +379,170 @@ func TestSink_Download(t *testing.T) {
 
 		})
 	}
+}
+
+func TestSink_Download_Timeout_Cancellation_And_Retry(t *testing.T) {
+	t.Parallel()
+	ctx := testhelper.Context(t)
+
+	for _, tc := range []struct {
+		desc           string
+		maxRetry       uint
+		overallTimeout time.Duration
+
+		// operationTimeOut is the timer for each operation e.g. upload, download
+		operationTimeOut time.Duration
+		objectName       string
+		objectContent    string
+		simulationData   []Simulation
+		expectedError    error
+	}{
+		{
+			desc:             "download failed with overall timer timeout no retry",
+			maxRetry:         0,
+			overallTimeout:   100 * time.Millisecond,
+			operationTimeOut: 5 * time.Second,
+			objectName:       "overall_timeout_obj_key",
+			objectContent:    "it's about time",
+			simulationData: []Simulation{
+				{Delay: 10 * time.Second, Err: nil},
+			},
+			expectedError: SimulationErrorDownloadCanceled,
+		},
+		{
+			desc:             "down success with some timeouts and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 100 * time.Millisecond,
+			objectName:       "success_with_retry",
+			objectContent:    "with some network jitter, we made it",
+			simulationData: []Simulation{
+				{300 * time.Millisecond, nil}, // this will timeout
+				{300 * time.Millisecond, nil}, // this will timeout
+				{10 * time.Millisecond, nil},  // this should succeed
+			},
+			expectedError: nil,
+		},
+		{
+			desc:             "download failed with operation timeout and with retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 50 * time.Millisecond,
+			objectName:       "failed_even_retry",
+			objectContent:    "we had a terrible network",
+			simulationData: []Simulation{
+				{1 * time.Second, nil},
+				{1 * time.Second, nil},
+				{1 * time.Second, nil},
+			},
+			expectedError: SimulationErrorDownloadCanceled,
+		},
+		{
+			desc:             "down success with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, nil},
+			},
+			expectedError: nil,
+		},
+		{
+			desc:             "download failed with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+			},
+			expectedError: SimulationErrorDownloadCanceled,
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			prefix := "some/prefix"
+			objects := []fileBucketData{
+				{
+					ObjectName: tc.objectName,
+					Content:    tc.objectContent,
+					WriterOpt: blob.WriterOptions{
+						ContentType:  "application/octet-stream",
+						CacheControl: "no-store, no-transform",
+					},
+				},
+			}
+			_, bucket := setupLocalBucket(t, prefix, objects)
+
+			objectKey := fmt.Sprintf("%s/%s", prefix, tc.objectName)
+			simulation := map[string][]Simulation{
+				objectKey: tc.simulationData,
+			}
+			simuBucket, err := NewSimulationBucket(bucket, true, simulation)
+			require.NoError(t, err)
+			sink, err := NewSink(ctx, simuBucket, tc.overallTimeout, tc.maxRetry, tc.operationTimeOut)
+			require.NoError(t, err)
+			defer closeBucket(t, sink)
+
+			localDir := testhelper.TempDir(t)
+			localFullPath := filepath.Join(localDir, tc.objectName)
+			err = sink.Download(ctx, objectKey, localFullPath)
+
+			if tc.expectedError != nil {
+				require.ErrorIs(t, err, tc.expectedError)
+			} else {
+				buf, err := os.ReadFile(localFullPath)
+				require.NoError(t, err)
+				require.Equal(t, tc.objectContent, string(buf))
+			}
+		})
+	}
+
+	t.Run("download failed with overall cancel triggered no retry", func(t *testing.T) {
+		prefix := "some/prefix"
+		objectName := "overall_cancel_called"
+		objectContent := "I can't wait forever"
+		objects := []fileBucketData{
+			{
+				ObjectName: objectName,
+				Content:    objectContent,
+				WriterOpt: blob.WriterOptions{
+					ContentType:  "application/octet-stream",
+					CacheControl: "no-store, no-transform",
+				},
+			},
+		}
+		_, bucket := setupLocalBucket(t, prefix, objects)
+
+		objectKey := fmt.Sprintf("%s/%s", prefix, objectName)
+		simulation := map[string][]Simulation{
+			objectKey: {
+				{1 * time.Second, nil},
+			},
+		}
+		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(ctx)
+		sink, err := NewSink(ctx, simuBucket, 100*time.Second, 0, 10*time.Second)
+		require.NoError(t, err)
+		defer closeBucket(t, sink)
+
+		localDir := testhelper.TempDir(t)
+		localFullPath := filepath.Join(localDir, objectName)
+		errCh := make(chan error)
+		go func() {
+			errCh <- sink.Download(ctx, objectKey, localFullPath)
+		}()
+
+		// trigger cancel
+		cancel()
+		err = <-errCh
+		require.ErrorIs(t, err, SimulationErrorDownloadCanceled)
+	})
 }
 
 func TestSink_Delete(t *testing.T) {
@@ -536,7 +699,7 @@ func TestSink_Delete(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			var sink *Sink
 
-			sink = setupLocalBucket(t, tc.prefix, tc.objects)
+			sink, _ = setupLocalBucket(t, tc.prefix, tc.objects)
 			defer closeBucket(t, sink)
 
 			actualResWithErrorCode := make(map[string]gcerrors.ErrorCode)
@@ -552,6 +715,164 @@ func TestSink_Delete(t *testing.T) {
 			require.ElementsMatch(t, tc.objectsLeft, actualObjectsLeft)
 		})
 	}
+}
+
+func TestSink_Delete_Timeout_Cancellation_And_Retry(t *testing.T) {
+
+	t.Parallel()
+	ctx := testhelper.Context(t)
+
+	for _, tc := range []struct {
+		desc           string
+		maxRetry       uint
+		overallTimeout time.Duration
+
+		// operationTimeOut is the timer for each operation e.g. upload, download
+		operationTimeOut time.Duration
+		objectName       string
+		simulationData   []Simulation
+		expectedError    error
+	}{
+		{
+			desc:             "delete failed with overall timer timeout no retry",
+			maxRetry:         0,
+			overallTimeout:   100 * time.Millisecond,
+			operationTimeOut: 5 * time.Second,
+			objectName:       "overall_timeout_obj_key",
+			simulationData: []Simulation{
+				{Delay: 10 * time.Second, Err: nil},
+			},
+			expectedError: SimulationErrorDeleteCanceled,
+		},
+		{
+			desc:             "delete success with some timeouts and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 100 * time.Millisecond,
+			objectName:       "success_with_retry",
+			simulationData: []Simulation{
+				{300 * time.Millisecond, nil}, // this will timeout
+				{300 * time.Millisecond, nil}, // this will timeout
+				{10 * time.Millisecond, nil},  // this should succeed
+			},
+			expectedError: nil,
+		},
+		{
+			desc:             "delete failed with operation timeout and with retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 50 * time.Millisecond,
+			objectName:       "failed_even_retry",
+			simulationData: []Simulation{
+				{1 * time.Second, nil},
+				{1 * time.Second, nil},
+				{1 * time.Second, nil},
+			},
+			expectedError: SimulationErrorDeleteCanceled,
+		},
+		{
+			desc:             "delete success with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, nil},
+			},
+			expectedError: nil,
+		},
+		{
+			desc:             "delete failed with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorDeleteCanceled},
+				{500 * time.Millisecond, SimulationErrorDeleteCanceled},
+				{500 * time.Millisecond, SimulationErrorDeleteCanceled},
+			},
+			expectedError: SimulationErrorDeleteCanceled,
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			prefix := "some/prefix"
+			objects := []fileBucketData{
+				{
+					ObjectName: tc.objectName,
+					Content:    "I am Mr. Frundles",
+					WriterOpt: blob.WriterOptions{
+						ContentType:  "application/octet-stream",
+						CacheControl: "no-store, no-transform",
+					},
+				},
+			}
+			_, bucket := setupLocalBucket(t, prefix, objects)
+
+			objectKey := fmt.Sprintf("%s/%s", prefix, tc.objectName)
+			simulation := map[string][]Simulation{
+				objectKey: tc.simulationData,
+			}
+			simuBucket, err := NewSimulationBucket(bucket, true, simulation)
+			require.NoError(t, err)
+			sink, err := NewSink(ctx, simuBucket, tc.overallTimeout, tc.maxRetry, tc.operationTimeOut)
+			require.NoError(t, err)
+			defer closeBucket(t, sink)
+
+			res := sink.DeleteObjects(ctx, prefix, []string{objectKey})
+
+			if tc.expectedError != nil {
+				require.ErrorIs(t, res[objectKey], tc.expectedError)
+			} else {
+				require.NoError(t, res[objectKey])
+				actualObjectsLeft, err := sink.List(ctx, prefix)
+				require.NoError(t, err)
+				require.Empty(t, actualObjectsLeft)
+			}
+		})
+	}
+
+	t.Run("download failed with overall cancel triggered no retry", func(t *testing.T) {
+		prefix := "some/prefix"
+		objectName := "overall_cancel_called"
+		objectContent := "I can't wait forever"
+		objects := []fileBucketData{
+			{
+				ObjectName: objectName,
+				Content:    objectContent,
+				WriterOpt: blob.WriterOptions{
+					ContentType:  "application/octet-stream",
+					CacheControl: "no-store, no-transform",
+				},
+			},
+		}
+		_, bucket := setupLocalBucket(t, prefix, objects)
+
+		objectKey := fmt.Sprintf("%s/%s", prefix, objectName)
+		simulation := map[string][]Simulation{
+			objectKey: {
+				{1 * time.Second, nil},
+			},
+		}
+		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(ctx)
+		sink, err := NewSink(ctx, simuBucket, 100*time.Second, 0, 10*time.Second)
+		require.NoError(t, err)
+		defer closeBucket(t, sink)
+
+		errCh := make(chan map[string]error)
+		go func() {
+			errCh <- sink.DeleteObjects(ctx, prefix, []string{objectKey})
+		}()
+
+		// trigger cancel
+		cancel()
+		res := <-errCh
+		require.ErrorIs(t, res[objectKey], SimulationErrorDeleteCanceled)
+	})
 }
 
 // Test List
@@ -639,7 +960,7 @@ func TestSink_List(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			var sink *Sink
 
-			sink = setupLocalBucket(t, tc.prefix, tc.objects)
+			sink, _ = setupLocalBucket(t, tc.prefix, tc.objects)
 			defer closeBucket(t, sink)
 
 			res, err := sink.List(ctx, tc.queryingPrefix)
@@ -654,6 +975,186 @@ func TestSink_List(t *testing.T) {
 	//res, err := sink.List(ctx, "jerryboree")
 	//require.NoError(t, err)
 	//require.ElementsMatch(t, res, []string{"C-137", "C-131"})
+}
+
+func TestSink_List_Timeout_Cancellation_And_Retry(t *testing.T) {
+	t.Parallel()
+	ctx := testhelper.Context(t)
+
+	for _, tc := range []struct {
+		desc           string
+		maxRetry       uint
+		overallTimeout time.Duration
+
+		// operationTimeOut is the timer for each operation e.g. upload, download
+		operationTimeOut time.Duration
+		objectName       string
+		simulationData   []Simulation
+		expectedError    error
+	}{
+		{
+			desc:             "list failed with overall timer timeout no retry",
+			maxRetry:         0,
+			overallTimeout:   100 * time.Millisecond,
+			operationTimeOut: 5 * time.Second,
+			objectName:       "overall_timeout_obj_key",
+			simulationData: []Simulation{
+				{Delay: 10 * time.Second, Err: nil},
+			},
+			expectedError: SimulationErrorListCanceled,
+		},
+		{
+			desc:             "list success with some timeouts and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 100 * time.Millisecond,
+			objectName:       "success_with_retry",
+			simulationData: []Simulation{
+				{300 * time.Millisecond, nil}, // this will timeout
+				{300 * time.Millisecond, nil}, // this will timeout
+				{10 * time.Millisecond, nil},  // this should succeed
+			},
+			expectedError: nil,
+		},
+		{
+			desc:             "list failed with operation timeout and with retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 50 * time.Millisecond,
+			objectName:       "failed_even_retry",
+			simulationData: []Simulation{
+				{1 * time.Second, nil},
+				{1 * time.Second, nil},
+				{1 * time.Second, nil},
+			},
+			expectedError: SimulationErrorListCanceled,
+		},
+		{
+			desc:             "list success with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, SimulationErrorDownloadCanceled},
+				{500 * time.Millisecond, nil},
+			},
+			expectedError: nil,
+		},
+		{
+			desc:             "delete failed with simulated cancel and retry",
+			maxRetry:         2,
+			overallTimeout:   60 * time.Second,
+			operationTimeOut: 10 * time.Second,
+			objectName:       "success_with_cancel_and_retry",
+			simulationData: []Simulation{
+				{500 * time.Millisecond, SimulationErrorDeleteCanceled},
+				{500 * time.Millisecond, SimulationErrorDeleteCanceled},
+				{500 * time.Millisecond, SimulationErrorDeleteCanceled},
+			},
+			expectedError: SimulationErrorDeleteCanceled,
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			prefix := "some/prefix"
+			objects := []fileBucketData{
+				{
+					ObjectName: tc.objectName,
+					Content:    "I am Mr. Frundles",
+					WriterOpt: blob.WriterOptions{
+						ContentType:  "application/octet-stream",
+						CacheControl: "no-store, no-transform",
+					},
+				},
+			}
+			_, bucket := setupLocalBucket(t, prefix, objects)
+
+			// When simulating listing, simulation data key is prefix + "/"
+			// Since we pass prefix in List()
+			// TODO why
+			//simulationKey := fmt.Sprintf("%s/", prefix)
+			objectKey := fmt.Sprintf("%s/%s", prefix, tc.objectName)
+			simulation := map[string][]Simulation{
+				objectKey: tc.simulationData,
+			}
+			simuBucket, err := NewSimulationBucket(bucket, true, simulation)
+			require.NoError(t, err)
+
+			simuBucketPtr, ok := simuBucket.(*SimulationBucket)
+			require.True(t, ok)
+
+			sink, err := NewSink(ctx, simuBucket, tc.overallTimeout, tc.maxRetry, tc.operationTimeOut)
+			//simuBucketPtr.ListOperationCtx = sink.ctx
+
+			require.NoError(t, err)
+			defer closeBucket(t, sink)
+
+			res, err := list(ctx, sink, prefix, simuBucketPtr.ListSimu)
+			if tc.expectedError != nil {
+				require.ErrorIs(t, err, tc.expectedError)
+			} else {
+				require.NoError(t, err)
+				require.ElementsMatch(t, res, []string{tc.objectName})
+			}
+
+			//res := sink.DeleteObjects(ctx, prefix, []string{objectKey})
+
+			//if tc.expectedError != nil {
+			//	require.ErrorIs(t, res[objectKey], tc.expectedError)
+			//} else {
+			//	require.NoError(t, res[objectKey])
+			//	actualObjectsLeft, err := sink.List(ctx, prefix)
+			//	require.NoError(t, err)
+			//	require.Empty(t, actualObjectsLeft)
+			//}
+		})
+	}
+
+	t.Run("list failed with overall cancel triggered no retry", func(t *testing.T) {
+		prefix := "some/prefix"
+		objectName := "overall_cancel_called"
+		objectContent := "I can't wait forever"
+		objects := []fileBucketData{
+			{
+				ObjectName: objectName,
+				Content:    objectContent,
+				WriterOpt: blob.WriterOptions{
+					ContentType:  "application/octet-stream",
+					CacheControl: "no-store, no-transform",
+				},
+			},
+		}
+		_, bucket := setupLocalBucket(t, prefix, objects)
+
+		objectKey := fmt.Sprintf("%s/%s", prefix, objectName)
+		simulation := map[string][]Simulation{
+			objectKey: {
+				{1 * time.Second, nil},
+			},
+		}
+		simuBucket, err := NewSimulationBucket(bucket, true, simulation)
+		require.NoError(t, err)
+
+		simuBucketPtr, ok := simuBucket.(*SimulationBucket)
+		require.True(t, ok)
+
+		ctx, cancel := context.WithCancel(ctx)
+		sink, err := NewSink(ctx, simuBucket, 100*time.Second, 0, 10*time.Second)
+		require.NoError(t, err)
+		defer closeBucket(t, sink)
+
+		errCh := make(chan error)
+		go func() {
+			_, err := list(ctx, sink, prefix, simuBucketPtr.ListSimu)
+			errCh <- err
+		}()
+
+		// trigger cancel
+		cancel()
+		res := <-errCh
+		require.ErrorIs(t, res, SimulationErrorListCanceled)
+	})
 }
 
 func TestSink_HasObjects(t *testing.T) {
@@ -740,7 +1241,7 @@ func TestSink_HasObjects(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			var sink *Sink
 
-			sink = setupLocalBucket(t, tc.prefix, tc.objects)
+			sink, _ = setupLocalBucket(t, tc.prefix, tc.objects)
 			defer closeBucket(t, sink)
 
 			res, err := sink.HasObjects(ctx, tc.queryingPrefix)
@@ -769,7 +1270,7 @@ type fileBucketData struct {
 	WriterOpt  blob.WriterOptions
 }
 
-func setupLocalBucket(t *testing.T, prefix string, objectsToUpload []fileBucketData) *Sink {
+func setupLocalBucket(t *testing.T, prefix string, objectsToUpload []fileBucketData) (*Sink, *blob.Bucket) {
 
 	ctx := testhelper.Context(t)
 	bucket := testhelper.TempDir(t)
@@ -787,7 +1288,7 @@ func setupLocalBucket(t *testing.T, prefix string, objectsToUpload []fileBucketD
 		require.NoError(t, err)
 	}
 
-	return sink
+	return sink, localBucket
 }
 
 // Clean up bucket ??
