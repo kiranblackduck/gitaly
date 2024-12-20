@@ -25,7 +25,7 @@ func TestUploadPackGitConfig(t *testing.T) {
 }
 
 func testUploadPackGitConfig(t *testing.T, ctx context.Context) {
-	t.Parallel()
+	//t.Parallel()
 
 	cfg := testcfg.Build(t)
 	repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
@@ -45,7 +45,7 @@ func testUploadPackGitConfig(t *testing.T, ctx context.Context) {
 	require.NoError(t, keyFile.Close())
 
 	type setupData struct {
-		sink *Sink
+		manager *GenerationManager
 	}
 
 	for _, tc := range []struct {
@@ -57,7 +57,9 @@ func testUploadPackGitConfig(t *testing.T, ctx context.Context) {
 		{
 			desc: "no sink",
 			setup: func(t *testing.T) setupData {
-				return setupData{}
+				return setupData{
+					manager: &GenerationManager{},
+				}
 			},
 			expectedConfig: nil,
 			expectedErr:    errors.New("bundle-URI sink missing"),
@@ -67,10 +69,11 @@ func testUploadPackGitConfig(t *testing.T, ctx context.Context) {
 			setup: func(t *testing.T) setupData {
 				sinkDir := t.TempDir()
 				sink, err := NewSink(ctx, "file://"+sinkDir+"?base_url=http://example.com&secret_key_path="+keyFile.Name())
+				manager := NewGenerationManager(sink, testhelper.NewLogger(t), 1, 0, NewInProgressTracker())
 				require.NoError(t, err)
 
 				return setupData{
-					sink: sink,
+					manager: manager,
 				}
 			},
 			expectedConfig: nil,
@@ -81,12 +84,13 @@ func testUploadPackGitConfig(t *testing.T, ctx context.Context) {
 			setup: func(t *testing.T) setupData {
 				sinkDir := t.TempDir()
 				sink, err := NewSink(ctx, "file://"+sinkDir)
+				manager := NewGenerationManager(sink, testhelper.NewLogger(t), 1, 0, NewInProgressTracker())
 				require.NoError(t, err)
 
-				require.NoError(t, sink.Generate(ctx, repo))
+				require.NoError(t, generate(ctx, sink, repo))
 
 				return setupData{
-					sink: sink,
+					manager: manager,
 				}
 			},
 			expectedConfig: nil,
@@ -97,12 +101,13 @@ func testUploadPackGitConfig(t *testing.T, ctx context.Context) {
 			setup: func(t *testing.T) setupData {
 				sinkDir := t.TempDir()
 				sink, err := NewSink(ctx, "file://"+sinkDir+"?base_url=http://example.com&secret_key_path="+keyFile.Name())
+				manager := NewGenerationManager(sink, testhelper.NewLogger(t), 1, 0, NewInProgressTracker())
 				require.NoError(t, err)
 
-				require.NoError(t, sink.Generate(ctx, repo))
+				require.NoError(t, generate(ctx, sink, repo))
 
 				return setupData{
-					sink: sink,
+					manager: manager,
 				}
 			},
 			expectedConfig: []gitcmd.ConfigPair{
@@ -134,10 +139,10 @@ func testUploadPackGitConfig(t *testing.T, ctx context.Context) {
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
-			t.Parallel()
+			//t.Parallel()
 
 			data := tc.setup(t)
-			sink := data.sink
+			sink := data.manager.sink
 
 			actual, err := UploadPackGitConfig(ctx, sink, repoProto)
 
