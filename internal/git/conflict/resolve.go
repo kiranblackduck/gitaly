@@ -3,7 +3,7 @@ package conflict
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha1"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -252,3 +252,4 @@ func Resolve(src io.Reader, ours, theirs git.ObjectID, path string, resolution R
 
 	return &resolvedContent, nil
 }
+
