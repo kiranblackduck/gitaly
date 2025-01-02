@@ -241,6 +241,9 @@ func (s *Server) updateSubmodule(ctx context.Context, quarantineRepo *localrepo.
 	treeID = fullTree.OID
 	currentBranchCommit, err := quarantineRepo.ResolveRevision(ctx, git.Revision(req.GetBranch()))
 	if err != nil {
+		if errors.Is(err, git.ErrReferenceNotFound) {
+			return "", structerr.NewInvalidArgument("resolving submodule branch: %w", err)
+		}
 		return "", fmt.Errorf("resolving submodule branch: %w", err)
 	}
 

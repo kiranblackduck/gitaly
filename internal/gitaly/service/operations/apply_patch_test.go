@@ -402,7 +402,7 @@ func TestUserApplyPatch(t *testing.T) {
 			expected: func(t *testing.T, repoPath string) expected {
 				return expected{
 					oldOID: gittest.DefaultObjectHash.ZeroOID.String(),
-					err:    structerr.NewInternal("expected old object cannot be resolved: reference not found"),
+					err:    structerr.NewInvalidArgument("expected old object cannot be resolved: reference not found"),
 				}
 			},
 		},

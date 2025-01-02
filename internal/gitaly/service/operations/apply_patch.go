@@ -199,6 +199,9 @@ func (s *Server) userApplyPatch(ctx context.Context, header *gitalypb.UserApplyP
 			ctx, git.Revision(fmt.Sprintf("%s^{object}", currentCommit)),
 		)
 		if err != nil {
+			if errors.Is(err, git.ErrReferenceNotFound) {
+				return structerr.NewInvalidArgument("expected old object cannot be resolved: %w", err)
+			}
 			return fmt.Errorf("expected old object cannot be resolved: %w", err)
 		}
 	}
