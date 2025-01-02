@@ -20,7 +20,7 @@ func (s *server) GenerateBundleURI(ctx context.Context, req *gitalypb.GenerateBu
 
 	repo := s.localRepoFactory.Build(repository)
 
-	if err := s.bundleURISink.Generate(ctx, repo); err != nil {
+	if err := s.bundleManager.GenerateIfAboveThreshold(ctx, repo, func() error { return nil }); err != nil {
 		return nil, structerr.NewInternal("generate bundle: %w", err)
 	}
 

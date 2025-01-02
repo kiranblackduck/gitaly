@@ -2,7 +2,15 @@ package bundleuri
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/backup"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"io"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,14 +80,23 @@ func (g *GenerationManager) Collect(metrics chan<- prometheus.Metric) {
 	}
 }
 
-// StopAll blocks until all of the goroutines that are generating bundles are finished.
+// StopAll blocks until all goroutines that are generating bundles are finished.
 func (g *GenerationManager) StopAll() {
 	g.cancel()
 	g.wg.Wait()
 }
 
-func (g *GenerationManager) generate(ctx context.Context, repo *localrepo.Repo) error {
-	bundlePath := g.sink.relativePath(repo, defaultBundle)
+// GenerateIfAboveThreshold runs given function f(). While that function is running it
+// has incremented an "in progress" counter. When there are multiple concurrent
+// calls making the counter for the given repository reach the threshold, a
+// background goroutine to generate a bundle is started.
+func (g *GenerationManager) GenerateIfAboveThreshold(ctx context.Context, repo *localrepo.Repo, f func() error) error {
+	if !featureflag.BundleGeneration.IsEnabled(ctx) {
+		return nil
+	}
+
+	repoPath := repo.GetRelativePath()
+	bundlePath := bundleRelativePath(repo, defaultBundle)
 
 	shouldGenerate := func() bool {
 		g.mutex.Lock()
@@ -101,25 +118,6 @@ func (g *GenerationManager) generate(ctx context.Context, repo *localrepo.Repo) 
 		return nil
 	}
 
-	defer func() {
-		g.mutex.Lock()
-		defer g.mutex.Unlock()
-		delete(g.bundleGenerationInProgress, bundlePath)
-	}()
-
-	if err := g.sink.Generate(ctx, repo); err != nil {
-		return fmt.Errorf("generate: %w", err)
-	}
-
-	return nil
-}
-
-// GenerateIfAboveThreshold runs given function f(). While that function is running it
-// has incremented an "in progress" counter. When there are multiple concurrent
-// calls making the counter for the given repository reach the threshold, a
-// background goroutine to generate a bundle is started.
-func (g *GenerationManager) GenerateIfAboveThreshold(ctx context.Context, repo *localrepo.Repo, f func() error) error {
-	repoPath := repo.GetRelativePath()
 	g.inProgressTracker.IncrementInProgress(repoPath)
 	defer g.inProgressTracker.DecrementInProgress(repoPath)
 
@@ -127,19 +125,75 @@ func (g *GenerationManager) GenerateIfAboveThreshold(ctx context.Context, repo *
 		g.wg.Add(1)
 		go func() {
 			defer g.wg.Done()
-			if featureflag.BundleGeneration.IsEnabled(ctx) {
-				start := time.Now()
-				if err := g.generate(g.ctx, repo); err != nil {
-					g.logger.WithField("gl_project_path", repo.GetGlProjectPath()).
-						WithError(err).
-						Error("failed to generate bundle")
-					return
-				}
-				bundleGenerationLatency.Observe(time.Since(start).Seconds())
+			start := time.Now()
+
+			defer func() {
+				g.mutex.Lock()
+				defer g.mutex.Unlock()
+				delete(g.bundleGenerationInProgress, bundlePath)
+			}()
+			if err := generate(g.ctx, g.sink, repo); err != nil {
+				g.logger.WithField("gl_project_path", repo.GetGlProjectPath()).
+					WithError(err).
+					Error("failed to generate bundle")
+				return
 			}
+			bundleGenerationLatency.Observe(time.Since(start).Seconds())
+
 			g.logger.WithField("gl_project_path", repo.GetGlProjectPath()).Info("bundle generation")
 		}()
 	}
 
 	return f()
+}
+
+// generate contains the actual logic to generate a bundle. This function does not validate
+// the condition in which a bundle must be created. Calling this function will generate a bundle
+// no matter what the context is.
+func generate(ctx context.Context, sink *Sink, repo *localrepo.Repo) (returnErr error) {
+	bundlePath := bundleRelativePath(repo, defaultBundle)
+
+	ref, err := repo.HeadReference(ctx)
+	if err != nil {
+		return fmt.Errorf("resolve HEAD ref: %w", err)
+	}
+
+	repoProto, ok := repo.Repository.(*gitalypb.Repository)
+	if !ok {
+		return fmt.Errorf("unexpected repository type %t", repo.Repository)
+	}
+
+	if tx := storage.ExtractTransaction(ctx); tx != nil {
+		origRepo := tx.OriginalRepository(repoProto)
+		bundlePath = bundleRelativePath(origRepo, defaultBundle)
+	}
+
+	writer := backup.NewLazyWriter(func() (io.WriteCloser, error) {
+		return sink.getWriter(ctx, bundlePath)
+	})
+	defer func() {
+		if err := writer.Close(); err != nil && returnErr == nil {
+			returnErr = fmt.Errorf("write bundle: %w", err)
+		}
+	}()
+
+	opts := localrepo.CreateBundleOpts{
+		Patterns: strings.NewReader(ref.String()),
+	}
+
+	err = repo.CreateBundle(ctx, writer, &opts)
+	switch {
+	case errors.Is(err, localrepo.ErrEmptyBundle):
+		return structerr.NewFailedPrecondition("ref %q does not exist: %w", ref, err)
+	case err != nil:
+		return structerr.NewInternal("%w", err)
+	}
+
+	return nil
+}
+
+// bundleRelativePath returns a relative path of the bundle-URI bundle inside the bucket.
+func bundleRelativePath(repo storage.Repository, name string) string {
+	repoPath := filepath.Join(repo.GetStorageName(), repo.GetRelativePath())
+	return filepath.Join(repoPath, "uri", name+".bundle")
 }
