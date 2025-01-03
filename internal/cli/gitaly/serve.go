@@ -257,6 +257,13 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 
 	logger.WithField("version", gitVersion.String()).Info("using Git version")
 
+	buildInfo, ok := debug.ReadBuildInfo()
+	if !ok {
+		logger.WithField("buildInfo", ok).Info("buildInfo not ok")
+	} else {
+		logger.WithField("buildInfo", fmt.Sprintf("%+v\n", buildInfo)).Info("buildInfo is ok")
+	}
+
 	registry := backchannel.NewRegistry()
 	transactionManager := transaction.NewManager(cfg, logger, registry)
 	prometheus.MustRegister(transactionManager)
