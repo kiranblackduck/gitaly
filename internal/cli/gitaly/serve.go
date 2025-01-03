@@ -613,6 +613,7 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 
 				if buildInfo, ok := debug.ReadBuildInfo(); ok {
 					opts = append(opts, monitoring.WithGoBuildInformation(buildInfo))
+					fmt.Printf("%+v\n", buildInfo)
 				}
 
 				if err := monitoring.Start(opts...); err != nil {
