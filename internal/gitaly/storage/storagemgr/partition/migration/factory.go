@@ -8,7 +8,9 @@ import (
 )
 
 // migrations is a list of configured migrations that must be performed on repositories.
-var migrations []migration
+var migrations = []migration{
+	{1, "info directory removal", taskRemoveInfoFolder, taskRemoveInfoFolderDisabled},
+}
 
 // migrationFactory defines a partition factory that wraps another partition factory.
 type migrationFactory struct {
