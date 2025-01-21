@@ -92,6 +92,9 @@ func (s *Server) UserCherryPick(ctx context.Context, req *gitalypb.UserCherryPic
 		git.Revision(fmt.Sprintf("%s^{tree}", startRevision.String())),
 	)
 	if err != nil {
+		if errors.Is(err, git.ErrReferenceNotFound) {
+			return nil, structerr.NewInvalidArgument("resolve old tree: %w", err)
+		}
 		return nil, fmt.Errorf("resolve old tree: %w", err)
 	}
 	if oldTree == treeOID {

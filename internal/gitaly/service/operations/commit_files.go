@@ -431,6 +431,9 @@ func (s *Server) userCommitFilesGit(
 			git.Revision(fmt.Sprintf("%s^{tree}", parentCommitOID)),
 		)
 		if err != nil {
+			if errors.Is(err, git.ErrReferenceNotFound) {
+				return "", structerr.NewInvalidArgument("getting tree id: %w", err)
+			}
 			return "", fmt.Errorf("getting tree id: %w", err)
 		}
 	}

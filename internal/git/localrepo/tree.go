@@ -688,6 +688,9 @@ func (repo *Repo) ReadTree(ctx context.Context, treeish git.Revision, options ..
 
 	treeOID, err := repo.ResolveRevision(ctx, rev)
 	if err != nil {
+		if errors.Is(err, git.ErrReferenceNotFound) {
+			return nil, structerr.NewInvalidArgument("revision not found").WithMetadata("revision", treeish)
+		}
 		return nil, fmt.Errorf("getting revision: %w", err)
 	}
 
