@@ -30,9 +30,9 @@ func TestMigrationManager_Begin(t *testing.T) {
 	disabledFn := func(context.Context) bool { return true }
 	migrationErr := errors.New("migration error")
 
-	errFn := func(context.Context, storage.Transaction) error { return migrationErr }
-	recordingFn := func(id uint64) func(_ context.Context, txn storage.Transaction) error {
-		return func(_ context.Context, txn storage.Transaction) error {
+	errFn := func(context.Context, storage.Transaction, string) error { return migrationErr }
+	recordingFn := func(id uint64) func(_ context.Context, txn storage.Transaction, _ string) error {
+		return func(_ context.Context, txn storage.Transaction, _ string) error {
 			return txn.KV().Set(uint64ToBytes(id), nil)
 		}
 	}
@@ -130,6 +130,14 @@ func TestMigrationManager_Begin(t *testing.T) {
 			expectedMigrationIDs: nil,
 			expectedErr:          errors.New("repository has invalid migration key: 4"),
 			expectedLastID:       4,
+		},
+		{
+			desc:                 "info directory removal",
+			migrations:           migrations,
+			startingMigration:    &migration{id: 0},
+			expectedState:        &migrationState{},
+			expectedMigrationIDs: map[uint64]struct{}{1: {}},
+			expectedLastID:       1,
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
@@ -249,7 +257,7 @@ func TestMigrationManager_Begin(t *testing.T) {
 func TestMigrationManager_Concurrent(t *testing.T) {
 	t.Parallel()
 	ctx := testhelper.Context(t)
-	noopFn := func(context.Context, storage.Transaction) error { return nil }
+	noopFn := func(context.Context, storage.Transaction, string) error { return nil }
 
 	setupMockPartition := func(firstTransactionFn func(context.Context) error) *mockPartition {
 		kvFn := func() keyvalue.ReadWriter {
@@ -423,7 +431,7 @@ func TestMigrationManager_Context(t *testing.T) {
 		},
 		testhelper.NewLogger(t),
 		NewMetrics(),
-		[]migration{{id: 1, fn: func(ctx context.Context, tx storage.Transaction) error {
+		[]migration{{id: 1, fn: func(ctx context.Context, tx storage.Transaction, _ string) error {
 			// Canceling the context of the request that started this migraiton
 			// should not lead to canceling the migration.
 			requestCancel()

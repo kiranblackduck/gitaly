@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 )
 
@@ -22,7 +21,7 @@ type migration struct {
 	// name is a human-readable description for the migration to be used in logs/tracing.
 	name string
 	// fn is the function executed to modify the WAL entry during transaction commit.
-	fn func(context.Context, storage.Transaction) error
+	fn func(context.Context, storage.Transaction, string) error
 	// isDisabled defines an optional check to prevent a migration from being executed.
 	isDisabled func(ctx context.Context) bool
 }
@@ -33,7 +32,7 @@ func (m migration) run(ctx context.Context, txn storage.Transaction, relativePat
 		return errInvalidMigration
 	}
 
-	if err := m.fn(ctx, txn); err != nil {
+	if err := m.fn(ctx, txn, relativePath); err != nil {
 		return fmt.Errorf("migrate repository: %w", err)
 	}
 

@@ -32,7 +32,7 @@ func TestMigration_Run(t *testing.T) {
 		},
 		{
 			desc: "migration returns error",
-			migration: migration{fn: func(context.Context, storage.Transaction) error {
+			migration: migration{fn: func(context.Context, storage.Transaction, string) error {
 				return migrationErr
 			}},
 			expectedErr: fmt.Errorf("migrate repository: %w", migrationErr),
@@ -41,7 +41,7 @@ func TestMigration_Run(t *testing.T) {
 			desc: "migration modifies transaction",
 			migration: migration{
 				id: 1,
-				fn: func(_ context.Context, txn storage.Transaction) error {
+				fn: func(_ context.Context, txn storage.Transaction, _ string) error {
 					return txn.KV().Set([]byte("foo"), []byte("bar"))
 				},
 			},
