@@ -1,15 +1,11 @@
 package raftmgr
 
 import (
-	"fmt"
 	"sync"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"golang.org/x/exp/maps"
 )
-
-// ErrObsoleted is returned when an event associated with a LSN is shadowed by another one with higher term. That event
-// must be unlocked and removed from the registry.
-var ErrObsoleted = fmt.Errorf("obsoleted event, shadowed by a log entry with higher term")
 
 // EventID uniquely identifies an event in the registry.
 type EventID uint64
@@ -68,7 +64,7 @@ func (r *Registry) AssignLSN(id EventID, lsn storage.LSN) {
 }
 
 // UntrackSince untracks all events having LSNs greater than or equal to the input LSN.
-func (r *Registry) UntrackSince(lsn storage.LSN) {
+func (r *Registry) UntrackSince(lsn storage.LSN, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -80,14 +76,26 @@ func (r *Registry) UntrackSince(lsn storage.LSN) {
 	}
 	for _, id := range toRemove {
 		close(r.waiters[id].C)
-		r.waiters[id].Err = ErrObsoleted
+		r.waiters[id].Err = err
 		delete(r.waiters, id)
 	}
 }
 
+// UntrackAll untracks all events.
+func (r *Registry) UntrackAll(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, w := range r.waiters {
+		close(w.C)
+		w.Err = err
+	}
+	maps.Clear(r.waiters)
+}
+
 // Untrack closes the channel associated with a given EventID and removes the waiter from the registry once the event is
 // committed. This function returns if the registry is still tracking the event.
-func (r *Registry) Untrack(id EventID) bool {
+func (r *Registry) Untrack(id EventID, err error) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -98,6 +106,7 @@ func (r *Registry) Untrack(id EventID) bool {
 
 	// Close the channel to notify any goroutines waiting on this event.
 	close(waiter.C)
+	waiter.Err = err
 	delete(r.waiters, id)
 	return true
 }
