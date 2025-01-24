@@ -83,22 +83,25 @@ type Manager struct {
 	notifyQueue chan error
 }
 
+// ManagerOptions contains the list of params for Manager initializer.
+type ManagerOptions struct {
+	StorageName      string
+	PartitionID      storage.PartitionID
+	StagingDirectory string
+	StateDirectory   string
+	Consumer         storage.LogConsumer
+	PositionTracker  *PositionTracker
+}
+
 // NewManager returns an instance of Manager.
-func NewManager(
-	storageName string,
-	partitionID storage.PartitionID,
-	stagingDirectory string,
-	stateDirectory string,
-	consumer storage.LogConsumer,
-	positionTracker *PositionTracker,
-) *Manager {
+func NewManager(opts ManagerOptions) *Manager {
 	return &Manager{
-		storageName:     storageName,
-		partitionID:     partitionID,
-		tmpDirectory:    stagingDirectory,
-		stateDirectory:  stateDirectory,
-		consumer:        consumer,
-		positionTracker: positionTracker,
+		storageName:     opts.StorageName,
+		partitionID:     opts.PartitionID,
+		tmpDirectory:    opts.StagingDirectory,
+		stateDirectory:  opts.StateDirectory,
+		consumer:        opts.Consumer,
+		positionTracker: opts.PositionTracker,
 		notifyQueue:     make(chan error, 1),
 	}
 }

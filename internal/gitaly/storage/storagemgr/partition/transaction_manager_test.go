@@ -2263,7 +2263,15 @@ func generateCommittedEntriesTests(t *testing.T, setup testTransactionSetup) []t
 					if setup.Consumer != nil {
 						require.NoError(t, tracker.Register(log.ConsumerPosition))
 					}
-					logManager := log.NewManager(tm.storageName, setup.PartitionID, testhelper.TempDir(t), filepath.Join(tm.storagePath, "state"), setup.Consumer, tracker)
+
+					logManager := log.NewManager(log.ManagerOptions{
+						StorageName:      tm.storageName,
+						PartitionID:      setup.PartitionID,
+						StagingDirectory: testhelper.TempDir(t),
+						StateDirectory:   filepath.Join(tm.storagePath, "state"),
+						Consumer:         setup.Consumer,
+						PositionTracker:  tracker,
+					})
 					require.NoError(t, logManager.Initialize(ctx, 3))
 					lsn, err := logManager.AppendLogEntry(logEntryPath)
 					require.NoError(t, err)

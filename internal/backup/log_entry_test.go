@@ -611,7 +611,14 @@ func TestLogEntryArchiver_WithRealLogManager(t *testing.T) {
 		tracker := log.NewPositionTracker()
 		require.NoError(t, tracker.Register(log.ConsumerPosition))
 
-		logManager := log.NewManager(storageName, storage.PartitionID(i), testhelper.TempDir(t), testhelper.TempDir(t), archiver, tracker)
+		logManager := log.NewManager(log.ManagerOptions{
+			StorageName:      storageName,
+			PartitionID:      storage.PartitionID(i),
+			StagingDirectory: testhelper.TempDir(t),
+			StateDirectory:   testhelper.TempDir(t),
+			Consumer:         archiver,
+			PositionTracker:  tracker,
+		})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		accessor.Lock()

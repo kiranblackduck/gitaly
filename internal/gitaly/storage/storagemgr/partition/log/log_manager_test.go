@@ -42,7 +42,7 @@ func newTracker(t *testing.T, consumer storage.LogConsumer) *PositionTracker {
 }
 
 func setupLogManager(t *testing.T, ctx context.Context, consumer storage.LogConsumer) *Manager {
-	logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, newTracker(t, consumer))
+	logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, newTracker(t, consumer)})
 	require.NoError(t, logManager.Initialize(ctx, 0))
 
 	return logManager
@@ -68,7 +68,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		waitUntilPruningFinish(t, logManager)
@@ -90,13 +90,13 @@ func TestLogManager_Initialize(t *testing.T) {
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-1")})
 		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-2")})
 
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager = NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		waitUntilPruningFinish(t, logManager)
@@ -122,7 +122,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 3; i++ {
@@ -130,7 +130,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		}
 		require.NoError(t, logManager.Close())
 
-		logManager = NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager = NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 2))
 
 		require.NoError(t, logManager.AcknowledgePosition(AppliedPosition, 2))
@@ -155,7 +155,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 3; i++ {
@@ -163,7 +163,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		}
 		require.NoError(t, logManager.Close())
 
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager = NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 3))
 		require.NoError(t, logManager.AcknowledgePosition(AppliedPosition, 3))
 
@@ -185,7 +185,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		// Attempt to initialize again
@@ -202,7 +202,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		cancel() // Cancel the context before initializing
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		err := logManager.Initialize(ctx, 0)
 
 		require.Error(t, err)
@@ -214,7 +214,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		ctx, cancel := context.WithCancel(testhelper.Context(t))
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		// Cancel the context after initialization
@@ -368,7 +368,7 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 5; i++ {
@@ -405,7 +405,7 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 		})
 
 		// Restart the manager
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager = NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 5))
 		require.NoError(t, logManager.AcknowledgePosition(AppliedPosition, 5))
 
@@ -422,7 +422,7 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		var wg sync.WaitGroup
@@ -762,7 +762,7 @@ func TestLogManager_Positions(t *testing.T) {
 		// Before restart
 		mockConsumer := &mockLogConsumer{}
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-1")})
@@ -790,7 +790,7 @@ func TestLogManager_Positions(t *testing.T) {
 
 		// Restart the log consumer.
 		mockConsumer = &mockLogConsumer{}
-		logManager = NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer))
+		logManager = NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer)})
 		require.NoError(t, logManager.Initialize(ctx, 2))
 
 		// Notify consumer to consume from 2 -> 4
@@ -951,7 +951,7 @@ func TestLogManager_Positions(t *testing.T) {
 		consumer := &mockLogConsumer{}
 
 		tracker := newTracker(t, consumer)
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, tracker)
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, tracker})
 
 		t1 := storage.PositionType{Name: "TestPosition1", ShouldNotify: false}
 		t2 := storage.PositionType{Name: "TestPosition2", ShouldNotify: false}
@@ -1010,7 +1010,7 @@ func TestLogManager_Close(t *testing.T) {
 
 	t.Run("close uninitialized manager", func(t *testing.T) {
 		t.Parallel()
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil)})
 
 		// Attempt to close the manager before initialization
 		err := logManager.Close()
@@ -1021,7 +1021,7 @@ func TestLogManager_Close(t *testing.T) {
 	t.Run("close after initialization", func(t *testing.T) {
 		t.Parallel()
 		ctx := testhelper.Context(t)
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil)})
 
 		// Properly initialize the manager
 		require.NoError(t, logManager.Initialize(ctx, 0))
@@ -1083,7 +1083,7 @@ func TestLogManager_NotifyNewEntries(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		select {
@@ -1099,7 +1099,7 @@ func TestLogManager_NotifyNewEntries(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 10; i++ {
@@ -1119,7 +1119,7 @@ func TestLogManager_NotifyNewEntries(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager(ManagerOptions{"test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil)})
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 10; i++ {

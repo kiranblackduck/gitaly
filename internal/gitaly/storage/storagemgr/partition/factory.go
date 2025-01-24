@@ -50,7 +50,14 @@ func (f Factory) New(
 		}
 	}
 
-	logManager := log.NewManager(storageName, partitionID, stagingDir, absoluteStateDir, f.logConsumer, positionTracker)
+	logManager := log.NewManager(log.ManagerOptions{
+		StorageName:      storageName,
+		PartitionID:      partitionID,
+		StagingDirectory: stagingDir,
+		StateDirectory:   absoluteStateDir,
+		Consumer:         f.logConsumer,
+		PositionTracker:  positionTracker,
+	})
 	return NewTransactionManager(TransactionManagerOptions{
 		partitionID,
 		logger,
