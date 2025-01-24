@@ -1019,20 +1019,23 @@ type testHooks struct {
 	beforeRunExiting func()
 }
 
+// TransactionManagerOptions stores the params of TransactionManager initializer.
+type TransactionManagerOptions struct {
+	ptnID             storage.PartitionID
+	logger            logging.Logger
+	db                keyvalue.Transactioner
+	storageName       string
+	storagePath       string
+	stateDir          string
+	stagingDir        string
+	cmdFactory        gitcmd.CommandFactory
+	repositoryFactory localrepo.StorageScopedFactory
+	metrics           ManagerMetrics
+	logManager        storage.LogManager
+}
+
 // NewTransactionManager returns a new TransactionManager for the given repository.
-func NewTransactionManager(
-	ptnID storage.PartitionID,
-	logger logging.Logger,
-	db keyvalue.Transactioner,
-	storageName,
-	storagePath,
-	stateDir,
-	stagingDir string,
-	cmdFactory gitcmd.CommandFactory,
-	repositoryFactory localrepo.StorageScopedFactory,
-	metrics ManagerMetrics,
-	logManager storage.LogManager,
-) *TransactionManager {
+func NewTransactionManager(opts TransactionManagerOptions) *TransactionManager {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	cleanupWorkers := &errgroup.Group{}
@@ -1041,27 +1044,27 @@ func NewTransactionManager(
 	return &TransactionManager{
 		ctx:                 ctx,
 		close:               cancel,
-		logger:              logger,
+		logger:              opts.logger,
 		closing:             ctx.Done(),
 		closed:              make(chan struct{}),
-		commandFactory:      cmdFactory,
-		repositoryFactory:   repositoryFactory,
-		storageName:         storageName,
-		storagePath:         storagePath,
-		partitionID:         ptnID,
-		db:                  db,
-		logManager:          logManager,
+		commandFactory:      opts.cmdFactory,
+		repositoryFactory:   opts.repositoryFactory,
+		storageName:         opts.storageName,
+		storagePath:         opts.storagePath,
+		partitionID:         opts.ptnID,
+		db:                  opts.db,
+		logManager:          opts.logManager,
 		admissionQueue:      make(chan *Transaction),
 		completedQueue:      make(chan struct{}, 1),
 		initialized:         make(chan struct{}),
 		snapshotLocks:       make(map[storage.LSN]*snapshotLock),
 		conflictMgr:         conflict.NewManager(),
 		fsHistory:           fshistory.New(),
-		stagingDirectory:    stagingDir,
+		stagingDirectory:    opts.stagingDir,
 		cleanupWorkers:      cleanupWorkers,
 		cleanupWorkerFailed: make(chan struct{}),
 		committedEntries:    list.New(),
-		metrics:             metrics,
+		metrics:             opts.metrics,
 
 		testHooks: testHooks{
 			beforeInitialization:  func() {},
