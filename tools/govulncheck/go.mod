@@ -2,7 +2,7 @@ module gitlab.com/gitlab-org/gitaly/tools/vulncheck
 
 go 1.22.0
 
-toolchain go1.22.10
+toolchain go1.22.6
 
 require golang.org/x/vuln v1.1.4
 
