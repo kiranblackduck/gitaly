@@ -51,6 +51,15 @@ enabled = true
 	require.True(t, cfg.Transactions.Enabled)
 }
 
+func TestLoadSharedWriteBuffer(t *testing.T) {
+	cfg, err := Load(strings.NewReader(`
+[grpc_options]
+shared_write_buffer = true
+	`))
+	require.NoError(t, err)
+	require.True(t, cfg.GRPCOptions.SharedWriteBuffer)
+}
+
 func TestLoadEmptyConfig(t *testing.T) {
 	cfg, err := Load(strings.NewReader(``))
 	require.NoError(t, err)

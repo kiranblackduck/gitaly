@@ -145,6 +145,11 @@ type Cfg struct {
 	Transactions           Transactions        `json:"transactions,omitempty"      toml:"transactions,omitempty"`
 	AdaptiveLimiting       AdaptiveLimiting    `json:"adaptive_limiting,omitempty" toml:"adaptive_limiting,omitempty"`
 	Raft                   Raft                `json:"raft,omitempty"              toml:"raft,omitempty"`
+	GRPCOptions            GRPCOptions         `json:"grpc_options"                toml:"grpc_options,omitempty"`
+}
+
+type GRPCOptions struct {
+	SharedWriteBuffer bool `json:"shared_write_buffer" toml:"shared_write_buffer,omitempty"`
 }
 
 // Transactions configures transaction related options.

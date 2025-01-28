@@ -189,6 +189,7 @@ func (s *GitalyServerFactory) New(external, secure bool, opts ...Option) (*grpc.
 			Time: 5 * time.Minute,
 		}),
 		grpc.WaitForHandlers(true),
+		grpc.SharedWriteBuffer(s.cfg.GRPCOptions.SharedWriteBuffer),
 	}
 
 	return grpc.NewServer(serverOptions...), nil
