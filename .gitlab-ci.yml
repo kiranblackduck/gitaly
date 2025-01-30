@@ -427,7 +427,6 @@ verify:
   needs: []
   stage: analyze
   cache:
-    - *cache_deps_configuration
     - *cache_go_configuration
   script:
     # Download the dependencies in case there was no cache hit, otherwise
