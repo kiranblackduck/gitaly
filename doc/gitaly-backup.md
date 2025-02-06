@@ -82,7 +82,7 @@ The gitaly-backup CLI then writes this data to the backup storage (local disk, S
   ```
 
   | Argument              | Type      | Required | Description |
-        |:----------------------|:----------|:---------|:------------|
+  |:----------------------|:----------|:---------|:------------|
   |  `-path`              |  string   |  yes     |  Directory where the backup files will be created. |
   |  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
   |  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
@@ -102,7 +102,7 @@ Set up the environment as show in [Setup environment]
    ```
 
    | Argument                    | Type                   | Required | Description |
-         |:----------------------------|:-----------------------|:---------|:------------|
+  |:----------------------------|:-----------------------|:---------|:------------|
    |  `-path`                    |  string                |  yes     |  Directory where the backup files are stored. |
    |  `-parallel`                |  integer               |  no      |  Maximum number of parallel restores. |
    |  `-parallel-storage`        |  integer               |  no      |  Maximum number of parallel restores per storage. |
@@ -173,7 +173,7 @@ To use server-side backups:
    ```
 
    | Argument              | Type      | Required | Description |
-         |:----------------------|:----------|:---------|:------------|
+    |:----------------------|:----------|:---------|:------------|
    |  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
    |  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
    |  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
@@ -252,7 +252,7 @@ To use server-side restore:
    /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
    ```
    | Argument                    | Type                   | Required | Description |
-            |:----------------------------|:-----------------------|:---------|:------------|
+    |:----------------------------|:-----------------------|:---------|:------------|
    |  `-parallel`                |  integer               |  no      |  Maximum number of parallel restores. |
    |  `-parallel-storage`        |  integer               |  no      |  Maximum number of parallel restores per storage. |
    |  `-id`                      |  string                |  no      |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
