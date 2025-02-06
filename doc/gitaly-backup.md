@@ -174,12 +174,12 @@ To use server-side backups:
 
    | Argument              | Type      | Required | Description |
     |:----------------------|:----------|:---------|:------------|
-   |  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
-   |  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
-   |  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
-   |  `-layout`            |  string   |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
-   |  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
-   |  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
+   |  `-parallel`          |  integer  | no       |  Maximum number of parallel backups. |
+   |  `-parallel-storage`  |  integer  | no       |  Maximum number of parallel backups per storage. |
+   |  `-id`                |  string   | no       |  Used to determine a unique path for the backup when a full backup is created. |
+   |  `-layout`            |  string   | no       |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
+   |  `-incremental`       |  bool     | no       |  Indicates whether to create an incremental backup. |
+   |  `-server-side`       |  bool     | yes      |  Indicates whether to use server-side backups. |
 
 important: do not set `-path` in server-side backup
 
@@ -253,12 +253,12 @@ To use server-side restore:
    ```
    | Argument                    | Type                   | Required | Description |
     |:----------------------------|:-----------------------|:---------|:------------|
-   |  `-parallel`                |  integer               |  no      |  Maximum number of parallel restores. |
-   |  `-parallel-storage`        |  integer               |  no      |  Maximum number of parallel restores per storage. |
-   |  `-id`                      |  string                |  no      |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
-   |  `-layout`                  |  string                |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
-   |  `-remove-all-repositories` |  comma-separated list  |  no      |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
-   |  `-server-side`             |  bool                  |  no      |  Indicates whether to use server-side backups. |
+   |  `-parallel`                |  integer               | no       |  Maximum number of parallel restores. |
+   |  `-parallel-storage`        |  integer               | no       |  Maximum number of parallel restores per storage. |
+   |  `-id`                      |  string                | no       |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
+   |  `-layout`                  |  string                | no       |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
+   |  `-remove-all-repositories` |  comma-separated list  | no       |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
+   |  `-server-side`             |  bool                  | yes      |  Indicates whether to use server-side backups. |
 
 
 important: do not set `-path` in server-side restore
