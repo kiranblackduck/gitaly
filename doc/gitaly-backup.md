@@ -15,14 +15,45 @@ asking for one or more repository backups and sets up a socket connection to the
 receives the streamed backup, and then uploads it to the chosen storage destination `-path`.
 This reduces network pressure on Gitaly by offloading data transfer to the CLI. however Backup times can be long,
 especially if the destination storage is remote, also the gRPC pool remains open for as long as the backup is operational, which could impact system resources.
-[gitaly client side diagram](https://docs.google.com/drawings/d/1TekM0hr14hgXoD0FaJopPN9xtopxORa35Gke_s1crlM/edit?usp=sharing)
+
+```json
++------------------+  Pipes in repository         +-----------------+
+| gitlab-backup-cli|  data backup job request  >  |      Gitaly      |
++------------------+                              +-----------------+
+       ^                                                 |
+       |                                                 |
+       |  Creates backup and                             |
+       |  gRPC Streamed Data to                          |
+       | <--------------------------------------------- |
+       |
+       |
+       |                                  +------------------------+
+       +-> write repository data write to |     Backup Storage     |
+                                          | (Local / S3 / GCS etc.)|
+                                          +------------------------+
+
+```
+
 
 2. Server-Side Backup – Gitaly receives a request to create one or more repository data backups and directly writes the
 backup data to the storage backend defined in the gitaly config file `go_cloud_url`,
 without streaming it back to the CLI. is faster to send data over to the sink directly however Puts more pressure
 on Gitaly, If the backup destination is far away, Gitaly has to handle high-latency transfers. Therefore should be carried out with care
-   [gitaly server-side diagram](https://docs.google.com/drawings/d/1DMCQylbAJxU6iuVWyRc5SAmaOB8tEwRTSDCqDvU2k_Y/edit?usp=sharing)
 
+```json
++------------------+    1. Pipes in repository    +------------------+
+| gitlab-backup-cli|       data backup job     >  |  Gitaly Service  |
++------------------+          request             +------------------+
+                                                        |
+                                                        | 2. Creates backup and
+                                                        |    directly writes to
+                                                        v
+                                            +------------------------+
+                                            |     Backup Storage     |
+                                            | (Local / S3 / GCS etc.)|
+                                            +------------------------+
+
+```
 
 **How to set up for backup:**
 
