@@ -71,6 +71,211 @@ The gitaly-backup CLI then writes this data to the backup storage (local disk, S
    }
    ```
 
+
+
+## Directly backup repository data
+
+
+1. Pipe the backup job file to `gitaly-backup create`.
+   Set up the environment as show in [Setup environment]
+2.
+```shell
+/opt/gitlab/embedded/bin/gitaly-backup create -path $BACKUP_DESTINATION_PATH < backup_job.json
+```
+
+| Argument              | Type      | Required | Description |
+      |:----------------------|:----------|:---------|:------------|
+|  `-path`              |  string   |  yes     |  Directory where the backup files will be created. |
+|  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
+|  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
+|  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
+|  `-layout`            |  string   |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
+|  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
+|  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
+
+
+## Directly restore repository data
+Set up the environment as show in [Setup environment]
+
+1. Pipe the restore job file to `gitaly-backup restore`.
+
+   ```shell
+   /opt/gitlab/embedded/bin/gitaly-backup restore -path $BACKUP_SOURCE_PATH < restore_job.json
+   ```
+   | Argument                    | Type                   | Required | Description |
+         |:----------------------------|:-----------------------|:---------|:------------|
+   |  `-path`                    |  string                |  yes     |  Directory where the backup files are stored. |
+   |  `-parallel`                |  integer               |  no      |  Maximum number of parallel restores. |
+   |  `-parallel-storage`        |  integer               |  no      |  Maximum number of parallel restores per storage. |
+   |  `-id`                      |  string                |  no      |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
+   |  `-layout`                  |  string                |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
+   |  `-remove-all-repositories` |  comma-separated list  |  no      |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
+   |  `-server-side`             |  bool                  |  no      |  Indicates whether to use server-side backups. |
+
+
+## Server-side backup repository data
+Server-side backups stream backup data directly from the Gitaly to object storage.
+To use server-side backups:
+1. Set up the environment as show in [Setup environment] and create backup job file.
+1. Add the `[backup]` section in `gitaly.toml` for each Gitaly node to set the server-side backup destination.
+   For example, `gitaly.toml`:
+
+   ```toml
+   [backup]
+   go_cloud_url = "gs://gitaly-backups"
+   # layout = "manifest"
+   ```
+   Server-side backups use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
+   `go_cloud_url` can be used with:
+
+- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
+- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
+- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
+
+2. Ensure the gitaly role/user has access to this object storage i.e:
+  * in aws ensure the role has a policy similar to :
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::gitaly-backup",
+        "arn:aws:s3:::gitaly-backup/*"
+      ]
+    }
+  ]
+}
+```
+* In gcp the gitaly user/service account
+````json
+{
+  "bindings": [
+    {
+      "role": "roles/storage.objectAdmin",
+      "members": [
+        "serviceAccount:<your-service-account>@<your-project>.iam.gserviceaccount.com"
+      ]
+    }
+  ]
+}
+````
+
+3. Pipe the backup job file to `gitaly-backup create`.
+
+   ```shell
+   /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
+   ```
+
+   | Argument              | Type      | Required | Description |
+         |:----------------------|:----------|:---------|:------------|
+   |  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
+   |  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
+   |  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
+   |  `-layout`            |  string   |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
+   |  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
+   |  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
+
+important: do not set `-path` in server-side backup
+
+Server-side backups use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
+`go_cloud_url` can be used with:
+
+- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
+- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
+- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
+
+
+
+## Server-side restore repository data
+Server-side restore stream backup data directly from the object storage to Gitaly server on the node.
+To use server-side restore:
+1. Set up the environment as show in [Setup environment] and create backup job file.
+1. Add the `[backup]` section in `gitaly.toml` for each Gitaly node to set the server-side backup destination.
+   For example, `gitaly.toml`:
+
+   ```toml
+   [backup]
+   go_cloud_url = "gs://gitaly-backups"
+   # layout = "manifest"
+   ```
+   Server-side backups use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
+   `go_cloud_url` can be used with:
+
+- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
+- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
+- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
+
+2. Ensure the gitaly role/user has access to this object storage i.e:
+* in aws ensure the role has a policy similar to :
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::gitaly-backup",
+        "arn:aws:s3:::gitaly-backup/*"
+      ]
+    }
+  ]
+}
+```
+* In gcp the gitaly user/service account
+````json
+{
+  "bindings": [
+    {
+      "role": "roles/storage.objectAdmin",
+      "members": [
+        "serviceAccount:<your-service-account>@<your-project>.iam.gserviceaccount.com"
+      ]
+    }
+  ]
+}
+````
+
+3. Pipe the backup job file to `gitaly-backup create`.
+
+   ```shell
+   /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
+   ```
+   | Argument                    | Type                   | Required | Description |
+            |:----------------------------|:-----------------------|:---------|:------------|
+   |  `-parallel`                |  integer               |  no      |  Maximum number of parallel restores. |
+   |  `-parallel-storage`        |  integer               |  no      |  Maximum number of parallel restores per storage. |
+   |  `-id`                      |  string                |  no      |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
+   |  `-layout`                  |  string                |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
+   |  `-remove-all-repositories` |  comma-separated list  |  no      |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
+   |  `-server-side`             |  bool                  |  no      |  Indicates whether to use server-side backups. |
+
+
+important: do not set `-path` in server-side restore
+
+Server-side restore use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
+`go_cloud_url` can be used with:
+
+- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
+- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
+- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
+
+
+
+
+
+
 ## Path
 
 Path determines where on the local filesystem or in object storage backup files
@@ -260,202 +465,3 @@ $BACKUP_DESTINATION_PATH/
 
 In this case, the manifest file `20211001065419.toml` would reference all the
 bundle files required to restore the repository.
-
-
-## Directly backup repository data
-
-
-1. Pipe the backup job file to `gitaly-backup create`.
-Set up the environment as show in [Setup environment]
-2.
-   ```shell
-   /opt/gitlab/embedded/bin/gitaly-backup create -path $BACKUP_DESTINATION_PATH < backup_job.json
-   ```
-
-   | Argument              | Type      | Required | Description |
-      |:----------------------|:----------|:---------|:------------|
-   |  `-path`              |  string   |  yes     |  Directory where the backup files will be created. |
-   |  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
-   |  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
-   |  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
-   |  `-layout`            |  string   |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
-   |  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
-   |  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
-
-
-## Directly restore repository data
-Set up the environment as show in [Setup environment]
-
-1. Pipe the restore job file to `gitaly-backup restore`.
-
-   ```shell
-   /opt/gitlab/embedded/bin/gitaly-backup restore -path $BACKUP_SOURCE_PATH < restore_job.json
-   ```
-   | Argument                    | Type                   | Required | Description |
-      |:----------------------------|:-----------------------|:---------|:------------|
-   |  `-path`                    |  string                |  yes     |  Directory where the backup files are stored. |
-   |  `-parallel`                |  integer               |  no      |  Maximum number of parallel restores. |
-   |  `-parallel-storage`        |  integer               |  no      |  Maximum number of parallel restores per storage. |
-   |  `-id`                      |  string                |  no      |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
-   |  `-layout`                  |  string                |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
-   |  `-remove-all-repositories` |  comma-separated list  |  no      |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
-   |  `-server-side`             |  bool                  |  no      |  Indicates whether to use server-side backups. |
-
-
-## Server-side backup repository data
-Server-side backups stream backup data directly from the Gitaly to object storage.
-To use server-side backups:
-1. Set up the environment as show in [Setup environment] and create backup job file.
-1. Add the `[backup]` section in `gitaly.toml` for each Gitaly node to set the server-side backup destination.
-   For example, `gitaly.toml`:
-
-   ```toml
-   [backup]
-   go_cloud_url = "gs://gitaly-backups"
-   # layout = "manifest"
-   ```
-   Server-side backups use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
-   `go_cloud_url` can be used with:
-
-- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
-- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
-- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
-
-2. Ensure the gitaly role/user has access to this object storage i.e:
-   * in aws ensure the role has a policy similar to :
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "s3:PutObject",
-        "s3:GetObject",
-        "s3:ListBucket"
-      ],
-      "Resource": [
-        "arn:aws:s3:::gitaly-backup",
-        "arn:aws:s3:::gitaly-backup/*"
-      ]
-    }
-  ]
-}
-```
-   * In gcp the gitaly user/service account
-````json
-{
-  "bindings": [
-    {
-      "role": "roles/storage.objectAdmin",
-      "members": [
-        "serviceAccount:<your-service-account>@<your-project>.iam.gserviceaccount.com"
-      ]
-    }
-  ]
-}
-````
-
-3. Pipe the backup job file to `gitaly-backup create`.
-
-   ```shell
-   /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
-   ```
-
-   | Argument              | Type      | Required | Description |
-      |:----------------------|:----------|:---------|:------------|
-   |  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
-   |  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
-   |  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
-   |  `-layout`            |  string   |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
-   |  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
-   |  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
-
-important: do not set `-path` in server-side backup
-
-Server-side backups use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
-`go_cloud_url` can be used with:
-
-- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
-- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
-- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
-
-
-
-## Server-side restore repository data
-Server-side restore stream backup data directly from the object storage to Gitaly server on the node.
-To use server-side restore:
-1. Set up the environment as show in [Setup environment] and create backup job file.
-1. Add the `[backup]` section in `gitaly.toml` for each Gitaly node to set the server-side backup destination.
-   For example, `gitaly.toml`:
-
-   ```toml
-   [backup]
-   go_cloud_url = "gs://gitaly-backups"
-   # layout = "manifest"
-   ```
-   Server-side backups use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
-   `go_cloud_url` can be used with:
-
-- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
-- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
-- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
-
-2. Ensure the gitaly role/user has access to this object storage i.e:
-  * in aws ensure the role has a policy similar to :
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "s3:PutObject",
-        "s3:GetObject",
-        "s3:ListBucket"
-      ],
-      "Resource": [
-        "arn:aws:s3:::gitaly-backup",
-        "arn:aws:s3:::gitaly-backup/*"
-      ]
-    }
-  ]
-}
-```
-* In gcp the gitaly user/service account
-````json
-{
-  "bindings": [
-    {
-      "role": "roles/storage.objectAdmin",
-      "members": [
-        "serviceAccount:<your-service-account>@<your-project>.iam.gserviceaccount.com"
-      ]
-    }
-  ]
-}
-````
-
-3. Pipe the backup job file to `gitaly-backup create`.
-
-   ```shell
-   /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
-   ```
-   | Argument                    | Type                   | Required | Description |
-         |:----------------------------|:-----------------------|:---------|:------------|
-   |  `-parallel`                |  integer               |  no      |  Maximum number of parallel restores. |
-   |  `-parallel-storage`        |  integer               |  no      |  Maximum number of parallel restores per storage. |
-   |  `-id`                      |  string                |  no      |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
-   |  `-layout`                  |  string                |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
-   |  `-remove-all-repositories` |  comma-separated list  |  no      |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
-   |  `-server-side`             |  bool                  |  no      |  Indicates whether to use server-side backups. |
-
-
-important: do not set `-path` in server-side restore
-
-Server-side restore use the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
-`go_cloud_url` can be used with:
-
-- [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
-- [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
-- [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
