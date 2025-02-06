@@ -15,15 +15,18 @@ asking for one or more repository backups and sets up a socket connection to the
 receives the streamed backup, and then uploads it to the chosen storage destination `-path`.
 This reduces network pressure on Gitaly by offloading data transfer to the CLI. however Backup times can be long,
 especially if the destination storage is remote, also the gRPC pool remains open for as long as the backup is operational, which could impact system resources.
-  ![Screenshot 2025-02-05 at 10.47.52 PM.png](../../../../../../../var/folders/jl/brgcqv0d4r3fxbdpqdlwt_7r0000gn/T/TemporaryItems/NSIRD_screencaptureui_vDFXzG/Screenshot%202025-02-05%20at%2010.47.52%E2%80%AFPM.png)
+
+![Screenshot 2025-02-05 at 10.47.52 PM.png](../../../../../../../var/folders/jl/brgcqv0d4r3fxbdpqdlwt_7r0000gn/T/TemporaryItems/NSIRD_screencaptureui_vDFXzG/Screenshot%202025-02-05%20at%2010.47.52%E2%80%AFPM.png)
 
 2. Server-Side Backup – Gitaly receives a request to create one or more repository data backups and directly writes the
 backup data to the storage backend defined in the gitaly config file `go_cloud_url`,
 without streaming it back to the CLI. is faster to send data over to the sink directly however Puts more pressure
 on Gitaly, If the backup destination is far away, Gitaly has to handle high-latency transfers. Therefore should be carried out with care
-   ![Screenshot 2025-02-05 at 10.47.52 PM.png](../../../../../../../var/folders/jl/brgcqv0d4r3fxbdpqdlwt_7r0000gn/T/TemporaryItems/NSIRD_screencaptureui_vDFXzG/Screenshot%202025-02-05%20at%2010.47.52%E2%80%AFPM.png)
 
-
+![Screenshot 2025-02-05 at 10.47.52 PM.png](https://docs.google.com/drawings/d/1DMCQylbAJxU6iuVWyRc5SAmaOB8tEwRTSDCqDvU2k_Y/edit?usp=sharing)
+```image
+![Screenshot 2025-02-05 at 10.48.02 PM.png](https://docs.google.com/drawings/d/18wUwVPpVR```
+```
 **How to set up for backup:**
 
 The gitaly-backup CLI sends a request to Gitaly, asking for one or more repository backups and sets up
@@ -71,27 +74,25 @@ The gitaly-backup CLI then writes this data to the backup storage (local disk, S
    }
    ```
 
-
-
 ## Directly backup repository data
 
 
 1. Pipe the backup job file to `gitaly-backup create`.
    Set up the environment as show in [Setup environment]
-2.
-```shell
-/opt/gitlab/embedded/bin/gitaly-backup create -path $BACKUP_DESTINATION_PATH < backup_job.json
-```
 
-| Argument              | Type      | Required | Description |
-      |:----------------------|:----------|:---------|:------------|
-|  `-path`              |  string   |  yes     |  Directory where the backup files will be created. |
-|  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
-|  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
-|  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
-|  `-layout`            |  string   |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
-|  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
-|  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
+  ```shell
+  /opt/gitlab/embedded/bin/gitaly-backup create -path $BACKUP_DESTINATION_PATH < backup_job.json
+  ```
+
+  | Argument              | Type      | Required | Description |
+        |:----------------------|:----------|:---------|:------------|
+  |  `-path`              |  string   |  yes     |  Directory where the backup files will be created. |
+  |  `-parallel`          |  integer  |  no      |  Maximum number of parallel backups. |
+  |  `-parallel-storage`  |  integer  |  no      |  Maximum number of parallel backups per storage. |
+  |  `-id`                |  string   |  no      |  Used to determine a unique path for the backup when a full backup is created. |
+  |  `-layout`            |  string   |  no      |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
+  |  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
+  |  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
 
 
 ## Directly restore repository data
@@ -99,9 +100,10 @@ Set up the environment as show in [Setup environment]
 
 1. Pipe the restore job file to `gitaly-backup restore`.
 
-   ```shell
+  ```shell
    /opt/gitlab/embedded/bin/gitaly-backup restore -path $BACKUP_SOURCE_PATH < restore_job.json
    ```
+
    | Argument                    | Type                   | Required | Description |
          |:----------------------------|:-----------------------|:---------|:------------|
    |  `-path`                    |  string                |  yes     |  Directory where the backup files are stored. |
