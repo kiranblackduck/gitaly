@@ -16,7 +16,7 @@ receives the streamed backup, and then uploads it to the chosen storage destinat
 This reduces network pressure on Gitaly by offloading data transfer to the CLI. however Backup times can be long,
 especially if the destination storage is remote, also the gRPC pool remains open for as long as the backup is operational, which could impact system resources.
 
-```json
+```
 +------------------+  Pipes in repository         +-----------------+
 | gitlab-backup-cli|  data backup job request  >  |      Gitaly      |
 +------------------+                              +-----------------+
@@ -40,7 +40,7 @@ backup data to the storage backend defined in the gitaly config file `go_cloud_u
 without streaming it back to the CLI. is faster to send data over to the sink directly however Puts more pressure
 on Gitaly, If the backup destination is far away, Gitaly has to handle high-latency transfers. Therefore should be carried out with care
 
-```json
+```
 +------------------+    1. Pipes in repository    +------------------+
 | gitlab-backup-cli|       data backup job     >  |  Gitaly Service  |
 +------------------+          request             +------------------+
