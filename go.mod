@@ -60,6 +60,8 @@ require (
 	google.golang.org/protobuf v1.36.3
 )
 
+require github.com/pelletier/go-toml v1.9.5
+
 require (
 	cel.dev/expr v0.16.1 // indirect
 	cloud.google.com/go v0.115.1 // indirect
