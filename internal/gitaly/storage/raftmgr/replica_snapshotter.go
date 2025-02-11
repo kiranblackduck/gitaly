@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pierrec/lz4"
 	"github.com/prometheus/client_golang/prometheus"
 	arc "gitlab.com/gitlab-org/gitaly/v16/internal/archive"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
@@ -168,4 +169,24 @@ func (rs *replicaSnapshotter) materializeSnapshot(snapshotMetadata ReplicaSnapsh
 			term:  snapshotMetadata.term,
 		},
 	}, nil
+}
+
+func newSnapshotReaderCloser(logger logging.Logger, snapshot *Snapshot) io.ReadCloser {
+	pr, pw := io.Pipe()
+	zw := lz4.NewWriter(pw)
+	zr := lz4.NewReader(snapshot.file)
+
+	go func() {
+		defer snapshot.file.Close()
+		defer zw.Close()
+		n, err := io.Copy(zw, zr)
+		if err == nil {
+			logger.WithField("bytes", n).Info("sent snapshot to writer")
+		} else {
+			logger.WithField("bytes", n).Warn("failed to send snapshot to writer")
+		}
+		pw.CloseWithError(err)
+
+	}()
+	return pr
 }

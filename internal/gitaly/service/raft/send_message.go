@@ -2,7 +2,11 @@ package raft
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/raftmgr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
@@ -79,4 +83,68 @@ func extractRaftMessageReq(req *gitalypb.RaftMessageRequest, s *Server) (*gitaly
 		return nil, nil, structerr.NewInvalidArgument("partition_id is required")
 	}
 	return replicaID, partitionKey, nil
+}
+
+func (s *Server) StreamSnapshot(stream gitalypb.RaftService_SendSnapshotServer) error {
+	// get the first message which is the raftMsg
+	clientMsg, err := stream.Recv()
+	if err != nil {
+		return structerr.NewInternal("receive error: %w", err)
+	}
+	raftMsg := clientMsg.GetRaftMsg()
+
+	if raftMsg.GetClusterId() == "" {
+		return structerr.NewInvalidArgument("cluster_id is required")
+	}
+
+	// Let's assume we have a single cluster per node for now.
+	if raftMsg.GetClusterId() != s.cfg.Raft.ClusterID {
+		return structerr.NewPermissionDenied("message from wrong cluster: got %q, want %q",
+			raftMsg.GetClusterId(), s.cfg.Raft.ClusterID)
+	}
+
+	if raftMsg.GetAuthorityName() == "" {
+		return structerr.NewInvalidArgument("authority_name is required")
+	}
+	if raftMsg.GetPartitionId() == 0 {
+		return structerr.NewInvalidArgument("partition_id is required")
+	}
+	start := time.Now()
+	fname := fmt.Sprintf("%016d-%016d-%d%s", raftMsg.Message.Term, raftMsg.Message.Index, start.Unix(), ".snap")
+	snapshotFile, err := os.Create(filepath.Join(s.cfg.Raft.SnapshotDir, fname))
+	if err != nil {
+		return fmt.Errorf("create snapshot file: %w", err)
+	}
+	defer snapshotFile.Close()
+	snapshotSize := 0
+	for {
+		// Receive a message from the client
+		clientMsg, err := stream.Recv()
+		if err == io.EOF {
+			fmt.Print("no more data")
+			break
+		}
+		if err != nil {
+			return structerr.NewInternal("receive error: %w", err)
+		}
+		// Handle the client message
+		// Process the snapshot chunk
+		chunk := clientMsg.GetChunk()
+		_, err = snapshotFile.Write(chunk)
+		if err != nil {
+			return structerr.NewInternal("write error: %w", err)
+		}
+		snapshotSize += len(chunk)
+
+		fmt.Printf("Received chunk: %d bytes\n", len(chunk))
+
+	}
+
+	// Received all snapshot chunks, save it locally.
+	if err := stream.SendAndClose(&gitalypb.RaftSnapshotMessageResponse{
+		Status: "Successfully streamed snapshot.",
+	}); err != nil {
+		return fmt.Errorf("failed to send server message: %w", err)
+	}
+	return nil
 }
