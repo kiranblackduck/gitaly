@@ -163,10 +163,10 @@ func (cmd *createSubcommand) run(ctx context.Context, logger log.Logger, stdin i
 		return fmt.Errorf("create pipeline: %w", err)
 	}
 
-	decoder := json.NewDecoder(stdin)
 	if cmd.backupupAll {
 		return cmd.pipeAll(ctx, manager, pipeline)
 	}
+	decoder := json.NewDecoder(stdin)
 	return cmd.pipeEntry(ctx, decoder, manager, pipeline)
 
 }
