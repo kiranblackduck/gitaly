@@ -2,7 +2,7 @@
 
 ## Overview
 
-`gitaly-backup`  is a tool designed to request repository backup data from a gitaly instance, sends it to either sink locally or in a remote cloud storage
+`Gitaly-backup`  is a tool designed to request repository backup data from a gitaly instance, sends it to either sink locally or in a remote cloud storage
 solution (such as AWS S3 or Google Cloud Storage and Azure). it does this by creating a gRPC pool connection to the Gitaly instance.
 
 
@@ -174,7 +174,7 @@ Server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/
 should look something like this:
   ```toml
     [backup]
-    go_cloud_url = "s3://gitaly-backup?region=us-west-1"
+    go_cloud_url = "s3://gitaly-backup?region=us-east-1"
   ```
 
 
@@ -204,7 +204,11 @@ should look something like this:
 {
   "bindings": [
     {
-      "role": "roles/storage.objectAdmin",
+      "role": [
+        "roles/storage.objectGet",
+        "roles/storage.objectList",
+        "roles/storage.objectPut"
+      ],
       "members": [
         "serviceAccount:<your-service-account>@<your-project>.iam.gserviceaccount.com"
       ]
@@ -262,7 +266,7 @@ To use server-side restore:
   should look something like this:
   ```toml
     [backup]
-    go_cloud_url = "s3://gitaly-backup?region=us-west-1"
+    go_cloud_url = "s3://gitaly-backup?region=us-east-1"
   ```
 
 
@@ -292,7 +296,11 @@ To use server-side restore:
 {
   "bindings": [
     {
-      "role": "roles/storage.objectAdmin",
+      "role": [
+        "roles/storage.objectGet",
+        "roles/storage.objectList",
+        "roles/storage.objectPut"
+      ],
       "members": [
         "serviceAccount:<your-service-account>@<your-project>.iam.gserviceaccount.com"
       ]
