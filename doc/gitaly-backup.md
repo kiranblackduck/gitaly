@@ -426,24 +426,24 @@ $BACKUP_DESTINATION_PATH/
 #### Generating full backups
 
 1. A full list of references is retrieved via the RPC `ListRefs`. This list is written to `001.refs` in the same format as [`git-show-ref`](https://git-scm.com/docs/git-show-ref#_output).
-1. A bundle is generated using the retrieved reference names. Effectively, by running:
+2. A bundle is generated using the retrieved reference names. Effectively, by running:
 
    ```shell
    awk '{print $2}' 001.refs | git bundle create repo.bundle --stdin
    ```
 
-1. The backup and increment pointers are written.
+3. The backup and increment pointers are written.
 
 #### Generating incremental backups
 
 1. The next increment is calculated by finding the increment `LATEST` file and
    adding 1. For example, `001` + `1` = `002`.
-1. A full list of references is retrieved using the `ListRefs` RPC. This list is
+2. A full list of references is retrieved using the `ListRefs` RPC. This list is
    written to the calculated next increment (for example, `002.refs`) in the same
    format as [`git-show-ref`](https://git-scm.com/docs/git-show-ref#_output).
-1. The full list of the previous increments references is retrieved by reading
+3. The full list of the previous increments references is retrieved by reading
    the file. For example, `001.refs`.
-1. A bundle is generated using the negated list of reference targets of the
+4. A bundle is generated using the negated list of reference targets of the
    previous increment and the new list of retrieved reference names
    by effectively running:
 
