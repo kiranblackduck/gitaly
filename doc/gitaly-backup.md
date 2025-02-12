@@ -61,7 +61,7 @@ The Gitaly-backup CLI then writes this data to the backup storage (local disk, S
 ### Set up environment
 
 1. For each project to backup, find the Gitaly storage name and relative or disk path using either:
-   - The [Admin area](https://docs.gitlab.com/ee/administration/repository_storage_paths.html#from-hashed-path-to-project-name).
+   - The [Admin area](https://docs.gitlab.com/ee/administration/repository_storage_paths.html#from-project-name-to-hashed-path).
    - The [repository storage API](https://docs.gitlab.com/ee/api/projects.html#get-the-path-to-repository-storage).
 2. Generate the `GITALY_SERVERS` environment variable. This variable specifies
    the address and authentication details of each storage to restore to. The variable takes a base64-encoded JSON object.
