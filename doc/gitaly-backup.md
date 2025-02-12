@@ -4,7 +4,7 @@
 
 The `gitaly-backup`  is a tool designed to request repository backup data from a Gitaly instance,
 sends it to a sink either  locally or in a remote cloud storage
-solution (such as AWS S3 or Google Cloud Storage and Azure). it does this by creating a gRPC pool connection to the Gitaly instance.
+solution (such as AWS S3 or Google Cloud Storage and Azure). It does this by creating a gRPC pool connection to the Gitaly instance.
 
 Gitaly supports two backup approaches:
 
@@ -14,13 +14,13 @@ Gitaly supports two backup approaches:
 
     ```plaintext
     +------------------+  Pipes in repository         +-----------------+
-    | gitlab-backup-cli|  data backup job request  >  |      Gitaly      |
+    | gitlab-backup-cli|  data backup job request  >  |      Gitaly     |
     +------------------+                              +-----------------+
            ^                                                 |
            |                                                 |
            |  Creates backup and                             |
            |  gRPC Streamed Data to                          |
-           | <--------------------------------------------- |
+           | <---------------------------------------------- +
            |
            |
            |                                  +------------------------+
