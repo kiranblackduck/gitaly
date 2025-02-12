@@ -29,6 +29,7 @@ type RaftManager interface {
 
 	// Step processes a Raft message from a remote node
 	Step(ctx context.Context, msg raftpb.Message) error
+	GetSnapshotPath() string
 }
 
 var (
@@ -187,9 +188,10 @@ func DefaultFactory(raftCfg config.Raft) RaftManagerFactory {
 func NewManager(
 	authorityName string,
 	partitionID storage.PartitionID,
-	raftCfg config.Raft,
+	cfg config.Cfg,
 	raftStorage *Storage,
 	logger logging.Logger,
+
 	opts ...OptionFunc,
 ) (*Manager, error) {
 	if !raftCfg.Enabled {
@@ -208,12 +210,15 @@ func NewManager(
 	})
 
 	// Use a no-op transport initially until network transport is configured
-	transport := NewNoopTransport(logger.WithField("raft.component", "transportation"), options.recordTransport)
+	raftManagerRegistry := NewRaftManagerRegistry()
+	routingTable := NewStaticRaftRoutingTable()
+
+	transport := NewGrpcTransport(logger.WithField("raft.component", "transportation"), cfg, routingTable, raftManagerRegistry, nil)
 
 	return &Manager{
 		authorityName: authorityName,
 		ptnID:         partitionID,
-		raftCfg:       raftCfg,
+		raftCfg:       cfg.Raft,
 		options:       options,
 		storage:       raftStorage,
 		logger:        logger,
@@ -429,6 +434,10 @@ func (mgr *Manager) GetEntryPath(lsn storage.LSN) string {
 	return mgr.storage.localLog.GetEntryPath(lsn)
 }
 
+func (mgr *Manager) GetSnapshotPath() string {
+	return mgr.raftCfg.SnapshotDir
+}
+
 // AcknowledgePosition marks log entries up to and including the given LSN
 // as successfully processed for the specified position type. Raft manager
 // doesn't handle this directly. It propagates to the local log manager.
@@ -547,7 +556,7 @@ func (mgr *Manager) handleReady(rd *raft.Ready) error {
 	// Snapshot requested via send()
 	case m := <-mgr.msgSnapC:
 		// Create a transaction context
-		snapshot, err := mgr.storage.snapshotter.TriggerSnapshot(mgr.ctx, storage.LSN(m.Index), m.Term)
+		snapshot, err := mgr.storage.TriggerSnapshot(mgr.ctx, storage.LSN(m.Index), m.Term)
 		if err != nil {
 			fmt.Errorf("trigger snaphot: %w", err)
 		}
@@ -564,7 +573,7 @@ func (mgr *Manager) handleReady(rd *raft.Ready) error {
 			},
 		}
 
-		mgr.transport.StreamSnapshot(mgr.ctx, uint64(mgr.ptnID), m, snapshot)
+		mgr.transport.SendSnapshot(mgr.ctx, uint64(mgr.ptnID), m, snapshot)
 	}
 
 	// Send messages to other members in the cluster.
@@ -603,7 +612,7 @@ func (mgr *Manager) saveEntries(rd *raft.Ready) error {
 	// WAL will clean up corresponding entries on disk
 	// Events without LSNs are preserved as they haven't reached this stage
 	firstLSN := storage.LSN(rd.Entries[0].Index)
-	mgr.registry.UntrackSince(firstLSN, ErrObsoleted)
+	mgr.registry.UntrackSince(firstLSN)
 
 	for i := range rd.Entries {
 		lsn := storage.LSN(rd.Entries[i].Index)
@@ -802,7 +811,7 @@ func (mgr *Manager) processMessages(ms []raftpb.Message) []raftpb.Message {
 			default:
 				// drop msgSnap if the inflight chan if full.
 			}
-			ms[i].To = 0 // doesn't send to any peers
+			// ms[i].To = 0 // doesn't send to any peers
 		}
 	}
 	return ms

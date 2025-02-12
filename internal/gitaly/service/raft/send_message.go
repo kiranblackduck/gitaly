@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/raftmgr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
@@ -97,6 +96,8 @@ func (s *Server) StreamSnapshot(stream gitalypb.RaftService_SendSnapshotServer) 
 		return structerr.NewInvalidArgument("cluster_id is required")
 	}
 
+	fmt.Printf("raft msg: %v", raftMsg)
+
 	// Let's assume we have a single cluster per node for now.
 	if raftMsg.GetClusterId() != s.cfg.Raft.ClusterID {
 		return structerr.NewPermissionDenied("message from wrong cluster: got %q, want %q",
@@ -109,8 +110,15 @@ func (s *Server) StreamSnapshot(stream gitalypb.RaftService_SendSnapshotServer) 
 	if raftMsg.GetPartitionId() == 0 {
 		return structerr.NewInvalidArgument("partition_id is required")
 	}
-	start := time.Now()
-	fname := fmt.Sprintf("%016d-%016d-%d%s", raftMsg.Message.Term, raftMsg.Message.Index, start.Unix(), ".snap")
+	// start := time.Now()
+	// fname := fmt.Sprintf("%016d-%016d-%d%s", raftMsg.Message.Term, raftMsg.Message.Index, start.Unix(), ".snap")
+	fname := "snapshot.snap"
+
+	err = os.MkdirAll(s.cfg.Raft.SnapshotDir, 0o755)
+	if err != nil {
+		return fmt.Errorf("create snapshot dir: %w", err)
+	}
+
 	snapshotFile, err := os.Create(filepath.Join(s.cfg.Raft.SnapshotDir, fname))
 	if err != nil {
 		return fmt.Errorf("create snapshot file: %w", err)
@@ -137,8 +145,12 @@ func (s *Server) StreamSnapshot(stream gitalypb.RaftService_SendSnapshotServer) 
 		snapshotSize += len(chunk)
 
 		fmt.Printf("Received chunk: %d bytes\n", len(chunk))
-
 	}
+	if err := snapshotFile.Sync(); err != nil {
+		return fmt.Errorf("sync snapshot file: %w", err)
+	}
+
+	fmt.Printf("Received snapshot: %d bytes\n", snapshotSize)
 
 	// Received all snapshot chunks, save it locally.
 	if err := stream.SendAndClose(&gitalypb.RaftSnapshotMessageResponse{

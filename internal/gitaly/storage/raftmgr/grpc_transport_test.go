@@ -1,14 +1,22 @@
 package raftmgr
 
 import (
+<<<<<<< HEAD
 	"context"
+||||||| parent of 89192c92c (add test for streaming snapshots)
+=======
+	"context"
+	"crypto/rand"
+>>>>>>> 89192c92c (add test for streaming snapshots)
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
@@ -181,7 +189,7 @@ func TestGrpcTransport_SendAndReceive(t *testing.T) {
 			require.NoError(t, err)
 
 			// Create test messages
-			msgs := createTestMessages(t, testCluster, mgr, tc.walEntries)
+			msgs := createTestMessages(t, testCluster, mgr.GetLogReader(), tc.walEntries, raftpb.MsgApp)
 
 			// Send Message from leader to all followers
 			err = leader.transport.Send(ctx, mgr, partitionKey, msgs)
@@ -369,7 +377,7 @@ func runServer(t *testing.T) (*grpc.Server, net.Listener, string) {
 	return srv, listener, "unix://" + socketPath
 }
 
-func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogReader, entries []walEntry) []raftpb.Message {
+func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogReader, entries []walEntry, msgType raftpb.MessageType) []raftpb.Message {
 	var raftEntries []raftpb.Entry
 	for _, entry := range entries {
 		// Create WAL directory and file
@@ -397,7 +405,7 @@ func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogRea
 	var messages []raftpb.Message
 	for _, follower := range cluster.followers {
 		messages = append(messages, raftpb.Message{
-			Type:    raftpb.MsgApp,
+			Type:    msgType,
 			From:    cluster.leader.id,
 			To:      follower.id,
 			Term:    1,
