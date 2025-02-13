@@ -1,22 +1,14 @@
 package raftmgr
 
 import (
-<<<<<<< HEAD
 	"context"
-||||||| parent of 89192c92c (add test for streaming snapshots)
-=======
-	"context"
-	"crypto/rand"
->>>>>>> 89192c92c (add test for streaming snapshots)
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
