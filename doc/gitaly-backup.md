@@ -33,10 +33,10 @@ Gitaly supports two backup approaches:
     depending on the amount of data to be transferred, and in some scenarios it could cause high disk and network utilization.
     also the gRPC pool remains open for as long as the backup is operational, which could impact system resources.
 
-2. Gitaly Server-Side Backup – Gitaly receives a request to create one or more repository data backups and directly writes the
-backup data to the storage backend defined in the Gitaly config file `go_cloud_url`, without streaming it back to the CLI.
-It is faster to send data over to the sink directly however beware there is likely more pressure
-on the Gitaly server, Gitaly has to handle high-latency transfers Therefore should be carried out with caution.
+1. Gitaly Server-Side Backup – Gitaly receives a request to create one or more repository data backups and directly
+   writes the backup data to the storage backend defined in the Gitaly config file `go_cloud_url`, without streaming
+   it back to the CLI. It is faster to send data over to the sink directly however beware there is likely more pressure
+   on the Gitaly server, Gitaly has to handle high-latency transfers Therefore should be carried out with caution.
 
     ```plaintext
     +------------------+    1. Pipes in repository    +------------------+
@@ -63,7 +63,7 @@ The Gitaly-backup CLI then writes this data to the backup storage (local disk, S
 1. For each project to backup, find the Gitaly storage name and relative or disk path using either:
    - The [Admin area](https://docs.gitlab.com/ee/administration/repository_storage_paths.html#from-project-name-to-hashed-path).
    - The [repository storage API](https://docs.gitlab.com/ee/api/projects.html#get-the-path-to-repository-storage).
-2. Generate the `GITALY_SERVERS` environment variable. This variable specifies
+1. Generate the `GITALY_SERVERS` environment variable. This variable specifies
    the address and authentication details of each storage to restore to. The variable takes a base64-encoded JSON object.
 
    For example:
@@ -72,7 +72,7 @@ The Gitaly-backup CLI then writes this data to the backup storage (local disk, S
    export GITALY_SERVERS=`echo '{"default":{"address":"unix:/var/opt/gitlab/gitaly/gitaly.socket","token":""}}' | base64 --wrap=0`
    ```
 
-3. Generate the backup job file. The job file consists of a series of JSON objects separated by a new line (`\n`).
+1. Generate the backup job file. The job file consists of a series of JSON objects separated by a new line (`\n`).
 
    | Attribute           | Type     | Required | Description |
    |:--------------------|:---------|:---------|:------------|
@@ -142,7 +142,7 @@ Server-side backup stream backup data directly from the Gitaly server on the nod
 To use server-side restore:
 
 1. Set up the environment and create backup job file as show in [Set up environment step](#set-up-environment)
-2. Add backup config to the `/etc/gitlab/gitlab.rb` file to `enable` and add a `go_cloud_url`.
+1. Add backup config to the `/etc/gitlab/gitlab.rb` file to `enable` and add a `go_cloud_url`.
 
     ```json
     "backup": {
@@ -151,14 +151,14 @@ To use server-side restore:
     }
     ```
 
-3. Server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library. `go_cloud_url` can be used with:
+1. Server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library. `go_cloud_url` can be used with:
 
    - [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
    - [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
    - [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
    - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
    - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "file://my-backup"`.
-4. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitaly-ctl reconfigure`.
+1. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitaly-ctl reconfigure`.
    confirm this is generated correctly by looking in the `gitaly.toml`
 
     ```shell
@@ -172,7 +172,7 @@ To use server-side restore:
     go_cloud_url = "s3://gitaly-backup?region=us-east-1"
     ```
 
-5. Ensure the Gitaly user or IAM creds has access to this object storage i.e:
+1. Ensure the Gitaly user or IAM creds has access to this object storage i.e:
    - in aws ensure the role has a policy similar to :
 
      ```json
@@ -214,7 +214,7 @@ To use server-side restore:
      }
      ````
 
-6. Pipe the backup job file to `gitaly-backup create`.
+1. Pipe the backup job file to `gitaly-backup create`.
 
    ```shell
    /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
@@ -236,7 +236,7 @@ Server-side restore stream backup data directly from the object storage to Gital
 To use server-side restore:
 
 1. Set up the environment and create backup job file as show in [Set up environment step](#set-up-environment)
-2. Add backup config to the `/etc/gitlab/gitlab.rb` file to `enable` and add a `go_cloud_url`.
+1. Add backup config to the `/etc/gitlab/gitlab.rb` file to `enable` and add a `go_cloud_url`.
 
     ```json
     "backup": {
@@ -253,7 +253,7 @@ To use server-side restore:
    - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
    - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "file://my-backup"`.
 
-3. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitaly-ctl reconfigure`.
+1. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitaly-ctl reconfigure`.
    confirm this is generated correctly by looking in the `gitaly.toml`
 
     ```shell
@@ -267,7 +267,7 @@ To use server-side restore:
       go_cloud_url = "s3://gitaly-backup?region=us-east-1"
     ```
 
-4. Ensure the Gitaly user or IAM creds has access to this object storage i.e:
+1. Ensure the Gitaly user or IAM creds has access to this object storage i.e:
    - in aws ensure the role has a policy similar to :
 
      ```json
@@ -309,7 +309,7 @@ To use server-side restore:
      }
      ````
 
-5. Pipe the backup job file to `gitaly-backup create`.
+1. Pipe the backup job file to `gitaly-backup create`.
 
     ```shell
      /opt/gitlab/embedded/bin/gitaly-backup restore -server-side < backup_job.json
@@ -426,24 +426,24 @@ $BACKUP_DESTINATION_PATH/
 #### Generating full backups
 
 1. A full list of references is retrieved via the RPC `ListRefs`. This list is written to `001.refs` in the same format as [`git-show-ref`](https://git-scm.com/docs/git-show-ref#_output).
-2. A bundle is generated using the retrieved reference names. Effectively, by running:
+1. A bundle is generated using the retrieved reference names. Effectively, by running:
 
    ```shell
    awk '{print $2}' 001.refs | git bundle create repo.bundle --stdin
    ```
 
-3. The backup and increment pointers are written.
+1. The backup and increment pointers are written.
 
 #### Generating incremental backups
 
 1. The next increment is calculated by finding the increment `LATEST` file and
    adding 1. For example, `001` + `1` = `002`.
-2. A full list of references is retrieved using the `ListRefs` RPC. This list is
+1. A full list of references is retrieved using the `ListRefs` RPC. This list is
    written to the calculated next increment (for example, `002.refs`) in the same
    format as [`git-show-ref`](https://git-scm.com/docs/git-show-ref#_output).
-3. The full list of the previous increments references is retrieved by reading
+1. The full list of the previous increments references is retrieved by reading
    the file. For example, `001.refs`.
-4. A bundle is generated using the negated list of reference targets of the
+1. A bundle is generated using the negated list of reference targets of the
    previous increment and the new list of retrieved reference names
    by effectively running:
 
