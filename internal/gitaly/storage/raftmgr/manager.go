@@ -19,6 +19,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type SnapshotStatus int
+
+const (
+	defaultMaxSizePerMsg                  = 10 * 1024 * 1024 // Maximum size of individual Raft messages
+	defaultMaxInflightMsgs                = 256              // Maximum number of in-flight Raft messages
+	maxInFlightMsgSnap                    = 1
+	SnapshotFinish         SnapshotStatus = 1
+	SnapshotFailure        SnapshotStatus = 2
+)
+
 // RaftManager is an interface that defines the methods to orchestrate the Raft consensus protocol.
 type RaftManager interface {
 	// Embed all LogManager methods for WAL operations
@@ -30,6 +40,7 @@ type RaftManager interface {
 	// Step processes a Raft message from a remote node
 	Step(ctx context.Context, msg raftpb.Message) error
 	GetSnapshotPath() string
+	ReportSnapshot(id uint64, status SnapshotStatus) error
 }
 
 var (
@@ -133,8 +144,8 @@ type Manager struct {
 	notifyQueue chan error
 
 	// a chan to send/receive snapshot
-	msgSnapC chan raftpb.Message
-
+	msgSnapC      chan raftpb.Message
+	snapshotErrCh chan error
 	// EntryRecorder stores Raft log entries for testing
 	EntryRecorder *EntryRecorder
 
@@ -228,6 +239,7 @@ func NewManager(
 		ready:         &ready{c: make(chan error, 1)},
 		notifyQueue:   make(chan error, 1),
 		msgSnapC:      make(chan raftpb.Message, maxInFlightMsgSnap),
+		snapshotErrCh: make(chan error),
 		EntryRecorder: options.entryRecorder,
 		hooks:         noopHooks(),
 	}, nil
@@ -327,6 +339,8 @@ func (mgr *Manager) run(bootstrapped bool) {
 		mgr.signalReady()
 	}
 
+	go mgr.handleSnapshot()
+
 	// Main event processing loop
 	for {
 		select {
@@ -418,6 +432,8 @@ func (mgr *Manager) Close() error {
 	}
 
 	mgr.node.Stop()
+	close(mgr.msgSnapC)
+	close(mgr.snapshotErrCh)
 	mgr.cancel()
 	mgr.wg.Wait()
 
@@ -517,6 +533,34 @@ func (mgr *Manager) DeleteLogEntry(lsn storage.LSN) error {
 // NotifyNewEntries signals to the notification queue that a newly written log entry is available for consumption.
 func (mgr *Manager) NotifyNewEntries() {
 	mgr.notifyQueue <- nil
+}
+
+func (mgr *Manager) handleSnapshot() {
+
+	// Snapshot requested via send()
+	for m := range mgr.msgSnapC {
+
+		// Create a transaction context
+		snapshot, err := mgr.storage.TriggerSnapshot(mgr.ctx, storage.LSN(m.Index), m.Term)
+		if err != nil {
+			mgr.snapshotErrCh <- fmt.Errorf("trigger snaphot: %w", err)
+		}
+
+		cs, err := mgr.storage.ReadConfState()
+		if err != nil {
+			mgr.snapshotErrCh <- fmt.Errorf("read raft conf state: %w", err)
+		}
+		m.Snapshot = raftpb.Snapshot{
+			Metadata: raftpb.SnapshotMetadata{
+				Index:     uint64(snapshot.metadata.index),
+				Term:      snapshot.metadata.term,
+				ConfState: cs,
+			},
+		}
+
+		mgr.transport.SendSnapshot(mgr.ctx, uint64(mgr.ptnID), m, snapshot)
+
+	}
 }
 
 // handleReady processes the next state signaled by etcd/raft through three main steps:
