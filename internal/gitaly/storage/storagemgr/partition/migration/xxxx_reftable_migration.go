@@ -17,7 +17,7 @@ import (
 )
 
 // NewReftableMigration provides a new reftable migration.
-func NewReftableMigration(id uint64, localRepoFactory localrepo.Factory) Migration {
+func NewReftableMigration(id uint64, localRepoFactory localrepo.Factory, flag featureflag.FeatureFlag) Migration {
 	return Migration{
 		ID:   id,
 		Name: "reftable_migration",
@@ -134,7 +134,7 @@ func NewReftableMigration(id uint64, localRepoFactory localrepo.Factory) Migrati
 			return nil
 		},
 		IsDisabled: func(ctx context.Context) bool {
-			return featureflag.ReftableMigration.IsDisabled(ctx)
+			return flag.IsDisabled(ctx)
 		},
 	}
 }

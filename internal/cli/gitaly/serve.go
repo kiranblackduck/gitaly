@@ -18,6 +18,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/bundleuri"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/cache"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/cgroups"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping"
@@ -376,7 +377,9 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 	prometheus.MustRegister(housekeepingMetrics, storageMetrics, partitionMetrics, migrationMetrics)
 
 	migrations := []migration.Migration{}
-	dryRunMigrations := []migration.Migration{migration.NewReftableMigration(99, localrepoFactory)}
+	dryRunMigrations := []migration.Migration{
+		migration.NewReftableMigration(99, localrepoFactory, featureflag.ReftableMigrationDryRun),
+	}
 
 	var txMiddleware server.TransactionMiddleware
 	var node storage.Node
