@@ -376,7 +376,11 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 	migrationMetrics := migration.NewMetrics()
 	prometheus.MustRegister(housekeepingMetrics, storageMetrics, partitionMetrics, migrationMetrics)
 
-	migrations := []migration.Migration{}
+	// Migrations once added, cannot be repalced/removed. This would break backward compatibility.
+	migrations := []migration.Migration{
+		migration.NewReftableMigration(1, localrepoFactory, featureflag.ReftableMigration),
+	}
+	// Note that dry-run migrations should state with id > last id of the migrations above.
 	dryRunMigrations := []migration.Migration{
 		migration.NewReftableMigration(99, localrepoFactory, featureflag.ReftableMigrationDryRun),
 	}
