@@ -19,8 +19,9 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	PartitionService_BackupPartition_FullMethodName = "/gitaly.PartitionService/BackupPartition"
-	PartitionService_ListPartitions_FullMethodName  = "/gitaly.PartitionService/ListPartitions"
+	PartitionService_BackupPartition_FullMethodName  = "/gitaly.PartitionService/BackupPartition"
+	PartitionService_RestorePartition_FullMethodName = "/gitaly.PartitionService/RestorePartition"
+	PartitionService_ListPartitions_FullMethodName   = "/gitaly.PartitionService/ListPartitions"
 )
 
 // PartitionServiceClient is the client API for PartitionService service.
@@ -32,6 +33,8 @@ type PartitionServiceClient interface {
 	// BackupPartition backs up an entire partition and saves it to
 	// the configured backup sink (filesystem or object storage).
 	BackupPartition(ctx context.Context, in *BackupPartitionRequest, opts ...grpc.CallOption) (*BackupPartitionResponse, error)
+	// RestorePartition restores a partition from the configured backup sink.
+	RestorePartition(ctx context.Context, in *RestorePartitionRequest, opts ...grpc.CallOption) (*RestorePartitionResponse, error)
 	// ListPartitions lists partitions present in the storage.
 	ListPartitions(ctx context.Context, in *ListPartitionsRequest, opts ...grpc.CallOption) (*ListPartitionsResponse, error)
 }
@@ -48,6 +51,16 @@ func (c *partitionServiceClient) BackupPartition(ctx context.Context, in *Backup
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(BackupPartitionResponse)
 	err := c.cc.Invoke(ctx, PartitionService_BackupPartition_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *partitionServiceClient) RestorePartition(ctx context.Context, in *RestorePartitionRequest, opts ...grpc.CallOption) (*RestorePartitionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestorePartitionResponse)
+	err := c.cc.Invoke(ctx, PartitionService_RestorePartition_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +86,8 @@ type PartitionServiceServer interface {
 	// BackupPartition backs up an entire partition and saves it to
 	// the configured backup sink (filesystem or object storage).
 	BackupPartition(context.Context, *BackupPartitionRequest) (*BackupPartitionResponse, error)
+	// RestorePartition restores a partition from the configured backup sink.
+	RestorePartition(context.Context, *RestorePartitionRequest) (*RestorePartitionResponse, error)
 	// ListPartitions lists partitions present in the storage.
 	ListPartitions(context.Context, *ListPartitionsRequest) (*ListPartitionsResponse, error)
 	mustEmbedUnimplementedPartitionServiceServer()
@@ -87,6 +102,9 @@ type UnimplementedPartitionServiceServer struct{}
 
 func (UnimplementedPartitionServiceServer) BackupPartition(context.Context, *BackupPartitionRequest) (*BackupPartitionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method BackupPartition not implemented")
+}
+func (UnimplementedPartitionServiceServer) RestorePartition(context.Context, *RestorePartitionRequest) (*RestorePartitionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RestorePartition not implemented")
 }
 func (UnimplementedPartitionServiceServer) ListPartitions(context.Context, *ListPartitionsRequest) (*ListPartitionsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListPartitions not implemented")
@@ -130,6 +148,24 @@ func _PartitionService_BackupPartition_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PartitionService_RestorePartition_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestorePartitionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PartitionServiceServer).RestorePartition(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PartitionService_RestorePartition_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PartitionServiceServer).RestorePartition(ctx, req.(*RestorePartitionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _PartitionService_ListPartitions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListPartitionsRequest)
 	if err := dec(in); err != nil {
@@ -158,6 +194,10 @@ var PartitionService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "BackupPartition",
 			Handler:    _PartitionService_BackupPartition_Handler,
+		},
+		{
+			MethodName: "RestorePartition",
+			Handler:    _PartitionService_RestorePartition_Handler,
 		},
 		{
 			MethodName: "ListPartitions",

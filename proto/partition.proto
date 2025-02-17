@@ -19,6 +19,14 @@ service PartitionService {
     };
   }
 
+  // RestorePartition restores a partition from the configured backup sink.
+  rpc RestorePartition(RestorePartitionRequest) returns (RestorePartitionResponse) {
+    option (op_type) = {
+      op:          MUTATOR
+      scope_level: PARTITION
+    };
+  }
+
   // ListPartitions lists partitions present in the storage.
   rpc ListPartitions(ListPartitionsRequest) returns (ListPartitionsResponse) {
     option (op_type) = {
@@ -40,6 +48,22 @@ message BackupPartitionRequest {
 
 // BackupPartitionResponse is a response for the BackupPartition RPC.
 message BackupPartitionResponse {
+}
+
+// RestorePartitionRequest is a request for the RestorePartition RPC.
+message RestorePartitionRequest {
+  // storage_name is the name of the storage containing the partition to be restored.
+  string storage_name = 1 [(gitaly.storage)=true];
+  // partition_id is the identifier of the specific partition within the storage to
+  // be restored, which may contain one or more repositories and associated data.
+  string partition_id = 2 [(gitaly.partition_id)=true];
+  // repository is the repository to be restored. The storage_name
+  // and relative_path attributes must be provided.
+  Repository repository = 3 [(gitaly.target_repository)=true];
+}
+
+// RestorePartitionResponse is a response for the RestorePartition RPC.
+message RestorePartitionResponse {
 }
 
 // ListPartitionsRequest is a request for the ListPartitions RPC.

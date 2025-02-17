@@ -287,3 +287,11 @@ func (m *mockPartitionServiceClient) BackupPartition(ctx context.Context, req *g
 
 	return &gitalypb.BackupPartitionResponse{}, nil
 }
+
+func (m *mockPartitionServiceClient) RestorePartition(ctx context.Context, req *gitalypb.RestorePartitionRequest, opts ...grpc.CallOption) (*gitalypb.RestorePartitionResponse, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
+	return &gitalypb.RestorePartitionResponse{}, nil
+}
