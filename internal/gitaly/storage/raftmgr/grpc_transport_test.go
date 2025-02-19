@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
@@ -61,24 +60,6 @@ type mockRaftServer struct {
 	gitalypb.UnimplementedRaftServiceServer
 	node                mockStorageNode
 	SendSnapshotHandler func(stream gitalypb.RaftService_SendSnapshotServer) error
-}
-
-type mockFile struct {
-	*os.File
-	delay time.Duration
-}
-
-func (f *mockFile) Read(p []byte) (n int, err error) {
-	time.Sleep(f.delay)
-	return f.File.Read(p)
-}
-
-func newMockFile(path string, delay time.Duration) (*mockFile, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	return &mockFile{File: file, delay: delay}, nil
 }
 
 func (s *mockRaftServer) SendMessage(stream gitalypb.RaftService_SendMessageServer) error {

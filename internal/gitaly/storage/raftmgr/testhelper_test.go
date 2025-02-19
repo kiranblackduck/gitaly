@@ -2,8 +2,10 @@ package raftmgr
 
 import (
 	"context"
+	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
@@ -41,6 +43,32 @@ func (m *mockReplica) Step(ctx context.Context, msg raftpb.Message) error {
 type mockConsumer struct {
 	notifications []mockNotification
 	mutex         sync.Mutex
+}
+type mockFile struct {
+	*os.File
+	delay time.Duration
+}
+
+func (f *mockFile) Read(p []byte) (n int, err error) {
+	time.Sleep(f.delay)
+	return f.File.Read(p)
+}
+
+func newMockFile(path string, delay time.Duration) (*mockFile, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	return &mockFile{File: file, delay: delay}, nil
+}
+
+type mockErrorFile struct {
+	*os.File
+	customError error
+}
+
+func (m *mockErrorFile) Read(p []byte) (n int, err error) {
+	return 0, m.customError
 }
 
 type mockNotification struct {
