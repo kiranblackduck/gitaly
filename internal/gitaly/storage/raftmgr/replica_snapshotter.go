@@ -186,7 +186,6 @@ func newSnapshotReaderCloser(logger logging.Logger, snapshot *Snapshot) io.ReadC
 			logger.WithField("bytes", n).Warn("failed to send snapshot to writer")
 		}
 		pw.CloseWithError(err)
-
 	}()
 	return pr
 }

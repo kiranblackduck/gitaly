@@ -146,6 +146,7 @@ type Manager struct {
 	// a chan to send/receive snapshot
 	msgSnapC      chan raftpb.Message
 	snapshotErrCh chan error
+
 	// EntryRecorder stores Raft log entries for testing
 	EntryRecorder *EntryRecorder
 
@@ -339,6 +340,8 @@ func (mgr *Manager) run(bootstrapped bool) {
 		mgr.signalReady()
 	}
 
+	// snapshotting is a long running goroutine that will not block the main raft processing loop
+	// raft can continue to handle ready states without being held up by snapshots
 	go mgr.handleSnapshot()
 
 	// Main event processing loop
@@ -363,6 +366,12 @@ func (mgr *Manager) run(bootstrapped bool) {
 				mgr.handleFatalError(err)
 				return
 			}
+		case err := <-mgr.snapshotErrCh:
+			if err != nil {
+				mgr.notifyQueue <- err
+				return
+			}
+
 		case err := <-mgr.storage.localLog.GetNotificationQueue():
 			// Forward storage notifications
 			if err == nil {
@@ -535,31 +544,54 @@ func (mgr *Manager) NotifyNewEntries() {
 	mgr.notifyQueue <- nil
 }
 
+// ReportSnapshot reports the status of a snapshot to the raft network
+func (mgr *Manager) ReportSnapshot(id uint64, status SnapshotStatus) error {
+	mgr.logger.WithFields(logging.Fields{
+		"raft.node_id": id,
+		"raft.status":  status,
+	}).Info("snapshot status reported")
+
+	// Report snapshot status to raft node
+	mgr.node.ReportSnapshot(id, raft.SnapshotStatus(status))
+	return nil
+}
+
 func (mgr *Manager) handleSnapshot() {
-
 	// Snapshot requested via send()
-	for m := range mgr.msgSnapC {
 
-		// Create a transaction context
-		snapshot, err := mgr.storage.TriggerSnapshot(mgr.ctx, storage.LSN(m.Index), m.Term)
-		if err != nil {
-			mgr.snapshotErrCh <- fmt.Errorf("trigger snaphot: %w", err)
+	for {
+		select {
+		case <-mgr.ctx.Done():
+			mgr.snapshotErrCh <- fmt.Errorf("snapshot stopped for storage: %q partition id: %q", mgr.storage.storageName, mgr.ptnID)
+			return
+		case m := <-mgr.msgSnapC:
+			// Create a transaction context
+			snapshot, err := mgr.storage.TriggerSnapshot(mgr.ctx, storage.LSN(m.Index), m.Term)
+			if err != nil {
+				mgr.snapshotErrCh <- fmt.Errorf("trigger snaphot: %w", err)
+			}
+
+			cs, err := mgr.storage.ReadConfState()
+			if err != nil {
+				mgr.snapshotErrCh <- fmt.Errorf("read raft conf state: %w", err)
+			}
+			m.Snapshot = raftpb.Snapshot{
+				Metadata: raftpb.SnapshotMetadata{
+					Index:     uint64(snapshot.metadata.index),
+					Term:      snapshot.metadata.term,
+					ConfState: cs,
+				},
+			}
+
+			// Create new context with 3hr timeout
+			ctx, cancel := context.WithTimeout(mgr.ctx, 180*time.Minute)
+			defer cancel()
+
+			err = mgr.transport.SendSnapshot(ctx, uint64(mgr.ptnID), m, snapshot, mgr.ReportSnapshot)
+			if err != nil {
+				mgr.snapshotErrCh <- fmt.Errorf("streaming snapshot: %w", err)
+			}
 		}
-
-		cs, err := mgr.storage.ReadConfState()
-		if err != nil {
-			mgr.snapshotErrCh <- fmt.Errorf("read raft conf state: %w", err)
-		}
-		m.Snapshot = raftpb.Snapshot{
-			Metadata: raftpb.SnapshotMetadata{
-				Index:     uint64(snapshot.metadata.index),
-				Term:      snapshot.metadata.term,
-				ConfState: cs,
-			},
-		}
-
-		mgr.transport.SendSnapshot(mgr.ctx, uint64(mgr.ptnID), m, snapshot)
-
 	}
 }
 
@@ -852,10 +884,11 @@ func (mgr *Manager) processMessages(ms []raftpb.Message) []raftpb.Message {
 		if ms[i].Type == raftpb.MsgSnap {
 			select {
 			case mgr.msgSnapC <- ms[i]:
+				// send successful to buffered channel
 			default:
-				// drop msgSnap if the inflight chan if full.
+				// no-op: drop msgSnap if the inflight chan if full
 			}
-			// ms[i].To = 0 // doesn't send to any peers
+			ms[i].To = 0 // doesn't send to any peers
 		}
 	}
 	return ms
