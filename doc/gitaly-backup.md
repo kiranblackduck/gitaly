@@ -8,7 +8,7 @@ solution (such as AWS S3 or Google Cloud Storage and Azure). It does this by cre
 
 Gitaly supports two backup approaches:
 
-1. GitLab-Backup tool/Client-Side Backup – The Gitaly-backup cli sends a job repository backup request via an active connection
+1. GitLab-Backup tool/Client-Side Backup – The Gitaly-backup CLI sends a job repository backup request via an active connection
    to the Gitaly server for one or more repository backups and sets up
    a socket connection to the Gitaly server, receives the streamed backup, and then handles uploads to the chosen storage destination defined in the `-path`.
 
