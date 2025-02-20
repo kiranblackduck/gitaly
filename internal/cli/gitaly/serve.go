@@ -375,6 +375,9 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 	migrationMetrics := migration.NewMetrics()
 	prometheus.MustRegister(housekeepingMetrics, storageMetrics, partitionMetrics, migrationMetrics)
 
+	migrations := []migration.Migration{}
+	dryRunMigrations := []migration.Migration{migration.NewReftableMigration(99, localrepoFactory)}
+
 	var txMiddleware server.TransactionMiddleware
 	var node storage.Node
 	if cfg.Transactions.Enabled {
@@ -420,6 +423,8 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 						logConsumer,
 					),
 					migrationMetrics,
+					migrations,
+					dryRunMigrations,
 				),
 				2,
 				storageMetrics,
@@ -531,7 +536,7 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 	var backupLocator backup.Locator
 	if cfg.Backup.GoCloudURL != "" {
 		var err error
-		backupSink, err = backup.ResolveSink(ctx, cfg.Backup.GoCloudURL)
+		backupSink, err = backup.ResolveSink(ctx, cfg.Backup.GoCloudURL, backup.WithBufferSize(cfg.Backup.BufferSize))
 		if err != nil {
 			return fmt.Errorf("resolve backup sink: %w", err)
 		}
@@ -565,6 +570,7 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 		if err != nil {
 			return fmt.Errorf("error creating bundle manager: %w", err)
 		}
+		prometheus.MustRegister(bundleURIManager)
 	}
 
 	for _, c := range []starter.Config{
@@ -612,6 +618,7 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 			BackupLocator:          backupLocator,
 			LocalRepositoryFactory: localrepoFactory,
 			BundleURIManager:       bundleURIManager,
+			MigrationStateManager:  migration.NewStateManager(migrations),
 		})
 		b.RegisterStarter(starter.New(c, srv, logger))
 	}

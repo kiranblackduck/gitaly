@@ -33,24 +33,25 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type setupOptions struct {
+	cfg           config.Cfg
+	storageMgr    node.Storage
+	locator       storage.Locator
+	gitCmdFactory gitcmd.CommandFactory
+	catfileCache  catfile.Cache
+	backupRoot    string
+}
+
+type setupData struct {
+	storageName     string
+	args            []string
+	expectedErr     error
+	expectedOutputs []string
+	expectedLSN     map[storage.PartitionID]storage.LSN
+}
+
 func TestRecoveryCLI_status(t *testing.T) {
 	t.Parallel()
-
-	type setupOptions struct {
-		cfg           config.Cfg
-		storageMgr    node.Storage
-		locator       storage.Locator
-		gitCmdFactory gitcmd.CommandFactory
-		catfileCache  catfile.Cache
-		backupRoot    string
-	}
-
-	type setupData struct {
-		storageName    string
-		partitionID    storage.PartitionID
-		expectedErr    error
-		expectedOutput string
-	}
 
 	for _, tc := range []struct {
 		desc  string
@@ -60,9 +61,9 @@ func TestRecoveryCLI_status(t *testing.T) {
 			desc: "unknown storage",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
 				return setupData{
-					storageName:    "pineapple",
-					expectedErr:    errors.New("exit status 1"),
-					expectedOutput: "get storage: storage name not found\n",
+					storageName:     "pineapple",
+					expectedErr:     errors.New("exit status 1"),
+					expectedOutputs: []string{"get storage: storage name not found\n"},
 				}
 			},
 		},
@@ -70,10 +71,10 @@ func TestRecoveryCLI_status(t *testing.T) {
 			desc: "partition 0",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
 				return setupData{
-					storageName:    opts.cfg.Storages[0].Name,
-					partitionID:    0,
-					expectedErr:    errors.New("exit status 1"),
-					expectedOutput: fmt.Sprintf("invalid partition ID %s\n", storage.PartitionID(0)),
+					storageName:     opts.cfg.Storages[0].Name,
+					args:            []string{"-partition", storage.PartitionID(0).String()},
+					expectedErr:     errors.New("exit status 1"),
+					expectedOutputs: []string{fmt.Sprintf("invalid partition ID %s\n", storage.PartitionID(0))},
 				}
 			},
 		},
@@ -82,97 +83,25 @@ func TestRecoveryCLI_status(t *testing.T) {
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
 				return setupData{
 					storageName: opts.cfg.Storages[0].Name,
-					partitionID: 42,
+					args:        []string{"-partition", storage.PartitionID(42).String()},
 					// TODO: This currently will create arbitrary partitions.
 					// It should return an error instead.
 					// https://gitlab.com/gitlab-org/gitaly/-/issues/6478
-					expectedOutput: fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
-`,
+					expectedOutputs: []string{fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Available WAL backup entries: No entries found
+recovery status completed: 1 succeeded, 0 failed`,
 						storage.PartitionID(42),
 						storage.LSN(0),
-					),
+					)},
 				}
 			},
 		},
 		{
-			desc: "success, no backups",
+			desc: "not all necessary flags provided",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
-				logger := testhelper.SharedLogger(t)
-				repo := &gitalypb.Repository{
-					StorageName:  opts.cfg.Storages[0].Name,
-					RelativePath: gittest.NewRepositoryName(t),
-				}
-
-				txn, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
-					RelativePath: repo.GetRelativePath(),
-					AllowPartitionAssignmentWithoutRepository: true,
-				})
+				repo, err := createRepository(t, ctx, opts)
 				require.NoError(t, err)
-
-				err = repoutil.Create(
-					storage.ContextWithTransaction(ctx, txn),
-					logger,
-					opts.locator,
-					opts.gitCmdFactory,
-					opts.catfileCache,
-					transaction.NewTrackingManager(),
-					counter.NewRepositoryCounter(opts.cfg.Storages),
-					txn.RewriteRepository(repo),
-					func(repo *gitalypb.Repository) error {
-						return nil
-					},
-				)
-				require.NoError(t, err)
-
-				require.NoError(t, txn.Commit(ctx))
-
-				return setupData{
-					storageName: repo.GetStorageName(),
-					partitionID: 2,
-					expectedOutput: fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
-Relative paths:
- - %s
-`,
-						storage.PartitionID(2),
-						storage.LSN(1),
-						repo.GetRelativePath(),
-					),
-				}
-			},
-		},
-		{
-			desc: "success, backups",
-			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
-				logger := testhelper.SharedLogger(t)
-				repo := &gitalypb.Repository{
-					StorageName:  opts.cfg.Storages[0].Name,
-					RelativePath: gittest.NewRepositoryName(t),
-				}
-
-				txn, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
-					RelativePath: repo.GetRelativePath(),
-					AllowPartitionAssignmentWithoutRepository: true,
-				})
-				require.NoError(t, err)
-
-				err = repoutil.Create(
-					storage.ContextWithTransaction(ctx, txn),
-					logger,
-					opts.locator,
-					opts.gitCmdFactory,
-					opts.catfileCache,
-					transaction.NewTrackingManager(),
-					counter.NewRepositoryCounter(opts.cfg.Storages),
-					txn.RewriteRepository(repo),
-					func(repo *gitalypb.Repository) error {
-						return nil
-					},
-				)
-				require.NoError(t, err)
-
-				require.NoError(t, txn.Commit(ctx))
 
 				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
 				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
@@ -183,88 +112,201 @@ Relative paths:
 
 				return setupData{
 					storageName: repo.GetStorageName(),
-					partitionID: 2,
-					expectedOutput: fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
+					args:        []string{},
+					expectedErr: errors.New("exit status 1"),
+					expectedOutputs: []string{
+						"this command requires one of --all, --partition or --repository flags",
+					},
+				}
+			},
+		},
+		{
+			desc: "both partition ID and relative path provided",
+			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
+				repo, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+
+				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): "",
+				})
+
+				return setupData{
+					storageName: repo.GetStorageName(),
+					args:        []string{"-partition", storage.PartitionID(2).String(), "-repository", repo.GetRelativePath()},
+					expectedErr: errors.New("exit status 1"),
+					expectedOutputs: []string{
+						"--partition and --repository flags can not be provided at the same time",
+					},
+				}
+			},
+		},
+		{
+			desc: "success, no backups",
+			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
+				repo, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+
+				return setupData{
+					storageName: repo.GetStorageName(),
+					args:        []string{"-partition", storage.PartitionID(2).String()},
+					expectedOutputs: []string{fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
 Relative paths:
  - %s
-Available backup entries:
- - from %s to %s
-`,
+Available WAL backup entries: No entries found
+recovery status completed: 1 succeeded, 0 failed`,
 						storage.PartitionID(2),
 						storage.LSN(1),
 						repo.GetRelativePath(),
-						storage.LSN(2),
+					)},
+				}
+			},
+		},
+		{
+			desc: "success, backups",
+			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
+				repo, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+
+				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): "",
+				})
+
+				return setupData{
+					storageName: repo.GetStorageName(),
+					args:        []string{"-partition", storage.PartitionID(2).String()},
+					expectedOutputs: []string{fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Relative paths:
+ - %s
+Available WAL backup entries: up to LSN: %s
+recovery status completed: 1 succeeded, 0 failed`,
+						storage.PartitionID(2),
+						storage.LSN(1),
+						repo.GetRelativePath(),
 						storage.LSN(3),
-					),
+					)},
+				}
+			},
+		},
+		{
+			desc: "success using relative path",
+			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
+				repo, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+
+				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): "",
+				})
+
+				return setupData{
+					storageName: repo.GetStorageName(),
+					args:        []string{"-repository", repo.GetRelativePath()},
+					expectedOutputs: []string{fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Relative paths:
+ - %s
+Available WAL backup entries: up to LSN: %s
+recovery status completed: 1 succeeded, 0 failed`,
+						storage.PartitionID(2),
+						storage.LSN(1),
+						repo.GetRelativePath(),
+						storage.LSN(3),
+					)},
 				}
 			},
 		},
 		{
 			desc: "success, non-contiguous backups",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
-				logger := testhelper.SharedLogger(t)
-				repo := &gitalypb.Repository{
-					StorageName:  opts.cfg.Storages[0].Name,
-					RelativePath: gittest.NewRepositoryName(t),
-				}
-
-				txn, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
-					RelativePath: repo.GetRelativePath(),
-					AllowPartitionAssignmentWithoutRepository: true,
-				})
+				repo, err := createRepository(t, ctx, opts)
 				require.NoError(t, err)
-
-				err = repoutil.Create(
-					storage.ContextWithTransaction(ctx, txn),
-					logger,
-					opts.locator,
-					opts.gitCmdFactory,
-					opts.catfileCache,
-					transaction.NewTrackingManager(),
-					counter.NewRepositoryCounter(opts.cfg.Storages),
-					txn.RewriteRepository(repo),
-					func(repo *gitalypb.Repository) error {
-						return nil
-					},
-				)
-				require.NoError(t, err)
-
-				require.NoError(t, txn.Commit(ctx))
 
 				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
 				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
-					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"):  "",
-					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"):  "",
-					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"):  "",
-					filepath.Join(partitionPath, storage.LSN(5).String()+".tar"):  "",
-					filepath.Join(partitionPath, storage.LSN(6).String()+".tar"):  "",
-					filepath.Join(partitionPath, storage.LSN(7).String()+".tar"):  "",
-					filepath.Join(partitionPath, storage.LSN(8).String()+".tar"):  "",
-					filepath.Join(partitionPath, storage.LSN(10).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(4).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(5).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(7).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(8).String()+".tar"): "",
 				})
 
 				return setupData{
 					storageName: repo.GetStorageName(),
-					partitionID: 2,
-					expectedOutput: fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
+					args:        []string{"-partition", storage.PartitionID(2).String()},
+					expectedOutputs: []string{fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
 Relative paths:
  - %s
-Available backup entries:
- - from %s to %s
- - from %s to %s
- - %s
-`,
+Available WAL backup entries: up to LSN: %s
+There is a gap in WAL archive after LSN: %s
+recovery status completed: 1 succeeded, 0 failed`,
 						storage.PartitionID(2),
 						storage.LSN(1),
 						repo.GetRelativePath(),
-						storage.LSN(2),
-						storage.LSN(3),
 						storage.LSN(5),
-						storage.LSN(8),
-						storage.LSN(10),
-					),
+						storage.LSN(5),
+					)},
+				}
+			},
+		},
+		{
+			desc: "success with all flag and multiple partitions",
+			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
+				repo1, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+				partitionPath := filepath.Join(repo1.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): "",
+				})
+
+				repo2, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+				partitionPath = filepath.Join(repo2.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(3)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): "",
+					filepath.Join(partitionPath, storage.LSN(4).String()+".tar"): "",
+				})
+
+				return setupData{
+					storageName: opts.cfg.Storages[0].Name,
+					args:        []string{"-all", "-parallel", "2"},
+					expectedOutputs: []string{
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Relative paths:
+ - %s
+Available WAL backup entries: up to LSN: %s`,
+							storage.PartitionID(2),
+							storage.LSN(1),
+							repo1.GetRelativePath(),
+							storage.LSN(3)),
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Relative paths:
+ - %s
+Available WAL backup entries: up to LSN: %s`,
+							storage.PartitionID(3),
+							storage.LSN(1),
+							repo2.GetRelativePath(),
+							storage.LSN(4)),
+						"recovery status completed: 2 succeeded, 0 failed",
+					},
 				}
 			},
 		},
@@ -319,35 +361,21 @@ Available backup entries:
 			storageMgr.Close()
 			dbMgr.Close()
 
-			cmd := exec.Command(cfg.BinaryPath("gitaly"), "recovery", "-config", configPath, "status", "-storage", data.storageName, "-partition", data.partitionID.String())
-
+			args := []string{"recovery", "-config", configPath, "status", "-storage", data.storageName}
+			args = append(args, data.args...)
+			cmd := exec.Command(cfg.BinaryPath("gitaly"), args...)
 			output, err := cmd.CombinedOutput()
 			testhelper.RequireGrpcError(t, data.expectedErr, err)
 
-			require.Contains(t, string(output), data.expectedOutput)
+			for _, expectedOutput := range data.expectedOutputs {
+				require.Contains(t, string(output), expectedOutput)
+			}
 		})
 	}
 }
 
 func TestRecoveryCLI_replay(t *testing.T) {
 	t.Parallel()
-
-	type setupOptions struct {
-		cfg           config.Cfg
-		storageMgr    node.Storage
-		locator       storage.Locator
-		gitCmdFactory gitcmd.CommandFactory
-		catfileCache  catfile.Cache
-		backupRoot    string
-	}
-
-	type setupData struct {
-		storageName     string
-		partitionID     storage.PartitionID
-		expectedErr     error
-		expectedOutputs []string
-		expectedLSN     storage.LSN
-	}
 
 	for _, tc := range []struct {
 		desc  string
@@ -360,7 +388,7 @@ func TestRecoveryCLI_replay(t *testing.T) {
 					storageName:     "pineapple",
 					expectedErr:     errors.New("exit status 1"),
 					expectedOutputs: []string{"get storage: storage name not found\n"},
-					expectedLSN:     storage.LSN(0),
+					expectedLSN:     nil,
 				}
 			},
 		},
@@ -369,10 +397,10 @@ func TestRecoveryCLI_replay(t *testing.T) {
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
 				return setupData{
 					storageName:     opts.cfg.Storages[0].Name,
-					partitionID:     0,
+					args:            []string{"-partition", storage.PartitionID(0).String()},
 					expectedErr:     errors.New("exit status 1"),
 					expectedOutputs: []string{fmt.Sprintf("invalid partition ID %s\n", storage.PartitionID(0))},
-					expectedLSN:     storage.LSN(0),
+					expectedLSN:     nil,
 				}
 			},
 		},
@@ -381,102 +409,54 @@ func TestRecoveryCLI_replay(t *testing.T) {
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
 				return setupData{
 					storageName: opts.cfg.Storages[0].Name,
-					partitionID: 42,
+					args:        []string{"-partition", storage.PartitionID(42).String()},
 					// TODO: This currently will create arbitrary partitions.
 					// It should return an error instead.
 					// https://gitlab.com/gitlab-org/gitaly/-/issues/6478
-					expectedOutputs: []string{fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
-Starting archived log entries import
-Successfully processed log entries up to LSN %s
-`,
-						storage.PartitionID(42),
-						storage.LSN(0),
-						storage.LSN(0),
-					)},
-					expectedLSN: storage.LSN(0),
+					expectedOutputs: []string{
+						"started processing partition 42",
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Successfully processed log entries up to LSN: %s
+recovery replay completed: 1 succeeded, 0 failed`,
+							storage.PartitionID(42),
+							storage.LSN(0),
+							storage.LSN(0),
+						),
+					},
+					expectedLSN: nil,
 				}
 			},
 		},
 		{
 			desc: "success, no backups",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
-				logger := testhelper.SharedLogger(t)
-				repo := &gitalypb.Repository{
-					StorageName:  opts.cfg.Storages[0].Name,
-					RelativePath: gittest.NewRepositoryName(t),
-				}
-
-				txn, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
-					RelativePath: repo.GetRelativePath(),
-					AllowPartitionAssignmentWithoutRepository: true,
-				})
+				repo, err := createRepository(t, ctx, opts)
 				require.NoError(t, err)
-
-				err = repoutil.Create(
-					storage.ContextWithTransaction(ctx, txn),
-					logger,
-					opts.locator,
-					opts.gitCmdFactory,
-					opts.catfileCache,
-					transaction.NewTrackingManager(),
-					counter.NewRepositoryCounter(opts.cfg.Storages),
-					txn.RewriteRepository(repo),
-					func(repo *gitalypb.Repository) error {
-						return nil
-					},
-				)
-				require.NoError(t, err)
-
-				require.NoError(t, txn.Commit(ctx))
 
 				return setupData{
 					storageName: repo.GetStorageName(),
-					partitionID: 2,
-					expectedOutputs: []string{fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
-Starting archived log entries import
-Successfully processed log entries up to LSN %s
-`,
-						storage.PartitionID(2),
-						storage.LSN(1),
-						storage.LSN(1),
-					)},
-					expectedLSN: storage.LSN(1),
+					args:        []string{"-partition", storage.PartitionID(2).String()},
+					expectedOutputs: []string{
+						"started processing partition 2",
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Successfully processed log entries up to LSN: %s
+recovery replay completed: 1 succeeded, 0 failed`,
+							storage.PartitionID(2),
+							storage.LSN(1),
+							storage.LSN(1),
+						),
+					},
+					expectedLSN: map[storage.PartitionID]storage.LSN{2: 1},
 				}
 			},
 		},
 		{
 			desc: "success, contiguous backups",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
-				logger := testhelper.SharedLogger(t)
-				repo := &gitalypb.Repository{
-					StorageName:  opts.cfg.Storages[0].Name,
-					RelativePath: gittest.NewRepositoryName(t),
-				}
-
-				txn, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
-					RelativePath: repo.GetRelativePath(),
-					AllowPartitionAssignmentWithoutRepository: true,
-				})
+				repo, err := createRepository(t, ctx, opts)
 				require.NoError(t, err)
-
-				err = repoutil.Create(
-					storage.ContextWithTransaction(ctx, txn),
-					logger,
-					opts.locator,
-					opts.gitCmdFactory,
-					opts.catfileCache,
-					transaction.NewTrackingManager(),
-					counter.NewRepositoryCounter(opts.cfg.Storages),
-					txn.RewriteRepository(repo),
-					func(repo *gitalypb.Repository) error {
-						return nil
-					},
-				)
-				require.NoError(t, err)
-
-				require.NoError(t, txn.Commit(ctx))
 
 				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
 				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
@@ -487,51 +467,58 @@ Successfully processed log entries up to LSN %s
 
 				return setupData{
 					storageName: repo.GetStorageName(),
-					partitionID: 2,
-					expectedOutputs: []string{fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
-Starting archived log entries import
-Successfully processed log entries up to LSN %s
-`,
-						storage.PartitionID(2),
-						storage.LSN(1),
-						storage.LSN(3),
-					)},
-					expectedLSN: storage.LSN(3),
+					args:        []string{"-partition", storage.PartitionID(2).String()},
+					expectedOutputs: []string{
+						"started processing partition 2",
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Successfully processed log entries up to LSN: %s
+recovery replay completed: 1 succeeded, 0 failed`,
+							storage.PartitionID(2),
+							storage.LSN(1),
+							storage.LSN(3),
+						),
+					},
+					expectedLSN: map[storage.PartitionID]storage.LSN{2: 3},
+				}
+			},
+		},
+		{
+			desc: "success using relative path, contiguous backups",
+			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
+				repo, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+
+				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): createValidLogEntryArchive(t, repo.GetRelativePath(), storage.LSN(1)),
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): createValidLogEntryArchive(t, repo.GetRelativePath(), storage.LSN(2)),
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): createValidLogEntryArchive(t, repo.GetRelativePath(), storage.LSN(3)),
+				})
+
+				return setupData{
+					storageName: repo.GetStorageName(),
+					args:        []string{"-repository", repo.GetRelativePath()},
+					expectedOutputs: []string{
+						"started processing partition 2",
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Successfully processed log entries up to LSN: %s
+recovery replay completed: 1 succeeded, 0 failed`,
+							storage.PartitionID(2),
+							storage.LSN(1),
+							storage.LSN(3),
+						),
+					},
+					expectedLSN: map[storage.PartitionID]storage.LSN{2: 3},
 				}
 			},
 		},
 		{
 			desc: "non-contiguous backups",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
-				logger := testhelper.SharedLogger(t)
-				repo := &gitalypb.Repository{
-					StorageName:  opts.cfg.Storages[0].Name,
-					RelativePath: gittest.NewRepositoryName(t),
-				}
-
-				txn, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
-					RelativePath: repo.GetRelativePath(),
-					AllowPartitionAssignmentWithoutRepository: true,
-				})
+				repo, err := createRepository(t, ctx, opts)
 				require.NoError(t, err)
-
-				err = repoutil.Create(
-					storage.ContextWithTransaction(ctx, txn),
-					logger,
-					opts.locator,
-					opts.gitCmdFactory,
-					opts.catfileCache,
-					transaction.NewTrackingManager(),
-					counter.NewRepositoryCounter(opts.cfg.Storages),
-					txn.RewriteRepository(repo),
-					func(repo *gitalypb.Repository) error {
-						return nil
-					},
-				)
-				require.NoError(t, err)
-
-				require.NoError(t, txn.Commit(ctx))
 
 				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
 				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
@@ -542,53 +529,23 @@ Successfully processed log entries up to LSN %s
 
 				return setupData{
 					storageName: repo.GetStorageName(),
-					partitionID: 2,
+					args:        []string{"-partition", storage.PartitionID(2).String()},
 					expectedErr: errors.New("exit status 1"),
 					expectedOutputs: []string{
-						fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
-Starting archived log entries import
-`,
-							storage.PartitionID(2),
-							storage.LSN(1),
-						),
-						"there is discontinuity in the WAL entries. Expected: 3, Got: 4\n",
+						"started processing partition 2",
+						"restore replay for partition 2 failed: there is discontinuity in the WAL entries. Expected LSN: 0000000000003, Got: 0000000000004",
+						"recovery replay completed: 0 succeeded, 1 failed",
+						"recovery replay failed for 1 out of 1 partition(s)",
 					},
-					expectedLSN: storage.LSN(2),
+					expectedLSN: map[storage.PartitionID]storage.LSN{2: 2},
 				}
 			},
 		},
 		{
 			desc: "fail to apply a log entry",
 			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
-				logger := testhelper.SharedLogger(t)
-				repo := &gitalypb.Repository{
-					StorageName:  opts.cfg.Storages[0].Name,
-					RelativePath: gittest.NewRepositoryName(t),
-				}
-
-				txn, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
-					RelativePath: repo.GetRelativePath(),
-					AllowPartitionAssignmentWithoutRepository: true,
-				})
+				repo, err := createRepository(t, ctx, opts)
 				require.NoError(t, err)
-
-				err = repoutil.Create(
-					storage.ContextWithTransaction(ctx, txn),
-					logger,
-					opts.locator,
-					opts.gitCmdFactory,
-					opts.catfileCache,
-					transaction.NewTrackingManager(),
-					counter.NewRepositoryCounter(opts.cfg.Storages),
-					txn.RewriteRepository(repo),
-					func(repo *gitalypb.Repository) error {
-						return nil
-					},
-				)
-				require.NoError(t, err)
-
-				require.NoError(t, txn.Commit(ctx))
 
 				partitionPath := filepath.Join(repo.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
 				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
@@ -599,20 +556,62 @@ Starting archived log entries import
 
 				return setupData{
 					storageName: repo.GetStorageName(),
-					partitionID: 2,
+					args:        []string{"-partition", storage.PartitionID(2).String()},
 					expectedErr: errors.New("exit status 1"),
 					expectedOutputs: []string{
-						fmt.Sprintf(`Partition ID: %s
-Applied LSN: %s
-Starting archived log entries import
-`,
+						"started processing partition 2",
+						"restore replay for partition 2 failed: failed to apply latest log entry: transaction processing stopped",
+						"ecovery replay completed: 0 succeeded, 1 failed",
+						`msg="partition failed" error="apply log entry: update: apply operations`,
+					},
+					expectedLSN: map[storage.PartitionID]storage.LSN{2: 1},
+				}
+			},
+		},
+		{
+			desc: "success with all flag and multiple partitions",
+			setup: func(tb testing.TB, ctx context.Context, opts setupOptions) setupData {
+				repo1, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+				partitionPath := filepath.Join(repo1.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(2)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): createValidLogEntryArchive(t, repo1.GetRelativePath(), storage.LSN(1)),
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): createValidLogEntryArchive(t, repo1.GetRelativePath(), storage.LSN(2)),
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): createValidLogEntryArchive(t, repo1.GetRelativePath(), storage.LSN(3)),
+				})
+
+				repo2, err := createRepository(t, ctx, opts)
+				require.NoError(t, err)
+				partitionPath = filepath.Join(repo2.GetStorageName(), fmt.Sprintf("%d", storage.PartitionID(3)))
+				testhelper.WriteFiles(t, opts.backupRoot, map[string]any{
+					filepath.Join(partitionPath, storage.LSN(1).String()+".tar"): createValidLogEntryArchive(t, repo1.GetRelativePath(), storage.LSN(1)),
+					filepath.Join(partitionPath, storage.LSN(2).String()+".tar"): createValidLogEntryArchive(t, repo1.GetRelativePath(), storage.LSN(2)),
+					filepath.Join(partitionPath, storage.LSN(3).String()+".tar"): createValidLogEntryArchive(t, repo1.GetRelativePath(), storage.LSN(3)),
+					filepath.Join(partitionPath, storage.LSN(4).String()+".tar"): createValidLogEntryArchive(t, repo1.GetRelativePath(), storage.LSN(4)),
+				})
+				return setupData{
+					storageName: opts.cfg.Storages[0].Name,
+					args:        []string{"-all", "-parallel", "2"},
+					expectedOutputs: []string{
+						"started processing partition 2",
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Successfully processed log entries up to LSN: %s`,
 							storage.PartitionID(2),
 							storage.LSN(1),
+							storage.LSN(3),
 						),
-						`msg="partition failed" error="apply log entry: update: apply operations`,
-						`fail to apply latest log entry`,
+						"started processing partition 3",
+						fmt.Sprintf(`---------------------------------------------
+Partition ID: %s - Applied LSN: %s
+Successfully processed log entries up to LSN: %s`,
+							storage.PartitionID(3),
+							storage.LSN(1),
+							storage.LSN(4),
+						),
+						"recovery replay completed: 2 succeeded, 0 failed",
 					},
-					expectedLSN: storage.LSN(1),
+					expectedLSN: map[storage.PartitionID]storage.LSN{2: 3, 3: 4},
 				}
 			},
 		},
@@ -670,7 +669,9 @@ Starting archived log entries import
 			storageMgr.Close()
 			dbMgr.Close()
 
-			cmd := exec.Command(cfg.BinaryPath("gitaly"), "recovery", "-config", configPath, "replay", "-storage", data.storageName, "-partition", data.partitionID.String())
+			args := []string{"recovery", "-config", configPath, "replay", "-storage", data.storageName}
+			args = append(args, data.args...)
+			cmd := exec.Command(cfg.BinaryPath("gitaly"), args...)
 
 			output, err := cmd.CombinedOutput()
 			if err != nil && data.expectedErr == nil {
@@ -703,14 +704,16 @@ Starting archived log entries import
 			require.NoError(t, err)
 			defer storageMgr.Close()
 
-			partition, err := storageMgr.GetPartition(ctx, data.partitionID)
-			require.NoError(t, err)
+			for partitionID, lsn := range data.expectedLSN {
+				partition, err := storageMgr.GetPartition(ctx, partitionID)
+				require.NoError(t, err)
 
-			tr, err := partition.Begin(ctx, storage.BeginOptions{})
-			require.NoError(t, err)
-			appliedLSN := tr.SnapshotLSN()
-			require.NoError(t, tr.Rollback(ctx))
-			require.Equal(t, data.expectedLSN, appliedLSN)
+				tr, err := partition.Begin(ctx, storage.BeginOptions{})
+				require.NoError(t, err)
+				appliedLSN := tr.SnapshotLSN()
+				require.NoError(t, tr.Rollback(ctx))
+				require.Equal(t, lsn, appliedLSN)
+			}
 		})
 	}
 }
@@ -794,4 +797,38 @@ func createInvalidLogEntryArchive(t *testing.T, repoRelativePath string, lsn sto
 	require.NoError(t, tw.Close())
 
 	return buf.Bytes()
+}
+
+func createRepository(t *testing.T, ctx context.Context, opts setupOptions) (*gitalypb.Repository, error) {
+	repo := &gitalypb.Repository{
+		StorageName:  opts.cfg.Storages[0].Name,
+		RelativePath: gittest.NewRepositoryName(t),
+	}
+
+	txn1, err := opts.storageMgr.Begin(ctx, storage.TransactionOptions{
+		RelativePath: repo.GetRelativePath(),
+		AllowPartitionAssignmentWithoutRepository: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	err = repoutil.Create(
+		storage.ContextWithTransaction(ctx, txn1),
+		testhelper.SharedLogger(t),
+		opts.locator,
+		opts.gitCmdFactory,
+		opts.catfileCache,
+		transaction.NewTrackingManager(),
+		counter.NewRepositoryCounter(opts.cfg.Storages),
+		txn1.RewriteRepository(repo),
+		func(repo *gitalypb.Repository) error {
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return repo, txn1.Commit(ctx)
 }
