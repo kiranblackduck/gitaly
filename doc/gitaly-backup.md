@@ -8,13 +8,13 @@ solution (such as AWS S3 or Google Cloud Storage and Azure). It does this by cre
 
 Gitaly supports two backup approaches:
 
-1. GitLab-Backup tool/Client-Side Backup – The Gitaly-backup CLI sends a job repository backup request via an active connection
-   to the Gitaly server for one or more repository backups and sets up
-   a socket connection to the Gitaly server, receives the streamed backup, and then handles uploads to the chosen storage destination defined in the `-path`.
+1. Using GitLab-Backup CLI – The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the
+   Gitaly server for one or more repository backups data, Gitaly server creates the backup data for each repository and streams this to the `gitaly-backup`
+   via the RPC connection and then `gitaly-backup` sends data to the chosen storage destination (defined in the `-path` argument) to create the backup.
 
-    ```plaintext
-    +------------------+  Pipes in repository         +-----------------+
-    | gitlab-backup-cli|  data backup job request  >  |      Gitaly     |
+   ```plaintext
+    +------------------+      Repository  data        +-----------------+
+    | gitlab-backup-cli|      backup job request   >  |      Gitaly     |
     +------------------+                              +-----------------+
            ^                                                 |
            |                                                 |
@@ -29,19 +29,19 @@ Gitaly supports two backup approaches:
                                               +------------------------+
     ```
 
-    This reduces network pressure on Gitaly server by offloading data transfer to the Gitaly-backup cli. however Backup times can be long,
-    depending on the amount of data to be transferred, and in some scenarios it could cause high disk and network utilization.
-    also the gRPC pool remains open for as long as the backup is operational, which could impact system resources.
+[GitLab backup sequence diagram](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#back-up-git-repositories)
+In setups where Gitaly and `gitaly-backup` run on the same host (i.e., smaller reference architectures <1000 seats),
+this approach reduces network pressure on Gitaly by offloading data transfer to the `gitaly-backup` CLI. Since Gitaly streams backup data via gRPC locally,
+it avoids remote RPC overhead, congestion, and serialization costs, making it faster.
 
-1. Gitaly Server-Side Backup – Gitaly receives a request to create one or more repository data backups and directly
-   writes the backup data to the storage backend defined in the Gitaly config file `go_cloud_url`, without streaming
-   it back to the CLI. It is faster to send data over to the sink directly however beware there is likely more pressure
-   on the Gitaly server, Gitaly has to handle high-latency transfers Therefore should be carried out with caution.
+1. Gitaly Server-Side Backup – This approach prioritizes direct transfer from Gitaly server to the destination sink.
+   The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the Gitaly server for one or more repository backups data,
+   Gitaly server creates the backup data for each repository and streams this directly to the storage backend defined in the Gitaly config file `go_cloud_url`.
 
-    ```plaintext
-    +------------------+    1. Pipes in repository    +------------------+
-    | gitlab-backup-cli|  >    data backup job     >  |  Gitaly          |
-    +------------------+          request             +------------------+
+   ```plaintext
+    +------------------+         1. Repository         +------------------+
+    | gitlab-backup-cli|  >     data backup         >  |  Gitaly          |
+    +------------------+          request              +------------------+
                                                             |
                                                             | 2. Creates backup and
                                                             |    directly writes to
@@ -51,6 +51,9 @@ Gitaly supports two backup approaches:
                                                 | (Local / S3 / GCS etc.)|
                                                 +------------------------+
     ```
+
+[server-side backup sequence diagram](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#server-side-backups)
+sever-side backups reduce network and disk pressure and could offer higher speed in running backups.
 
 ## How to set up for backup
 
