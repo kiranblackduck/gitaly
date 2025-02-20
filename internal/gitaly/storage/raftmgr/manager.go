@@ -558,7 +558,6 @@ func (mgr *Manager) ReportSnapshot(id uint64, status SnapshotStatus) error {
 
 func (mgr *Manager) handleSnapshot() {
 	// Snapshot requested via send()
-
 	for {
 		select {
 		case <-mgr.ctx.Done():

@@ -5,7 +5,6 @@ import (
 	"os"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
@@ -46,20 +45,20 @@ type mockConsumer struct {
 }
 type mockFile struct {
 	*os.File
-	delay time.Duration
+	cancel context.CancelFunc
 }
 
 func (f *mockFile) Read(p []byte) (n int, err error) {
-	time.Sleep(f.delay)
+	f.cancel()
 	return f.File.Read(p)
 }
 
-func newMockFile(path string, delay time.Duration) (*mockFile, error) {
+func newMockFile(path string, cancelFn context.CancelFunc) (*mockFile, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return &mockFile{File: file, delay: delay}, nil
+	return &mockFile{File: file, cancel: cancelFn}, nil
 }
 
 type mockErrorFile struct {
