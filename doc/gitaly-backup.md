@@ -8,7 +8,7 @@ solution (such as AWS S3 or Google Cloud Storage and Azure). It does this by cre
 
 Gitaly supports two backup approaches:
 
-1. Using GitLab-Backup CLI – The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the
+1. GitLab-Backup Client-Orchestrated Backup  – The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the
    Gitaly server for one or more repository backups data, Gitaly server creates the backup data for each repository and streams this back to the `gitaly-backup`
    via the RPC connection and then `gitaly-backup` sends data to the chosen storage destination (defined in the `-path` argument) to create the backup.
 
@@ -34,7 +34,7 @@ Gitaly supports two backup approaches:
     this approach reduces network pressure on Gitaly by offloading data transfer to the `gitaly-backup` CLI. Since Gitaly streams backup data via gRPC locally,
     it avoids remote RPC overhead, congestion, and serialization costs, making it faster.
 
-1. Gitaly Server-Side Backup – This approach prioritizes direct transfer from Gitaly server to the destination sink.
+1. Direct Gitaly Server-Side Backup – This approach prioritizes direct transfer from Gitaly server to the destination sink.
    The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the Gitaly server for one or more repository backups data,
    Gitaly server creates the backup data for each repository and streams this directly to the storage backend defined in the Gitaly `config` file `go_cloud_url`.
 
@@ -100,7 +100,7 @@ The Gitaly-backup CLI then writes this data to the backup storage (local disk, S
    }
    ```
 
-## GitLab-Backup tool/Client-Side backup
+## Gitaly-Backup Client-Orchestrated backup
 
 1. Pipe the backup job file to `gitaly-backup create`.
    Set up the environment as show in [Setup environment]
@@ -119,7 +119,7 @@ The Gitaly-backup CLI then writes this data to the backup storage (local disk, S
     |  `-incremental`       |  bool     |  no      |  Indicates whether to create an incremental backup. |
     |  `-server-side`       |  bool     |  no      |  Indicates whether to use server-side backups. |
 
-## GitLab-Backup tool/Client-Side Restore
+## Gitaly-Backup Client-Orchestrated Restore
 
 Set up the environment as show in [Setup environment]
 
@@ -139,7 +139,7 @@ Set up the environment as show in [Setup environment]
      |  `-remove-all-repositories` |  comma-separated list  |  no      |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
      |  `-server-side`             |  bool                  |  no      |  Indicates whether to use server-side backups. |
 
-## Gitaly Server-side backup repository data
+## Direct Gitaly Server-side backup
 
 Server-side backup stream backup data directly from the Gitaly server on the node to object storage.
 To use server-side restore:
@@ -233,7 +233,7 @@ To use server-side restore:
 
 important: do not set `-path` in server-side backup as it the `go_cloud_url` set in the Gitaly config file.
 
-## Gitaly Server-side restore repository data
+## Direct Gitaly Server-side restore
 
 Server-side restore stream backup data directly from the object storage to Gitaly server on the node.
 To use server-side restore:
