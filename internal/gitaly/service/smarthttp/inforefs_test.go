@@ -8,15 +8,18 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/bundleuri"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/cache"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
@@ -244,26 +247,119 @@ func testInfoRefsUploadPackGitConfigOptions(t *testing.T, ctx context.Context) {
 func TestInfoRefsUploadPack_bundleURI(t *testing.T) {
 	t.Parallel()
 
-	ctx := testhelper.Context(t)
-	ctx = featureflag.OutgoingCtxWithFeatureFlag(ctx, featureflag.BundleURI, true)
+	var ctx context.Context
 
-	cfg := testcfg.Build(t)
-	cfg.SocketPath = runSmartHTTPServer(t, cfg)
+	logger := testhelper.NewLogger(t)
 
-	repo, repoPath := gittest.CreateRepository(t, ctx, cfg)
-
-	gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch("main"), gittest.WithParents())
-
-	rpcRequest := &gitalypb.InfoRefsRequest{
-		Repository:       repo,
-		GitProtocol:      gitcmd.ProtocolV2,
-		GitConfigOptions: []string{"transfer.bundleURI=true"},
-	}
-	response, err := makeInfoRefsUploadPackRequest(t, ctx, cfg.SocketPath, cfg.Auth.Token, rpcRequest)
+	// Create secret key for bundle-uri sink
+	tempDir := testhelper.TempDir(t)
+	keyFile, err := os.Create(filepath.Join(tempDir, "secret.key"))
 	require.NoError(t, err)
-	requireAdvertisedCapabilitiesV2(t, string(response), "git-upload-pack", []string{
-		"bundle-uri",
-	})
+	_, err = keyFile.WriteString("super-secret-key")
+	require.NoError(t, err)
+	require.NoError(t, keyFile.Close())
+
+	// Create the bundle sink
+	baseURL := "https://example.com"
+	sinkURI := "file://" + testhelper.TempDir(t) + "?base_url=" + baseURL + "&no_tmp_dir=true&secret_key_path=" + keyFile.Name()
+	sink, err := bundleuri.NewSink(ctx, sinkURI)
+	require.NoError(t, err)
+
+	type testData struct {
+		bundleManager *bundleuri.GenerationManager
+	}
+
+	testCases := []struct {
+		name            string
+		setup           func(cfg config.Cfg) testData
+		generateBundle  bool
+		shouldAdvertise bool
+	}{
+		{
+			name: "when a bundle exists, bundle-uri capability is advertised",
+			setup: func(cfg config.Cfg) testData {
+				ctx = testhelper.Context(t)
+				ctx = featureflag.OutgoingCtxWithFeatureFlag(ctx, featureflag.BundleURI, true)
+
+				// Create the bundle manager
+				bundleManager, err := bundleuri.NewGenerationManager(ctx, sink, logger, nil, bundleuri.NewSimpleStrategy(true))
+				require.NoError(t, err)
+
+				return testData{
+					bundleManager: bundleManager,
+				}
+			},
+			generateBundle:  true,
+			shouldAdvertise: true,
+		},
+		{
+			name: "when a bundle doe snot exist, bundle-uri capability is not advertised",
+			setup: func(cfg config.Cfg) testData {
+				ctx = testhelper.Context(t)
+				ctx = featureflag.OutgoingCtxWithFeatureFlag(ctx, featureflag.BundleURI, true)
+
+				// Create the bundle manager
+				bundleManager, err := bundleuri.NewGenerationManager(ctx, sink, logger, nil, bundleuri.NewSimpleStrategy(true))
+				require.NoError(t, err)
+
+				return testData{
+					bundleManager: bundleManager,
+				}
+			},
+			generateBundle:  false,
+			shouldAdvertise: false,
+		},
+		{
+			name: "when bundle manager is nil, bundle-uri capability is not advertised",
+			setup: func(cfg config.Cfg) testData {
+				ctx = testhelper.Context(t)
+				ctx = featureflag.OutgoingCtxWithFeatureFlag(ctx, featureflag.BundleURI, true)
+
+				return testData{
+					bundleManager: nil,
+				}
+			},
+			generateBundle:  false,
+			shouldAdvertise: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testcfg.Build(t)
+
+			td := tc.setup(cfg)
+			smartHTTPServer := startSmartHTTPServerWithOptions(t, cfg, nil, []testserver.GitalyServerOpt{
+				testserver.WithBundleURIManager(td.bundleManager),
+				testserver.WithLogger(logger),
+			})
+			cfg.SocketPath = smartHTTPServer.Address()
+
+			repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg)
+			gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch("main"), gittest.WithParents())
+
+			if tc.generateBundle {
+				repo := localrepo.NewTestRepo(t, cfg, repoProto)
+				err = td.bundleManager.Generate(ctx, repo)
+				require.NoError(t, err)
+			}
+
+			rpcRequest := &gitalypb.InfoRefsRequest{
+				Repository:       repoProto,
+				GitProtocol:      gitcmd.ProtocolV2,
+				GitConfigOptions: []string{"transfer.bundleURI=true"},
+			}
+			response, err := makeInfoRefsUploadPackRequest(t, ctx, cfg.SocketPath, cfg.Auth.Token, rpcRequest)
+			require.NoError(t, err)
+
+			bundleURICapability := []string{"bundle-uri"}
+			if tc.shouldAdvertise {
+				requireAdvertisedCapabilitiesV2(t, string(response), "git-upload-pack", bundleURICapability)
+			} else {
+				requireNotAdvertisedCapabilitiesV2(t, string(response), "git-upload-pack", bundleURICapability)
+			}
+		})
+	}
 }
 
 func TestInfoRefsUploadPack_gitProtocol(t *testing.T) {
@@ -516,6 +612,28 @@ func requireAdvertisedCapabilitiesV2(t *testing.T, responseBody, expectedService
 	for _, expectedCap := range expectedCapabilities {
 		require.Contains(t, responseLines[2:], gittest.Pktlinef(t, "%s\n", expectedCap))
 	}
+}
+
+func requireNotAdvertisedCapabilitiesV2(t *testing.T, responseBody, expectedService string, expectedCapabilities []string) {
+	t.Helper()
+
+	responseLines := strings.SplitAfter(responseBody, "\n")
+	require.Greater(t, len(responseLines), 2)
+
+	// The first line contains the service announcement
+	require.Equal(t, gittest.Pktlinef(t, "# service=%s\n", expectedService), responseLines[0])
+
+	// The second line contains the protocol version
+	require.Equal(t, "0000"+gittest.Pktlinef(t, "version %d\n", 2), responseLines[1])
+
+	// The third line and following lines contain capabilities
+	advertised := false
+	for _, expectedCap := range expectedCapabilities {
+		if slices.Contains(responseLines[2:], gittest.Pktlinef(t, "%s\n", expectedCap)) {
+			advertised = true
+		}
+	}
+	require.False(t, advertised)
 }
 
 func requireAdvertisedRefs(t *testing.T, responseBody, expectedService string, expectedRefs []string) {
