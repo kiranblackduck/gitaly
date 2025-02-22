@@ -145,16 +145,20 @@ Server-side backup stream backup data directly from the Gitaly server on the nod
 To use server-side restore:
 
 1. Set up the environment and create backup job file as show in [Set up environment step](#set-up-environment)
-1. Add backup config to the `/etc/gitlab/gitlab.rb` file to `enable` and add a `go_cloud_url`.
+1. Update Gitlab (`/etc/gitlab/gitlab.rb`) configuration file by adding backup parameters (`enable` and `go_cloud_url`) to the Gitaly section.
 
-    ```json
-    "backup": {
-      enabled: true,
-      go_cloud_url:'s3://gitaly-backup?region=us-east-1'
-    }
+   ```ruby
+      # Gitaly Config
+      gitaly['configuration'] = {
+      // ...
+        "backup": {
+           enabled: true,
+           go_cloud_url:'s3://gitaly-backup?region=us-east-1'
+        }
+      }
     ```
 
-1. Server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library. `go_cloud_url` can be used with:
+    Server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library. `go_cloud_url` can be used with:
 
    - [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
    - [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
@@ -172,6 +176,7 @@ To use server-side restore:
 
     ```toml
     [backup]
+    enable = true
     go_cloud_url = "s3://gitaly-backup?region=us-east-1"
     ```
 
@@ -239,23 +244,26 @@ Server-side restore stream backup data directly from the object storage to Gital
 To use server-side restore:
 
 1. Set up the environment and create backup job file as show in [Set up environment step](#set-up-environment)
-1. Add backup config to the `/etc/gitlab/gitlab.rb` file to `enable` and add a `go_cloud_url`.
+1. Update Gitlab (`/etc/gitlab/gitlab.rb`) configuration file by adding backup parameters (`enable` and `go_cloud_url`) to the Gitaly section.
 
-    ```json
-    "backup": {
-      enabled: true,
-      go_cloud_url:'s3://gitaly-backup?region=us-east-1'
-
-    }
+   ```ruby
+      # Gitaly Config
+      gitaly['configuration'] = {
+      // ...
+        "backup": {
+           enabled: true,
+           go_cloud_url:'s3://gitaly-backup?region=us-east-1'
+        }
+      }
     ```
 
-   Server-side restore uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.`go_cloud_url` can be used with:
-   - [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
-   - [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
-   - [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
-   - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
-   - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "file://my-backup"`.
+   Server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library. `go_cloud_url` can be used with:
 
+  - [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
+  - [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
+  - [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
+  - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
+  - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "file://my-backup"`.
 1. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitaly-ctl reconfigure`.
    confirm this is generated correctly by looking in the `gitaly.toml`
 
@@ -263,12 +271,13 @@ To use server-side restore:
     cat /var/opt/gitlab/gitaly/config.toml
     ```
 
-    should look something like this:
+   should look something like this:
 
     ```toml
-      [backup]
-      go_cloud_url = "s3://gitaly-backup?region=us-east-1"
-    ```
+    [backup]
+    enable = true
+    go_cloud_url = "s3://gitaly-backup?region=us-east-1"
+    ```  ```
 
 1. Ensure the Gitaly user or IAM creds has access to this object storage i.e:
    - in aws ensure the role has a policy similar to :
