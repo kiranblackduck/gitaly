@@ -140,7 +140,7 @@ Set up the environment as show in [Setup environment]
 
 ## Direct Gitaly Server-side backup
 
-Server-side backup stream backup data directly from the Gitaly server on the node to object storage.
+Server-side create stream backup data from the object storage sink defined in the Gitaly config.
 To use server-side create:
 
 1. Set up the environment and create backup job file as show in [Set up environment step](#how-to-set-up-for-backup).
@@ -214,7 +214,7 @@ To use server-side create:
 
 ## Direct Gitaly Server-side restore
 
-Server-side restore stream backup data directly from the object storage to Gitaly server on the node.
+Server-side restore stream backup data from the object storage sink defined in the Gitaly config.
 To use server-side restore:
 
 1. Set up the environment and create backup job file as show in [Set up environment step](#how-to-set-up-for-backup)
