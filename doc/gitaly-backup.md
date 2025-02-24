@@ -151,13 +151,7 @@ To use server-side create:
     go_cloud_url = "s3://gitaly-backup?region=us-east-1"
     ```
 
-    Gitaly server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library. `go_cloud_url` can be used with:
-
-   - [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
-   - [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
-   - [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
-   - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
-   - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "/tmp/my-backup"`.
+    See [object storage](#object-storage) for information on how to configure `go_cloud_url` storage.
 
 1. Ensure the Gitaly user or IAM credentials has access to the object storage i.e:
    - in aws ensure the role has a policy similar to :
@@ -231,13 +225,7 @@ To use server-side restore:
     go_cloud_url = "s3://gitaly-backup?region=us-east-1"
     ```
 
-   Server-side create uses the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library. `go_cloud_url` can be used with:
-
-   - [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
-   - [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
-   - [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
-   - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
-   - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "/tmp/my-backup"`.
+   See [object storage](#object-storage) for information on how to configure `go_cloud_url` storage.
 
 1. Ensure the Gitaly user or IAM credentials has access to the object storage i.e:
 
