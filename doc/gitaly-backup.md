@@ -201,22 +201,22 @@ To use server-side create:
      }
      ````
 
-   1. Restart your Gitaly server.
-      1. Pipe the backup job file to `gitaly-backup create`.
+1. Restart your Gitaly server.
+1. Pipe the backup job file to `gitaly-backup create`.
 
-         ```shell
-         /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
-         ```
+    ```shell
+     /opt/gitlab/embedded/bin/gitaly-backup create -server-side < backup_job.json
+    ```
 
-         | Argument            | Type    | Required | Description                                                                              |
-             |:--------------------|:--------|:---------|:-----------------------------------------------------------------------------------------|
-         | `-parallel`         | integer | no       | Maximum number of parallel restores.                                                     |
-         | `-parallel-storage` | integer | no       | Maximum number of parallel restores per storage.                                         |
-         | `-id`               | string  | no       | ID of full backup to restore. If not specified, the latest backup is restored (default). |
-         | `-layout`           | string  | no       | How backup files are located. One of `manifest` (default), `pointer`, or `legacy`.`||
-         |`-server-side`      | bool    | yes      | Indicates whether to use server-side backups.                                            |
+   | Argument                    | Type                   | Required | Description |
+       |:----------------------------|:-----------------------|:---------|:------------|
+   |  `-parallel`                |  integer               | no       |  Maximum number of parallel restores. |
+   |  `-parallel-storage`        |  integer               | no       |  Maximum number of parallel restores per storage. |
+   |  `-id`                      |  string                | no       |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
+   |  `-remove-all-repositories` |  comma-separated list  | no       |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
+   |  `-server-side`             |  bool                  | yes      |  Indicates whether to use server-side backups. |
 
-       important: do not set `-path` and `-layout` flags cannot be used in server-side mode as Gitaly uses the `go_cloud_url` set in the Gitaly config file.
+   important: do not set `-path` and `-layout` flags cannot be used in server-side mode as Gitaly uses the `go_cloud_url` set in the Gitaly config file.
 
 ## Direct Gitaly Server-side restore
 
@@ -294,7 +294,6 @@ To use server-side restore:
    |  `-parallel`                |  integer               | no       |  Maximum number of parallel restores. |
    |  `-parallel-storage`        |  integer               | no       |  Maximum number of parallel restores per storage. |
    |  `-id`                      |  string                | no       |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
-   |  `-layout`                  |  string                | no       |  How backup files are located. One of `manifest` (default), `pointer`, or `legacy`. |
    |  `-remove-all-repositories` |  comma-separated list  | no       |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
    |  `-server-side`             |  bool                  | yes      |  Indicates whether to use server-side backups. |
 
