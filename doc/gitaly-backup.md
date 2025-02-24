@@ -2,15 +2,16 @@
 
 ## Overview
 
-The `gitaly-backup`  is a tool designed to request repository backup data from a Gitaly instance,
-sends it to a sink either  locally or in a remote cloud storage
-solution (such as AWS S3 or Google Cloud Storage and Azure). It does this by creating a gRPC pool connection to the Gitaly instance.
+The `gitaly-backup tool` establishes a gRPC connection with a Gitaly instance to facilitate repository backups by requesting
+backup data and transferring it to a specified storage sink, either locally or in a remote cloud storage service (such as AWS S3,
+Google Cloud Storage, or Azure).
+
 
 Gitaly supports two backup approaches:
 
-1. GitLab-Backup Client-Orchestrated Backup  – The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the
-   Gitaly server for one or more repository backups data, Gitaly server creates the backup data for each repository and streams this back to the `gitaly-backup`
-   via the RPC connection and then `gitaly-backup` sends data to the chosen storage destination (defined in the `-path` argument) to create the backup.
+1. The `gitaly-backup` CLI initiates Remote Procedure Calls (RPCs) to the Gitaly server to request backup data for one or more repositories.
+The Gitaly server generates the backup data and streams it back to `gitaly-backup` over the RPC connection. `gitaly-backup` then
+transfers the received data to the specified storage destination, as defined by the `-path` argument.
 
    ```plaintext
     +------------------+      Repository  data        +-----------------+
@@ -29,10 +30,12 @@ Gitaly supports two backup approaches:
                                               +------------------------+
     ```
 
-    [GitLab backup sequence diagram](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#back-up-git-repositories)
-    In setups where Gitaly and `gitaly-backup` run on the same host (i.e., smaller reference architectures <1000 seats),
-    this approach reduces network pressure on Gitaly by offloading data transfer to the `gitaly-backup` CLI. Since Gitaly streams backup data via gRPC locally,
-    it avoids remote RPC overhead, congestion, and serialization costs, making it faster.
+    **Note**:
+    For a detailed overview, see the [GitLab backup sequence diagram.](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#back-up-git-repositories)
+    In setups where Gitaly and gitaly-backup run on the same host (such as smaller reference architectures with fewer than 1,000 seats),
+    this approach can reduce network load on Gitaly by offloading remote network egress overhead to the gitaly-backup CLI. Since Gitaly streams backup data locally via gRPC,
+    it minimizes network congestion and improves efficiency.
+
 
 1. Direct Gitaly Server-Side Backup – This approach prioritizes direct transfer from Gitaly server to the destination sink.
    The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the Gitaly server for one or more repository backups data,
@@ -52,7 +55,7 @@ Gitaly supports two backup approaches:
                                                 +------------------------+
     ```
 
-    [server-side backup sequence diagram](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#server-side-backups)
+    [Server-side backup sequence diagram](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#server-side-backups)
     sever-side backups reduce network and disk pressure and could offer higher speed in running backups.
 
 ## How to set up for backup
@@ -165,8 +168,8 @@ To use server-side restore:
    - [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
    - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
    - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "file://my-backup"`.
-1. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitaly-ctl reconfigure`.
-   confirm this is generated correctly by looking in the `gitaly.toml`
+1. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitlab-ctl reconfigure`.
+   confirm this is generated correctly by looking in the `config.toml`
 
     ```shell
     cat /var/opt/gitlab/gitaly/config.toml
@@ -264,8 +267,8 @@ To use server-side restore:
   - [Google Cloud Storage](https://pkg.go.dev/gocloud.dev/blob/gcsblob). For example `go_cloud_url = "gs//my-bucket"`.
   - [memory block storage backend](https://pkg.go.dev/gocloud.dev/blob/memblob). For example `go_cloud_url = "mem://my-backup"`.
   - [Filesystem storage backend](https://pkg.go.dev/gocloud.dev@v0.40.0/blob/fileblob) for example `go_cloud_url = "file://my-backup"`.
-1. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitaly-ctl reconfigure`.
-   confirm this is generated correctly by looking in the `gitaly.toml`
+1. Ensure to generate the `backup` section in `gitaly.toml`  by running `gitlab-ctl reconfigure`.
+   confirm this is generated correctly by looking in the `config.toml`
 
     ```shell
     cat /var/opt/gitlab/gitaly/config.toml
@@ -275,9 +278,8 @@ To use server-side restore:
 
     ```toml
     [backup]
-    enable = true
     go_cloud_url = "s3://gitaly-backup?region=us-east-1"
-    ```  ```
+    ```
 
 1. Ensure the Gitaly user or IAM creds has access to this object storage i.e:
    - in aws ensure the role has a policy similar to :
