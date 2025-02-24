@@ -209,7 +209,7 @@ To use server-side create:
     ```
 
    | Argument                    | Type                   | Required | Description |
-       |:----------------------------|:-----------------------|:---------|:------------|
+   |:----------------------------|:-----------------------|:---------|:------------|
    |  `-parallel`                |  integer               | no       |  Maximum number of parallel restores. |
    |  `-parallel-storage`        |  integer               | no       |  Maximum number of parallel restores per storage. |
    |  `-id`                      |  string                | no       |  ID of full backup to restore. If not specified, the latest backup is restored (default). |
