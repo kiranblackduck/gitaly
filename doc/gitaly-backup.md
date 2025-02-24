@@ -36,7 +36,7 @@ Gitaly supports two backup approaches:
 
 1. Direct Gitaly Server-Side Backup – This approach prioritizes direct transfer from Gitaly server to the destination sink.
    The `gitaly-backup` cli sets up a Remote Procedure Calls (RPCs) on the Gitaly server for one or more repository backups data,
-   Gitaly server creates the backup data for each repository and streams this directly to the storage backend defined in the Gitaly `config` file `go_cloud_url`.
+   Gitaly server creates the backup data for each repository and streams this directly to the storage backend, configured as `go_cloud_url` in the Gitaly [`config.toml`](/gitlab-org/gitaly/-/blob/master/config.toml.example)
 
    ```plaintext
     +------------------+         1. Repository         +------------------+
