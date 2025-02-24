@@ -28,7 +28,7 @@ func TestReftableMigration(t *testing.T) {
 	t.Parallel()
 
 	testhelper.NewFeatureSets(
-		featureflag.ReftableMigration,
+		featureflag.ReftableMigrationDryRun,
 	).Run(t, testReftableMigration)
 }
 
@@ -161,7 +161,7 @@ func testReftableMigration(t *testing.T, ctx context.Context) {
 				logger,
 				NewMetrics(),
 				storageName,
-				[]Migration{NewReftableMigration(1, localRepoFactory)},
+				[]Migration{NewReftableMigration(1, localRepoFactory, featureflag.ReftableMigrationDryRun)},
 			)
 
 			done := make(chan struct{})
@@ -198,7 +198,7 @@ func testReftableMigration(t *testing.T, ctx context.Context) {
 
 			expectedBackend := testhelper.EnabledOrDisabledFlag(
 				ctx,
-				featureflag.ReftableMigration,
+				featureflag.ReftableMigrationDryRun,
 				git.ReferenceBackendReftables,
 				backend,
 			)
