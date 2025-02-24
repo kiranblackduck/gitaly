@@ -303,7 +303,7 @@ files are created.
 
 `gitaly-backup` supports streaming backup files directly to object storage
 using the [`gocloud.dev/blob`](https://pkg.go.dev/gocloud.dev/blob) library.
-`-path` can be used with:
+`-path` or `go_cloud_url` can be used with:
 
 - [Amazon S3](https://pkg.go.dev/gocloud.dev/blob/s3blob). For example `go_cloud_url = "s3://my-bucket?region=us-west-1"`.
 - [Azure Blob Storage](https://pkg.go.dev/gocloud.dev/blob/azureblob). For example `go_cloud_url = "azblob://my-container"`.
