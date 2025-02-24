@@ -216,7 +216,7 @@ To use server-side create:
    |  `-remove-all-repositories` |  comma-separated list  | no       |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
    |  `-server-side`             |  bool                  | yes      |  Indicates whether to use server-side backups. |
 
-   important: do not set `-path` and `-layout` flags cannot be used in server-side mode as Gitaly uses the `go_cloud_url` set in the Gitaly config file.
+   Important: Do not set `-path` and `-layout` flags cannot be used in server-side mode as Gitaly uses the `go_cloud_url` set in the Gitaly config file.
 
 ## Direct Gitaly Server-side restore
 
@@ -297,7 +297,7 @@ To use server-side restore:
    |  `-remove-all-repositories` |  comma-separated list  | no       |  List of storage names to have all repositories removed from before restoring. You must specify `GITALY_SERVERS` for the listed storage names. |
    |  `-server-side`             |  bool                  | yes      |  Indicates whether to use server-side backups. |
 
-   important: do not set `-path` and `-layout` flags cannot be used in server-side mode as Gitaly uses the `go_cloud_url` set in the Gitaly config file.
+   Important: Do not set `-path` and `-layout` flags cannot be used in server-side mode as Gitaly uses the `go_cloud_url` set in the Gitaly config file.
 
 ## Concepts and Flags
 
