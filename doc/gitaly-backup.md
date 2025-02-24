@@ -29,9 +29,9 @@ transfers the received data to the specified storage destination, as defined by 
                                               | (Local / S3 / GCS etc.)|
                                               +------------------------+
     ```
+    For a detailed overview, see the [GitLab backup sequence diagram.](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#back-up-git-repositories)
 
     **Note**:
-    For a detailed overview, see the [GitLab backup sequence diagram.](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#back-up-git-repositories)
     In setups where Gitaly and gitaly-backup run on the same host (such as smaller reference architectures with fewer than 1,000 seats),
     this approach can reduce network load on Gitaly by offloading remote network egress overhead to the gitaly-backup CLI. Since Gitaly streams backup data locally via gRPC,
     it minimizes network congestion and improves efficiency.
@@ -55,8 +55,10 @@ transfers the received data to the specified storage destination, as defined by 
                                                 +------------------------+
     ```
 
-    [Server-side backup sequence diagram](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#server-side-backups)
-    sever-side backups reduce network and disk pressure and could offer higher speed in running backups.
+    For a detailed overview, see the [Server-side backup sequence diagram](https://docs.gitlab.com/administration/backup_restore/backup_archive_process/#server-side-backups)
+
+    **Note**:
+    Sever-side backups reduce network and disk pressure and could offer higher speed in running backups.
 
 ## How to set up for backup
 
