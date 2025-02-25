@@ -120,7 +120,7 @@ transfers the received data to the specified storage destination, as defined by 
 
 ## Gitaly-Backup Client-Orchestrated Restore
 
-Set up the environment as show in [Setup environment]
+Set up the environment as show in [Set up environment step](#how-to-set-up-for-backup)
 
 1. Pipe the restore job file to `gitaly-backup restore`.
 
