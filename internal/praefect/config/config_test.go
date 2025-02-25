@@ -271,6 +271,8 @@ func TestConfigParsing(t *testing.T) {
 					CertPath: "/home/git/cert.cert",
 					KeyPath:  "/home/git/key.pem",
 				},
+				MaxConnectionAge:      duration.Duration(defaultMaxConnectionAge),
+				MaxConnectionAgeGrace: duration.Duration(infinity),
 				Logging: log.Config{
 					Level:  "info",
 					Format: "json",
@@ -381,6 +383,8 @@ func TestConfigParsing(t *testing.T) {
 				BackgroundVerification: DefaultBackgroundVerificationConfig(),
 				Yamux:                  DefaultYamuxConfig(),
 				Logging:                DefaultLoggingConfig(),
+				MaxConnectionAge:       duration.Duration(defaultMaxConnectionAge),
+				MaxConnectionAgeGrace:  duration.Duration(infinity),
 			},
 		},
 		{
@@ -405,6 +409,8 @@ func TestConfigParsing(t *testing.T) {
 				BackgroundVerification: DefaultBackgroundVerificationConfig(),
 				Yamux:                  DefaultYamuxConfig(),
 				Logging:                DefaultLoggingConfig(),
+				MaxConnectionAge:       duration.Duration(defaultMaxConnectionAge),
+				MaxConnectionAgeGrace:  duration.Duration(infinity),
 			},
 		},
 		{
