@@ -102,7 +102,7 @@ transfers the received data to the specified storage destination, as defined by 
 ## Gitaly-Backup Client-Orchestrated backup
 
 1. Pipe the backup job file to `gitaly-backup create`.
-   Set up the environment as show in [Setup environment]
+   Set up the environment as show in [Set up environment step](#how-to-set-up-for-backup)
 
     ```shell
     /opt/gitlab/embedded/bin/gitaly-backup create -path $BACKUP_DESTINATION_PATH < backup_job.json
