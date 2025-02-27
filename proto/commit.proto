@@ -7,7 +7,7 @@ import "google/protobuf/timestamp.proto";
 import "lint.proto";
 import "shared.proto";
 
-option go_package = "gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb";
+option go_package = "gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb";
 
 // CommitService is a service which provides RPCs that interact with Git
 // commits.
@@ -775,7 +775,7 @@ message RawBlameError {
     // actual_lines contains the actual number of lines that can be blamed in the file.
     uint64 actual_lines = 1;
   }
-  
+
   // InvalidIgnoreRevsFormatError indicates that the file containing ignored
   // revisions has an invalid format.
   message InvalidIgnoreRevsFormatError {
