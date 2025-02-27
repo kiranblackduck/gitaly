@@ -3,17 +3,17 @@ package conflicts
 import (
 	"context"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/quarantine"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/hook"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/hook/updateref"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/service"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/client"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/catfile"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/localrepo"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/quarantine"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/hook"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/hook/updateref"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/service"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/client"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
 )
 
 type server struct {

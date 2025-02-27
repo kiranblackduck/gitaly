@@ -13,10 +13,10 @@ import (
 	"context"
 	"errors"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
-	housekeepingcfg "gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/keyvalue"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git"
+	housekeepingcfg "gitlab.com/gitlab-org/gitaly/v17/internal/git/housekeeping/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/keyvalue"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
 )
 
 var (

@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/backchannel"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/safe"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/transaction/txinfo"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/transaction/voting"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/backchannel"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/safe"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/transaction/txinfo"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/transaction/voting"
 	"google.golang.org/grpc/peer"
 )
 

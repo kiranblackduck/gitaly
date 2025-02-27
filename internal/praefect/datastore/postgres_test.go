@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/praefect/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testdb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/praefect/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper/testdb"
 )
 
 func TestMigrateStatus(t *testing.T) {

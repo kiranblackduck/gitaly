@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/helper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
 )
 
 func TestRateLimiter_pruneUnusedLimiters(t *testing.T) {
