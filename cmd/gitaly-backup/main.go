@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	cli "gitlab.com/gitlab-org/gitaly/v16/internal/cli/gitalybackup"
+	cli "gitlab.com/gitlab-org/gitaly/v17/internal/cli/gitalybackup"
 )
 
 func main() {

@@ -3,13 +3,13 @@ package commit
 import (
 	"testing"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/gittest"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper/testcfg"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
 )
 
 const (

@@ -4,9 +4,9 @@ import (
 	"context"
 	"io"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/sidechannel"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/stream"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/sidechannel"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/stream"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
 	"google.golang.org/grpc"
 )
 

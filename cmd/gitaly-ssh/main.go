@@ -8,11 +8,11 @@ import (
 	"strconv"
 	"strings"
 
-	gitalyauth "gitlab.com/gitlab-org/gitaly/v16/auth"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/client"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/sidechannel"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
+	gitalyauth "gitlab.com/gitlab-org/gitaly/v17/auth"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/featureflag"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/client"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/sidechannel"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
 	"gitlab.com/gitlab-org/labkit/tracing"
 	"google.golang.org/grpc"
 )

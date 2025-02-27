@@ -4,10 +4,10 @@ import (
 	"context"
 	"sync"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/featureflag"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/storagemgr"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
 )
 
 // dryRunTransaction stubs the actual transaction to ensure that the `Commit()`
