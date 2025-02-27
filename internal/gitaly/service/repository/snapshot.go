@@ -3,10 +3,10 @@ package repository
 import (
 	"errors"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
-	"gitlab.com/gitlab-org/gitaly/v16/streamio"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/localrepo"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/streamio"
 )
 
 func (s *server) GetSnapshot(in *gitalypb.GetSnapshotRequest, stream gitalypb.RepositoryService_GetSnapshotServer) error {

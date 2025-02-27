@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
 )
 
 func setupEntryFiles(t *testing.T, files map[string][]byte) string {

@@ -3,7 +3,7 @@ package raftmgr
 import (
 	"context"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
 	"go.etcd.io/etcd/raft/v3/raftpb"
 )
 

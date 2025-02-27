@@ -3,11 +3,11 @@ package server
 import (
 	"sync"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/cache"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/backchannel"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/limithandler"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/cache"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/backchannel"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/middleware/limithandler"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
 	"google.golang.org/grpc"
 )
 
