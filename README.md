@@ -108,3 +108,4 @@ deep into different parts of Gitaly and even Git.
 [LabKit]: https://gitlab.com/gitlab-org/labkit/
 
 Change 1
+Change 2
