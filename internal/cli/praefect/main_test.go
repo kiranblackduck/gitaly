@@ -9,10 +9,10 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/bootstrap/starter"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/praefect/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/bootstrap/starter"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/praefect/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
 )
 
 type stubFlag struct{}

@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/featureflag"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/gitcmd"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/localrepo"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
 )
 
 // NewReftableMigration provides a new reftable migration.

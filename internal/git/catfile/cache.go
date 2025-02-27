@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/tracing"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/gitcmd"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/helper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/tracing"
 	"gitlab.com/gitlab-org/labkit/correlation"
 )
 

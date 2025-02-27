@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/structerr"
 )
 
 type noopFS struct {

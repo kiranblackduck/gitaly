@@ -35,10 +35,10 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/dontpanic"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/dontpanic"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/helper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
 )
 
 var (

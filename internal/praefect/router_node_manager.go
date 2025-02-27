@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/datastructure"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/praefect/datastore"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/praefect/nodes"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/datastructure"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/praefect/datastore"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/praefect/nodes"
 )
 
 type nodeManagerRouter struct {

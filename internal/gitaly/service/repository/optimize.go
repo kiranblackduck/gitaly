@@ -3,11 +3,11 @@ package repository
 import (
 	"context"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping"
-	housekeepingmgr "gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/manager"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/housekeeping"
+	housekeepingmgr "gitlab.com/gitlab-org/gitaly/v17/internal/git/housekeeping/manager"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/stats"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
 )
 
 func (s *server) OptimizeRepository(ctx context.Context, in *gitalypb.OptimizeRepositoryRequest) (*gitalypb.OptimizeRepositoryResponse, error) {

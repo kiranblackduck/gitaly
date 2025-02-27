@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/stream"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
-	"gitlab.com/gitlab-org/gitaly/v16/streamio"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/stream"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/streamio"
 	"google.golang.org/grpc"
 )
 
