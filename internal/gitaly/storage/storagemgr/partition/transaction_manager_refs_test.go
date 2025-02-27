@@ -4,16 +4,16 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
-	housekeepingcfg "gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/updateref"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/conflict/fshistory"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/conflict/refdb"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/gittest"
+	housekeepingcfg "gitlab.com/gitlab-org/gitaly/v17/internal/git/housekeeping/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/localrepo"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/updateref"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/storagemgr/partition/conflict/fshistory"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/storagemgr/partition/conflict/refdb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
 )
 
 func generateModifyReferencesTests(t *testing.T, setup testTransactionSetup) []transactionTestCase {

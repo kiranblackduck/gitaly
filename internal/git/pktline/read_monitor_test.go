@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/helper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
 )
 
 func TestReadMonitorTimeout(t *testing.T) {

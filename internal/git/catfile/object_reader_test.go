@@ -11,12 +11,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/text"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/featureflag"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/gittest"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/helper/text"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper/testcfg"
 )
 
 func TestObjectReader_reader(t *testing.T) {

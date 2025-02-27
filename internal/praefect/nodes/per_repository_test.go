@@ -6,10 +6,10 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/praefect/datastore"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testdb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/praefect/datastore"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper/testdb"
 )
 
 func TestPerRepositoryElector(t *testing.T) {

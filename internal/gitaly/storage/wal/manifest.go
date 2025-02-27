@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
 	"google.golang.org/protobuf/proto"
 )
 

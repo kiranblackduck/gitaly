@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/gitcmd"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/localrepo"
 )
 
 // lsTreeConfig is configuration for the LsTree pipeline step.

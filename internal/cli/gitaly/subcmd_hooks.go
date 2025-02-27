@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/urfave/cli/v2"
-	gitalyauth "gitlab.com/gitlab-org/gitaly/v16/auth"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/client"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
-	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
-	"gitlab.com/gitlab-org/gitaly/v16/streamio"
+	gitalyauth "gitlab.com/gitlab-org/gitaly/v17/auth"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/config"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/grpc/client"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v17/streamio"
 	"google.golang.org/grpc"
 )
 

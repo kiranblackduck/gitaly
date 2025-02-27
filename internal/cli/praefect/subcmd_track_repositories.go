@@ -10,8 +10,8 @@ import (
 	"os"
 
 	"github.com/urfave/cli/v2"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/praefect/datastore"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/praefect/datastore"
 	"gitlab.com/gitlab-org/labkit/correlation"
 )
 

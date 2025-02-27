@@ -1,8 +1,8 @@
 package refdb
 
 import (
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/structerr"
 )
 
 // ChildReferencesExistError is raised when attempting to create a reference

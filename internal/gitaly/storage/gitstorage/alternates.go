@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/stats"
 )
 
 var (

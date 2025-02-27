@@ -4,8 +4,8 @@ import (
 	"context"
 	"sort"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/testhelper"
 	"google.golang.org/grpc"
 )
 

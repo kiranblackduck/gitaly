@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/packfile"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/git/packfile"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
 )
 
 func listBitmapPack(logger log.Logger, idxFile string) {

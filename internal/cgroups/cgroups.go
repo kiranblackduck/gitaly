@@ -5,9 +5,9 @@ import (
 	"os/exec"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/dontpanic"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config/cgroups"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/dontpanic"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/config/cgroups"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/log"
 )
 
 type addCommandCfg struct {

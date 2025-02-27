@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/dgraph-io/badger/v4"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v17/internal/gitaly/storage"
 )
 
 func generateKeyValueTests(t *testing.T, setup testTransactionSetup) []transactionTestCase {
