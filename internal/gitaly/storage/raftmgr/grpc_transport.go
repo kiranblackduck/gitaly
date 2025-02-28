@@ -378,3 +378,28 @@ func formatError(err error, memberID uint64, defaultMsg string) error {
 		return fmt.Errorf("%s to node %d: %w", defaultMsg, memberID, err)
 	}
 }
+
+func (t *GrpcTransport) getRaftClient(ctx context.Context, pk PartitionKey, nodeID uint64) (gitalypb.RaftServiceClient, error) {
+	addr, err := t.routingTable.Translate(RoutingKey{
+		partitionKey: PartitionKey{
+			authorityName: pk.authorityName,
+			partitionID:   pk.partitionID,
+		},
+		nodeID: nodeID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("translate nodeID %d: %w", nodeID, err)
+	}
+
+	// get the connection to the node
+	conn, err := t.connectionPool.Dial(ctx, addr, t.cfg.Auth.Token)
+	if err != nil {
+		return nil, fmt.Errorf("get connection to node %d: %w", nodeID, err)
+	}
+
+	client := gitalypb.NewRaftServiceClient(conn)
+	if client == nil {
+		return nil, fmt.Errorf("NewRaftServiceClient returned nil")
+	}
+	return client, nil
+}

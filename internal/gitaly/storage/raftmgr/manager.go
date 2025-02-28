@@ -21,14 +21,6 @@ import (
 
 type SnapshotStatus int
 
-const (
-	defaultMaxSizePerMsg                  = 10 * 1024 * 1024 // Maximum size of individual Raft messages
-	defaultMaxInflightMsgs                = 256              // Maximum number of in-flight Raft messages
-	maxInFlightMsgSnap                    = 1
-	SnapshotFinish         SnapshotStatus = 1
-	SnapshotFailure        SnapshotStatus = 2
-)
-
 // RaftManager is an interface that defines the methods to orchestrate the Raft consensus protocol.
 type RaftManager interface {
 	// Embed all LogManager methods for WAL operations
@@ -57,8 +49,10 @@ const (
 	// Maximum size of individual Raft messages
 	defaultMaxSizePerMsg = 10 * 1024 * 1024
 	// Maximum number of in-flight Raft messages. This controls how many messages can be sent without acknowledgment
-	defaultMaxInflightMsgs = 256
-	maxInFlightMsgSnap     = 5
+	defaultMaxInflightMsgs                = 256
+	maxInFlightMsgSnap                    = 1
+	SnapshotFinish         SnapshotStatus = 1
+	SnapshotFailure        SnapshotStatus = 2
 )
 
 // ready manages the readiness signaling of the Raft system.
@@ -143,8 +137,9 @@ type Manager struct {
 	// Clients must process signals promptly to prevent blocking
 	notifyQueue chan error
 
-	// a chan to send/receive snapshot
-	msgSnapC      chan raftpb.Message
+	// msgSnapC is a channel for handling snapshot messages with a buffer size of 1
+	msgSnapC chan raftpb.Message
+	// snapshotErrCh collects errors in the snapshot process
 	snapshotErrCh chan error
 
 	// EntryRecorder stores Raft log entries for testing
@@ -200,10 +195,9 @@ func DefaultFactory(raftCfg config.Raft) RaftManagerFactory {
 func NewManager(
 	authorityName string,
 	partitionID storage.PartitionID,
-	cfg config.Cfg,
+	raftCfg config.Raft,
 	raftStorage *Storage,
 	logger logging.Logger,
-
 	opts ...OptionFunc,
 ) (*Manager, error) {
 	if !raftCfg.Enabled {
@@ -221,16 +215,10 @@ func NewManager(
 		"raft.partition": partitionID,
 	})
 
-	// Use a no-op transport initially until network transport is configured
-	raftManagerRegistry := NewRaftManagerRegistry()
-	routingTable := NewStaticRaftRoutingTable()
-
-	transport := NewGrpcTransport(logger.WithField("raft.component", "transportation"), cfg, routingTable, raftManagerRegistry, nil)
-
 	return &Manager{
 		authorityName: authorityName,
 		ptnID:         partitionID,
-		raftCfg:       cfg.Raft,
+		raftCfg:       raftCfg,
 		options:       options,
 		storage:       raftStorage,
 		logger:        logger,
@@ -586,7 +574,10 @@ func (mgr *Manager) handleSnapshot() {
 			ctx, cancel := context.WithTimeout(mgr.ctx, 180*time.Minute)
 			defer cancel()
 
-			err = mgr.transport.SendSnapshot(ctx, uint64(mgr.ptnID), m, snapshot, mgr.ReportSnapshot)
+			err = mgr.transport.SendSnapshot(ctx, PartitionKey{
+				authorityName: mgr.storage.storageName,
+				partitionID:   uint64(mgr.ptnID),
+			}, m, snapshot, mgr.ReportSnapshot)
 			if err != nil {
 				mgr.snapshotErrCh <- fmt.Errorf("streaming snapshot: %w", err)
 			}
@@ -687,7 +678,7 @@ func (mgr *Manager) saveEntries(rd *raft.Ready) error {
 	// WAL will clean up corresponding entries on disk
 	// Events without LSNs are preserved as they haven't reached this stage
 	firstLSN := storage.LSN(rd.Entries[0].Index)
-	mgr.registry.UntrackSince(firstLSN)
+	mgr.registry.UntrackSince(firstLSN, ErrObsoleted)
 
 	for i := range rd.Entries {
 		lsn := storage.LSN(rd.Entries[i].Index)
@@ -813,6 +804,27 @@ func (mgr *Manager) processConfChange(entry raftpb.Entry) error {
 	// needed for subsequent restarts
 	mgr.signalReady()
 	return nil
+}
+
+// processMessages processes outgoing Raft messages, handling snapshot messages specially.
+// If a message is a snapshot type (MsgSnap), it's sent to a dedicated snapshot channel
+// and removed from the outgoing message list to prevent it from being sent through
+// the normal transport. All other message types are passed through unchanged.
+// This allows snapshot operations to be handled separately from regular Raft traffic.
+// Returns the modified message slice with snapshot messages filtered out.
+func (mgr *Manager) processMessages(ms []raftpb.Message) []raftpb.Message {
+	for i := len(ms) - 1; i >= 0; i-- {
+		if ms[i].Type == raftpb.MsgSnap {
+			select {
+			case mgr.msgSnapC <- ms[i]:
+				// send successful to buffered channel
+			default:
+				// no-op: drop msgSnap if the inflight chan if full
+			}
+			ms[i].To = 0 // doesn't send to any peers
+		}
+	}
+	return ms
 }
 
 // sendMessages delivers pending Raft messages to other members via the transport layer.
