@@ -1,6 +1,7 @@
 package raftmgr
 
 import (
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/pierrec/lz4"
 	"github.com/prometheus/client_golang/prometheus"
 	arc "gitlab.com/gitlab-org/gitaly/v16/internal/archive"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
@@ -173,8 +173,12 @@ func (rs *replicaSnapshotter) materializeSnapshot(snapshotMetadata ReplicaSnapsh
 
 func newSnapshotReaderCloser(logger logging.Logger, snapshot *Snapshot) io.ReadCloser {
 	pr, pw := io.Pipe()
-	zw := lz4.NewWriter(pw)
-	zr := lz4.NewReader(snapshot.file)
+	zw := gzip.NewWriter(pw)
+	zr, err := gzip.NewReader(snapshot.file)
+	if err != nil {
+		pw.CloseWithError(err)
+		return nil
+	}
 
 	go func() {
 		defer snapshot.file.Close()
