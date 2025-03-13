@@ -182,7 +182,7 @@ func TestGrpcTransport_SendAndReceive(t *testing.T) {
 			require.NoError(t, err)
 
 			// Create test messages
-			msgs := createTestMessages(t, testCluster, mgr.GetLogReader(), tc.walEntries, raftpb.MsgApp)
+			msgs := createTestMessages(t, testCluster, mgr, tc.walEntries)
 
 			// Send Message from leader to all followers
 			err = leader.transport.Send(ctx, mgr, partitionKey, msgs)
@@ -370,7 +370,7 @@ func runServer(t *testing.T) (*grpc.Server, net.Listener, string) {
 	return srv, listener, "unix://" + socketPath
 }
 
-func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogReader, entries []walEntry, msgType raftpb.MessageType) []raftpb.Message {
+func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogReader, entries []walEntry) []raftpb.Message {
 	var raftEntries []raftpb.Entry
 	for _, entry := range entries {
 		// Create WAL directory and file
@@ -398,7 +398,7 @@ func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogRea
 	var messages []raftpb.Message
 	for _, follower := range cluster.followers {
 		messages = append(messages, raftpb.Message{
-			Type:    msgType,
+			Type:    raftpb.MsgApp,
 			From:    cluster.leader.id,
 			To:      follower.id,
 			Term:    1,
@@ -409,7 +409,6 @@ func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogRea
 
 	return messages
 }
-
 func TestGrpcTransport_SendSnapshot(t *testing.T) {
 	t.Parallel()
 
@@ -516,6 +515,7 @@ func TestGrpcTransport_SendSnapshot(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
+		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithCancel(testhelper.Context(t))

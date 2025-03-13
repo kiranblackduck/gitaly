@@ -314,6 +314,11 @@ func (t *GrpcTransport) SendSnapshot(ctx context.Context, pk *gitalypb.Partition
 		}
 	}()
 
+	replica, err := t.routingTable.Translate(pk, nodeID)
+	if err != nil {
+		return fmt.Errorf("translate nodeID %d: %w", nodeID, err)
+	}
+
 	if err := stream.Send(&gitalypb.RaftSnapshotMessageRequest{
 		RaftSnapshotPayload: &gitalypb.RaftSnapshotMessageRequest_RaftMsg{
 			RaftMsg: &gitalypb.RaftMessageRequest{
@@ -379,22 +384,19 @@ func formatError(err error, memberID uint64, defaultMsg string) error {
 	}
 }
 
-func (t *GrpcTransport) getRaftClient(ctx context.Context, pk PartitionKey, nodeID uint64) (gitalypb.RaftServiceClient, error) {
-	addr, err := t.routingTable.Translate(RoutingKey{
-		partitionKey: PartitionKey{
-			authorityName: pk.authorityName,
-			partitionID:   pk.partitionID,
-		},
-		nodeID: nodeID,
-	})
+// getRaftClient returns a Raft client connection for the given node ID and authority name
+func (t *GrpcTransport) getRaftClient(ctx context.Context, pk *gitalypb.PartitionKey, nodeID uint64) (gitalypb.RaftServiceClient, error) {
+	replica, err := t.routingTable.Translate(pk, nodeID)
 	if err != nil {
 		return nil, fmt.Errorf("translate nodeID %d: %w", nodeID, err)
 	}
 
+	addr := replica.GetMetadata().GetAddress()
+
 	// get the connection to the node
 	conn, err := t.connectionPool.Dial(ctx, addr, t.cfg.Auth.Token)
 	if err != nil {
-		return nil, fmt.Errorf("get connection to node %d: %w", nodeID, err)
+		return nil, fmt.Errorf("get connection to address %s: %w", addr, err)
 	}
 
 	client := gitalypb.NewRaftServiceClient(conn)

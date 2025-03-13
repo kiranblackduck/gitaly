@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// SnapshotStatus represents the status of a snapshot. It represents either the finished or failed state of a snapshot.
 type SnapshotStatus int
 
 // RaftManager is an interface that defines the methods to orchestrate the Raft consensus protocol.
@@ -49,10 +50,12 @@ const (
 	// Maximum size of individual Raft messages
 	defaultMaxSizePerMsg = 10 * 1024 * 1024
 	// Maximum number of in-flight Raft messages. This controls how many messages can be sent without acknowledgment
-	defaultMaxInflightMsgs                = 256
-	maxInFlightMsgSnap                    = 1
-	SnapshotFinish         SnapshotStatus = 1
-	SnapshotFailure        SnapshotStatus = 2
+	defaultMaxInflightMsgs = 256
+	maxInFlightMsgSnap     = 1
+	// SnapshotFinish is the status indicator set when a snapshot completes successfully.
+	SnapshotFinish SnapshotStatus = 1
+	// SnapshotFailure is the status indicator set when a snapshot fails.
+	SnapshotFailure SnapshotStatus = 2
 )
 
 // ready manages the readiness signaling of the Raft system.
@@ -447,6 +450,7 @@ func (mgr *Manager) GetEntryPath(lsn storage.LSN) string {
 	return mgr.storage.localLog.GetEntryPath(lsn)
 }
 
+// GetSnapshotPath returns the path where raft snapshots are stored on disk.
 func (mgr *Manager) GetSnapshotPath() string {
 	return mgr.raftCfg.SnapshotDir
 }
@@ -558,7 +562,7 @@ func (mgr *Manager) handleSnapshot() {
 				mgr.snapshotErrCh <- fmt.Errorf("trigger snaphot: %w", err)
 			}
 
-			cs, err := mgr.storage.ReadConfState()
+			cs, err := mgr.storage.readConfState()
 			if err != nil {
 				mgr.snapshotErrCh <- fmt.Errorf("read raft conf state: %w", err)
 			}
@@ -574,9 +578,9 @@ func (mgr *Manager) handleSnapshot() {
 			ctx, cancel := context.WithTimeout(mgr.ctx, 180*time.Minute)
 			defer cancel()
 
-			err = mgr.transport.SendSnapshot(ctx, PartitionKey{
-				authorityName: mgr.storage.storageName,
-				partitionID:   uint64(mgr.ptnID),
+			err = mgr.transport.SendSnapshot(ctx, &gitalypb.PartitionKey{
+				AuthorityName: mgr.storage.storageName,
+				PartitionId:   uint64(mgr.ptnID),
 			}, m, snapshot, mgr.ReportSnapshot)
 			if err != nil {
 				mgr.snapshotErrCh <- fmt.Errorf("streaming snapshot: %w", err)
@@ -618,29 +622,7 @@ func (mgr *Manager) handleReady(rd *raft.Ready) error {
 		return fmt.Errorf("handling hard state: %w", err)
 	}
 
-	select {
-	// Snapshot requested via send()
-	case m := <-mgr.msgSnapC:
-		// Create a transaction context
-		snapshot, err := mgr.storage.TriggerSnapshot(mgr.ctx, storage.LSN(m.Index), m.Term)
-		if err != nil {
-			fmt.Errorf("trigger snaphot: %w", err)
-		}
-
-		cs, err := mgr.storage.ReadConfState()
-		if err != nil {
-			fmt.Errorf("read raft conf state: %w", err)
-		}
-		m.Snapshot = raftpb.Snapshot{
-			Metadata: raftpb.SnapshotMetadata{
-				Index:     uint64(snapshot.metadata.index),
-				Term:      snapshot.metadata.term,
-				ConfState: cs,
-			},
-		}
-
-		mgr.transport.SendSnapshot(mgr.ctx, uint64(mgr.ptnID), m, snapshot)
-	}
+	go mgr.handleSnapshot()
 
 	// Send messages to other members in the cluster.
 	// Note: While the Raft thesis (section 10.2) suggests pipelining this step
@@ -831,6 +813,7 @@ func (mgr *Manager) processMessages(ms []raftpb.Message) []raftpb.Message {
 func (mgr *Manager) sendMessages(rd *raft.Ready) error {
 	mgr.hooks.BeforeSendMessages()
 	if len(rd.Messages) > 0 {
+		mgr.processMessages(rd.Messages)
 		// This code path will be properly implemented when network communication is added
 		// See https://gitlab.com/gitlab-org/gitaly/-/issues/6304
 		return fmt.Errorf("networking for raft cluster is not implemented yet")
@@ -888,21 +871,6 @@ func (mgr *Manager) signalReady() {
 
 func (mgr *Manager) signalError(err error) {
 	mgr.ready.set(err)
-}
-
-func (mgr *Manager) processMessages(ms []raftpb.Message) []raftpb.Message {
-	for i := len(ms) - 1; i >= 0; i-- {
-		if ms[i].Type == raftpb.MsgSnap {
-			select {
-			case mgr.msgSnapC <- ms[i]:
-				// send successful to buffered channel
-			default:
-				// no-op: drop msgSnap if the inflight chan if full
-			}
-			ms[i].To = 0 // doesn't send to any peers
-		}
-	}
-	return ms
 }
 
 var _ = (storage.LogManager)(&Manager{})

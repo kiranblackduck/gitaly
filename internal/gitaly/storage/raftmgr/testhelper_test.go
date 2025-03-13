@@ -61,15 +61,6 @@ func newMockFile(path string, cancelFn context.CancelFunc) (*mockFile, error) {
 	return &mockFile{File: file, cancel: cancelFn}, nil
 }
 
-type mockErrorFile struct {
-	*os.File
-	customError error
-}
-
-func (m *mockErrorFile) Read(p []byte) (n int, err error) {
-	return 0, m.customError
-}
-
 type mockNotification struct {
 	storageName   string
 	partitionID   storage.PartitionID

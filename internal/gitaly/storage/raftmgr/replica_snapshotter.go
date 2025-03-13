@@ -1,7 +1,6 @@
 package raftmgr
 
 import (
-	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"

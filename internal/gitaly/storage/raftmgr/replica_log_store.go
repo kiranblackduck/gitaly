@@ -346,7 +346,7 @@ func (s *ReplicaLogStore) InitialState() (raftpb.HardState, raftpb.ConfState, er
 		return raftpb.HardState{}, raftpb.ConfState{}, fmt.Errorf("reading hard state: %w", err)
 	}
 
-	confState, err := s.ReadConfState()
+	confState, err := s.readConfState()
 	if err != nil {
 		return raftpb.HardState{}, raftpb.ConfState{}, fmt.Errorf("reading conf state: %w", err)
 	}
