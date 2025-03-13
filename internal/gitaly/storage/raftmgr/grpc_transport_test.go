@@ -84,7 +84,6 @@ func (s *mockRaftServer) SendMessage(stream gitalypb.RaftService_SendMessageServ
 	return stream.SendAndClose(&gitalypb.RaftMessageResponse{})
 }
 
-// Mock server response
 func (s *mockRaftServer) SendSnapshot(stream gitalypb.RaftService_SendSnapshotServer) error {
 	if s.SendSnapshotHandler != nil {
 		return s.SendSnapshotHandler(stream)
@@ -114,6 +113,26 @@ func (s *mockRaftServer) SendSnapshot(stream gitalypb.RaftService_SendSnapshotSe
 	return stream.SendAndClose(&gitalypb.RaftSnapshotMessageResponse{})
 }
 
+	// Read all messages from the client with context awareness
+	for {
+		// Check if context is cancelled before attempting to receive
+		select {
+		case <-ctx.Done():
+			return status.Errorf(codes.Canceled, "snapshot streaming cancelled: %v", ctx.Err())
+		default:
+			_, err := stream.Recv()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return status.Errorf(codes.Internal, "receive error: %v", err)
+			}
+			return stream.SendAndClose(&gitalypb.RaftSnapshotMessageResponse{
+				Status: "Completed",
+			})
+		}
+	}
+}
 func TestGrpcTransport_SendAndReceive(t *testing.T) {
 	testhelper.SkipWithPraefect(t, "There isn't any reason for Raft and Praefect to co-exist at the same time")
 
