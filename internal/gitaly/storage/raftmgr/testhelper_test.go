@@ -2,7 +2,6 @@ package raftmgr
 
 import (
 	"context"
-	"io"
 	"os"
 	"sync"
 	"testing"
@@ -45,29 +44,13 @@ type mockConsumer struct {
 	mutex         sync.Mutex
 }
 type mockFile struct {
-	r      io.Reader
+	*os.File
 	cancel context.CancelFunc
-	name   string
-}
-
-// Close implements SnapshotFile.
-func (f *mockFile) Close() error {
-	return nil
-}
-
-// Name implements SnapshotFile.
-func (f *mockFile) Name() string {
-	return f.name
-}
-
-// Write implements SnapshotFile.
-func (f *mockFile) Write(p []byte) (n int, err error) {
-	return 0, nil
 }
 
 func (f *mockFile) Read(p []byte) (n int, err error) {
 	f.cancel()
-	return f.r.Read(p)
+	return f.File.Read(p)
 }
 
 func newMockFile(path string, cancel context.CancelFunc) (*mockFile, error) {
@@ -75,7 +58,7 @@ func newMockFile(path string, cancel context.CancelFunc) (*mockFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &mockFile{r: file, cancel: cancel, name: path}, nil
+	return &mockFile{File: file, cancel: cancel}, nil
 }
 
 type mockNotification struct {
