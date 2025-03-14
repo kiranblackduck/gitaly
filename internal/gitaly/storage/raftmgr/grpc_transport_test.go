@@ -132,7 +132,11 @@ func (s *mockRaftServer) SendSnapshot(stream gitalypb.RaftService_SendSnapshotSe
 			})
 		}
 	}
+	return stream.SendAndClose(&gitalypb.RaftSnapshotMessageResponse{
+		Status: "Completed",
+	})
 }
+
 func TestGrpcTransport_SendAndReceive(t *testing.T) {
 	testhelper.SkipWithPraefect(t, "There isn't any reason for Raft and Praefect to co-exist at the same time")
 
@@ -428,6 +432,7 @@ func createTestMessages(t *testing.T, cluster *cluster, logReader storage.LogRea
 
 	return messages
 }
+
 func TestGrpcTransport_SendSnapshot(t *testing.T) {
 	t.Parallel()
 
@@ -534,7 +539,6 @@ func TestGrpcTransport_SendSnapshot(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithCancel(testhelper.Context(t))
@@ -579,6 +583,7 @@ func TestGrpcTransport_SendSnapshot(t *testing.T) {
 			if tc.cancelContext {
 				cancel()
 			}
+			defer snapshotFile.Close()
 
 			snapshot := &ReplicaSnapshot{
 				file: file,

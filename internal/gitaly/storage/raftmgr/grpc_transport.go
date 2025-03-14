@@ -287,7 +287,6 @@ func unpackLogData(msg *gitalypb.RaftEntry, logEntryPath string) error {
 func (t *GrpcTransport) SendSnapshot(ctx context.Context, pk *gitalypb.PartitionKey, message raftpb.Message, snapshot *ReplicaSnapshot) (returnedErr error) {
 	followerMemberID := message.To
 
-<<<<<<< HEAD
 	// Find replica's address as recipient of snapshot
 	replica, err := t.routingTable.Translate(pk, followerMemberID)
 	if err != nil {
@@ -298,13 +297,6 @@ func (t *GrpcTransport) SendSnapshot(ctx context.Context, pk *gitalypb.Partition
 
 	// Get raft client of follower node
 	client, returnedErr := t.getRaftClient(ctx, addr)
-||||||| parent of 58adc356f (Fix flaky tests)
-	// // Get raft client of follower node
-	client, returnedErr := t.getRaftClient(ctx, pk, message.To)
-=======
-	// // Get raft client of follower node
-	client, returnedErr := t.getRaftClient(ctx, pk, nodeID)
->>>>>>> 58adc356f (Fix flaky tests)
 	if returnedErr != nil {
 		return returnedErr
 	}
