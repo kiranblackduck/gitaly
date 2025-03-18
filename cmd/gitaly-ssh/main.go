@@ -155,7 +155,7 @@ func getConnection(ctx context.Context, url string, registry *sidechannel.Regist
 		return sidechannel.Dial(ctx, registry, logger, url, dialOpts())
 	}
 
-	return client.Dial(ctx, url, client.WithGrpcOptions(dialOpts()))
+	return client.New(ctx, url, client.WithGrpcOptions(dialOpts()))
 }
 
 func dialOpts() []grpc.DialOption {

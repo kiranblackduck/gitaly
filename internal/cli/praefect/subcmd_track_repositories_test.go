@@ -68,7 +68,7 @@ func TestTrackRepositoriesSubcommand(t *testing.T) {
 	}
 	confPath := writeConfigToFile(t, conf)
 
-	gitalyCC, err := client.Dial(ctx, g1Addr)
+	gitalyCC, err := client.New(ctx, g1Addr)
 	require.NoError(t, err)
 	defer testhelper.MustClose(t, gitalyCC)
 

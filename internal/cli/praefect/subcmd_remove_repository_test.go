@@ -63,7 +63,7 @@ func TestRemoveRepositorySubcommand(t *testing.T) {
 
 	praefectServer := testserver.StartPraefect(t, conf)
 
-	cc, err := client.Dial(ctx, praefectServer.Address())
+	cc, err := client.New(ctx, praefectServer.Address())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cc.Close()) })
 	repoClient := gitalypb.NewRepositoryServiceClient(cc)
