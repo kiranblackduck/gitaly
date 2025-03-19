@@ -104,7 +104,7 @@ func TestRetryPolicy(t *testing.T) {
 
 	repo, _ := gittest.CreateRepository(t, ctx, cfg)
 
-	conn, err := client.Dial(ctx, cfg.SocketPath)
+	conn, err := client.New(ctx, cfg.SocketPath)
 	require.NoError(t, err)
 	defer testhelper.MustClose(t, conn)
 
