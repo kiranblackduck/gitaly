@@ -122,24 +122,24 @@ func (cmd *createSubcommand) run(ctx context.Context, logger log.Logger, stdin i
 		_ = pool.Close()
 	}()
 
+	sink, err := backup.ResolveSink(ctx, cmd.backupPath)
+	if err != nil {
+		return fmt.Errorf("create: resolve sink: %w", err)
+	}
+
+	locator, err := backup.ResolveLocator(cmd.layout, sink)
+	if err != nil {
+		return fmt.Errorf("create: resolve locator: %w", err)
+	}
+
 	var manager backup.Strategy
 	if cmd.serverSide {
 		if cmd.backupPath != "" {
 			return fmt.Errorf("create: path cannot be used with server-side backups")
 		}
 
-		manager = backup.NewServerSideAdapter(pool)
+		manager = backup.NewServerSideAdapter(pool, sink, locator)
 	} else {
-		sink, err := backup.ResolveSink(ctx, cmd.backupPath)
-		if err != nil {
-			return fmt.Errorf("create: resolve sink: %w", err)
-		}
-
-		locator, err := backup.ResolveLocator(cmd.layout, sink)
-		if err != nil {
-			return fmt.Errorf("create: resolve locator: %w", err)
-		}
-
 		manager = backup.NewManager(sink, logger, locator, pool)
 	}
 

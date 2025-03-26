@@ -16,13 +16,17 @@ import (
 // and `RestoreRepository` through `backup.Strategy` such that server-side
 // backups can be used with `backup.Pipeline`.
 type ServerSideAdapter struct {
-	pool *client.Pool
+	pool    *client.Pool
+	sink    *Sink
+	locator Locator
 }
 
 // NewServerSideAdapter creates and returns initialized *ServerSideAdapter instance.
-func NewServerSideAdapter(pool *client.Pool) *ServerSideAdapter {
+func NewServerSideAdapter(pool *client.Pool, sink *Sink, locator Locator) *ServerSideAdapter {
 	return &ServerSideAdapter{
-		pool: pool,
+		pool:    pool,
+		sink:    sink,
+		locator: locator,
 	}
 }
 
@@ -46,7 +50,16 @@ func (ss ServerSideAdapter) Create(ctx context.Context, req *CreateRequest) erro
 	if err != nil {
 		st := status.Convert(err)
 		if st.Code() == codes.NotFound {
-			return fmt.Errorf("server-side create: %w: %s", ErrSkipped, err.Error())
+			// Local backup manager handles non existing repository cases gracefully
+			// by writing empty manifest rather returning SKIPPED error. Same is not
+			// happening for server-side backup because Praefect needs the repository
+			// to exist in order to route the RPC. Therefore, we need to address this
+			// case for the server-side adapter here, as a missing manifest causes
+			// restores to fail.
+			backup := ss.locator.BeginFull(ctx, req.VanityRepository, req.BackupID)
+			backup.NonExistent = true
+			backup.Empty = true
+			return ss.locator.Commit(ctx, backup)
 		}
 		for _, detail := range st.Details() {
 			switch detail.(type) {
