@@ -2,7 +2,6 @@ package backup_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,20 +59,7 @@ func TestServerSideAdapter_Create(t *testing.T) {
 			},
 		},
 		{
-			desc: "missing backup ID",
-			setup: func(t *testing.T, ctx context.Context, cfg config.Cfg) setupData {
-				repo, repoPath := gittest.CreateRepository(t, ctx, cfg)
-				gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch(git.DefaultBranch))
-
-				return setupData{
-					repo:     repo,
-					backupID: "",
-				}
-			},
-			expectedErr: structerr.NewInvalidArgument("server-side create: rpc error: code = InvalidArgument desc = empty BackupId"),
-		},
-		{
-			desc: "repository with no branches",
+			desc: "success - repository with no branches",
 			setup: func(t *testing.T, ctx context.Context, cfg config.Cfg) setupData {
 				repo, _ := gittest.CreateRepository(t, ctx, cfg)
 
@@ -84,7 +70,7 @@ func TestServerSideAdapter_Create(t *testing.T) {
 			},
 		},
 		{
-			desc: "repository does not exist",
+			desc: "succes - repository does not exist",
 			setup: func(t *testing.T, ctx context.Context, cfg config.Cfg) setupData {
 				repo := &gitalypb.Repository{
 					StorageName:  cfg.Storages[0].Name,
@@ -96,7 +82,19 @@ func TestServerSideAdapter_Create(t *testing.T) {
 					backupID: "abc123",
 				}
 			},
-			expectedErr: fmt.Errorf("server-side create: %w: rpc error: code = NotFound desc = repository not found", backup.ErrSkipped),
+		},
+		{
+			desc: "missing backup ID",
+			setup: func(t *testing.T, ctx context.Context, cfg config.Cfg) setupData {
+				repo, repoPath := gittest.CreateRepository(t, ctx, cfg)
+				gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch(git.DefaultBranch))
+
+				return setupData{
+					repo:     repo,
+					backupID: "",
+				}
+			},
+			expectedErr: structerr.NewInvalidArgument("server-side create: rpc error: code = InvalidArgument desc = empty BackupId"),
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
@@ -118,7 +116,7 @@ func TestServerSideAdapter_Create(t *testing.T) {
 			pool := client.NewPool()
 			defer testhelper.MustClose(t, pool)
 
-			adapter := backup.NewServerSideAdapter(pool)
+			adapter := backup.NewServerSideAdapter(pool, backupSink, backupLocator)
 
 			data := tc.setup(t, ctx, cfg)
 
@@ -229,7 +227,7 @@ func TestServerSideAdapter_Restore(t *testing.T) {
 			pool := client.NewPool()
 			defer testhelper.MustClose(t, pool)
 
-			adapter := backup.NewServerSideAdapter(pool)
+			adapter := backup.NewServerSideAdapter(pool, backupSink, backupLocator)
 
 			data := tc.setup(t, ctx, cfg, backupSink, backupLocator)
 
