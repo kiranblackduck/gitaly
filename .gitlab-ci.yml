@@ -165,6 +165,7 @@ workflow:
     paths:
       - ${TEST_LOG_DIR}
       - ${TEST_JSON_REPORT}
+      - ${TEST_JUNIT_REPORT}
       - ${TEST_COVERAGE_REPORT}
       - ${TEST_COVERAGE_LIST}
     reports:
