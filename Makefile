@@ -410,6 +410,7 @@ test: test-go
 .PHONY: test-gitaly-linters
 ## Test Go tests in tools/golangci-lint/gitaly folder
 ## That folder has its own go.mod file. Hence tests must run the context of that folder.
+test-gitaly-linters: prepare-tests
 test-gitaly-linters: TEST_PACKAGES := .
 test-gitaly-linters: ${GOTESTSUM}
 	${Q}cd ${SOURCE_DIR}/tools/golangci-lint/gitaly && $(call run_go_tests)
