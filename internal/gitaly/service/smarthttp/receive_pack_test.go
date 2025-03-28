@@ -3,9 +3,12 @@ package smarthttp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,6 +21,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/pktline"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config/prometheus"
 	gitalyhook "gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/hook"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr"
@@ -939,6 +943,92 @@ func TestPostReceivePack_notAllowed(t *testing.T) {
 	})
 
 	require.Equal(t, 1, refTransactionServer.called)
+}
+
+func handleAllowed(tb testing.TB, options gitlab.TestServerOptions) func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		params := struct {
+			ClientContext []byte `json:"gitaly_client_context_bin"`
+		}{}
+
+		decoder := json.NewDecoder(r.Body)
+		defer r.Body.Close()
+
+		err := decoder.Decode(&params)
+		require.NoError(tb, err)
+
+		gitalyClientContextDecoded, err := base64.StdEncoding.DecodeString(string(params.ClientContext))
+		require.NoError(tb, err)
+
+		var clientCtx map[string]string
+
+		require.NoError(tb, json.Unmarshal(gitalyClientContextDecoded, &clientCtx))
+		_, ok := clientCtx["correlation_id"]
+		require.True(tb, ok, "correlation id exists in client context")
+
+		gitlab.HandleAllowed(tb, options)(w, r)
+	}
+}
+
+func TestPostReceivePack_clientContext(t *testing.T) {
+	t.Parallel()
+
+	const (
+		secretToken  = "secret token"
+		glRepository = "some_repo"
+		glID         = "key-123"
+	)
+
+	ctx := testhelper.Context(t)
+	cfg := testcfg.Build(t)
+
+	var cleanup func()
+	cfg.Gitlab.URL, cleanup = gitlab.NewTestServerWithHandlers(
+		t,
+		handleAllowed,
+		gitlab.HandlePreReceive,
+		gitlab.HandlePostReceive,
+		gitlab.HandleCheck,
+		gitlab.HandleLFS,
+		gitlab.TestServerOptions{},
+	)
+	defer cleanup()
+
+	gitlabClient, err := gitlab.NewHTTPClient(
+		testhelper.NewLogger(t),
+		cfg.Gitlab,
+		config.TLS{},
+		prometheus.Config{},
+	)
+
+	require.NoError(t, err)
+	gitalyServer := startSmartHTTPServerWithOptions(t, cfg, nil, []testserver.GitalyServerOpt{testserver.WithGitLabClient(
+		gitlabClient,
+	)})
+
+	cfg.SocketPath = gitalyServer.Address()
+	cfg.GitlabShell.Dir = testhelper.TempDir(t)
+	cfg.Auth.Token = "abc123"
+	cfg.Gitlab.SecretFile = gitlab.WriteShellSecretFile(t, cfg.GitlabShell.Dir, secretToken)
+
+	testcfg.BuildGitalyHooks(t, cfg)
+
+	repo, repoPath := gittest.CreateRepository(t, ctx, cfg)
+	gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch(git.DefaultBranch))
+	push := setupSimplePush(t, ctx, cfg, repoPath, git.DefaultRef)
+
+	gittest.WriteCheckNewObjectExistsHook(t, repoPath)
+
+	client := newSmartHTTPClient(t, cfg.SocketPath, cfg.Auth.Token)
+
+	stream, err := client.PostReceivePack(ctx)
+	require.NoError(t, err)
+
+	push.perform(t, stream, &gitalypb.PostReceivePackRequest{
+		Repository:   repo,
+		GlId:         glID,
+		GlRepository: glRepository,
+	})
 }
 
 type refUpdate struct {
