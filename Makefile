@@ -610,6 +610,11 @@ build-protoset: proto
 govulncheck: ${GOVULNCHECK}
 	${Q}(${GOVULNCHECK} ./... || true) | go run ${SOURCE_DIR}/tools/govulncheck-filter/main.go
 
+.PHONY: flake-detector
+flake-detector:
+	${Q}cd ${SOURCE_DIR}/tools/flake-detector && \
+		go run ${SOURCE_DIR}/tools/flake-detector/main.go ${TEST_JUNIT_REPORT} ${CI_JOB_NAME}
+
 .PHONY: no-changes
 no-changes:
 	${Q}${GIT} diff --exit-code
