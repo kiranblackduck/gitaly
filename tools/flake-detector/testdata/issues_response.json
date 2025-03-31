@@ -1,0 +1,112 @@
+[
+  {
+    "id": 164805057,
+    "iid": 6689,
+    "project_id": 2009901,
+    "title": "[Flaky Test] TestLogManager_PruneLogEntries/trigger_log_entry_pruning_concurrently",
+    "description": "",
+    "state": "opened",
+    "created_at": "2025-03-27T09:32:27.376Z",
+    "updated_at": "2025-03-28T11:25:26.222Z",
+    "closed_at": null,
+    "closed_by": null,
+    "labels": [
+      "Category:Gitaly",
+      "devops::data_access",
+      "failure::flaky-test",
+      "group::gitaly",
+      "maintenance::pipelines",
+      "priority::1",
+      "section::infrastructure platforms",
+      "type::maintenance",
+      "workflow::ready for development"
+    ],
+    "milestone": {
+      "id": 4599726,
+      "iid": 110,
+      "group_id": 9970,
+      "title": "17.11",
+      "description": "",
+      "state": "active",
+      "created_at": "2024-05-24T19:20:15.085Z",
+      "updated_at": "2024-05-24T19:20:15.085Z",
+      "due_date": "2025-04-11",
+      "start_date": "2025-03-15",
+      "expired": false,
+      "web_url": "https://gitlab.com/groups/gitlab-org/-/milestones/110"
+    },
+    "assignees": [
+      {
+        "id": 7815314,
+        "username": "qmnguyen0711",
+        "name": "Quang-Minh Nguyen",
+        "state": "active",
+        "locked": false,
+        "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/7815314/avatar.png",
+        "web_url": "https://gitlab.com/qmnguyen0711"
+      }
+    ],
+    "author": {
+      "id": 18454560,
+      "username": "echui-gitlab",
+      "name": "Emily Chui",
+      "state": "active",
+      "locked": false,
+      "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/18454560/avatar.png",
+      "web_url": "https://gitlab.com/echui-gitlab"
+    },
+    "type": "ISSUE",
+    "assignee": {
+      "id": 7815314,
+      "username": "qmnguyen0711",
+      "name": "Quang-Minh Nguyen",
+      "state": "active",
+      "locked": false,
+      "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/7815314/avatar.png",
+      "web_url": "https://gitlab.com/qmnguyen0711"
+    },
+    "user_notes_count": 1,
+    "merge_requests_count": 0,
+    "upvotes": 0,
+    "downvotes": 0,
+    "due_date": null,
+    "confidential": false,
+    "discussion_locked": null,
+    "issue_type": "issue",
+    "web_url": "https://gitlab.com/gitlab-org/gitaly/-/issues/6689",
+    "time_stats": {
+      "time_estimate": 0,
+      "total_time_spent": 0,
+      "human_time_estimate": null,
+      "human_total_time_spent": null
+    },
+    "task_completion_status": {
+      "count": 3,
+      "completed_count": 1
+    },
+    "weight": null,
+    "blocking_issues_count": 0,
+    "has_tasks": false,
+    "_links": {
+      "self": "https://gitlab.com/api/v4/projects/2009901/issues/6689",
+      "notes": "https://gitlab.com/api/v4/projects/2009901/issues/6689/notes",
+      "award_emoji": "https://gitlab.com/api/v4/projects/2009901/issues/6689/award_emoji",
+      "project": "https://gitlab.com/api/v4/projects/2009901",
+      "closed_as_duplicate_of": null
+    },
+    "references": {
+      "short": "#6689",
+      "relative": "#6689",
+      "full": "gitlab-org/gitaly#6689"
+    },
+    "severity": "UNKNOWN",
+    "moved_to_id": null,
+    "imported": false,
+    "imported_from": "none",
+    "service_desk_reply_to": null,
+    "epic_iid": null,
+    "epic": null,
+    "iteration": null,
+    "health_status": null
+  }
+]

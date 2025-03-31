@@ -2,6 +2,8 @@ package main
 
 import (
 	"github.com/stretchr/testify/require"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 )
@@ -90,4 +92,39 @@ func TestDetect(t *testing.T) {
 			require.ElementsMatch(t, tc.expectedFlakes, actualFlakes)
 		})
 	}
+}
+
+func TestReporter_Get(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		q := req.URL.Query()
+
+		require.Equal(t, "[Flaky Test] TestLogManager_PruneLogEntries/trigger_log_entry_pruning_concurrently", q.Get("search"))
+		require.Equal(t, "title", q.Get("in"))
+		require.Equal(t, "type::maintenance,maintenance::pipelines,group::gitaly", q.Get("labels"))
+		require.Equal(t, "1", q.Get("per_page"))
+
+		require.NotEmpty(t, req.Header.Get("PRIVATE-TOKEN"))
+
+		body, err := os.ReadFile("./testdata/issues_response.json")
+		require.NoError(t, err)
+
+		res.Write(body)
+	}))
+
+	require.NoError(t, os.Setenv("GITALY_TOOLS_FLAKE_DETECTOR_PAT", "nope"))
+	defer os.Unsetenv("GITALY_TOOLS_FLAKE_DETECTOR_PAT")
+
+	r, err := NewReporter()
+	require.NoError(t, err)
+
+	r.WithBaseURL(ts.URL)
+
+	resp, found, err := r.Get(FlakyTest{TestName: "TestLogManager_PruneLogEntries/trigger_log_entry_pruning_concurrently"})
+	require.NoError(t, err)
+	require.True(t, found)
+
+	require.EqualValues(t, Issue{
+		IID: 6689,
+		URL: "https://gitlab.com/gitlab-org/gitaly/-/issues/6689",
+	}, resp)
 }
