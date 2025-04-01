@@ -56,7 +56,7 @@ require (
 	// Please upgrade grpc-go with caution. Newer grpc-go versions contain some known issues:
 	// - https://gitlab.com/gitlab-com/request-for-help/-/issues/2127
 	// - https://gitlab.com/gitlab-org/gitaly/-/issues/6385
-	google.golang.org/grpc v1.67.1
+	google.golang.org/grpc v1.71.0
 	google.golang.org/protobuf v1.36.5
 )
 
