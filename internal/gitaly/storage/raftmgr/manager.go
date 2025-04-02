@@ -20,6 +20,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// SnapshotStatus represents the status of a snapshot. It represents either the finished or failed state of a snapshot.
+type SnapshotStatus int
+
 // RaftManager is an interface that defines the methods to orchestrate the Raft consensus protocol.
 type RaftManager interface {
 	// Embed all LogManager methods for WAL operations
@@ -30,6 +33,10 @@ type RaftManager interface {
 
 	// Step processes a Raft message from a remote node
 	Step(ctx context.Context, msg raftpb.Message) error
+	// GetSnapshotPath returns the path to the snapshot directory
+	GetSnapshotPath() string
+	// ReportSnapshot reports the status of a snapshot
+	ReportSnapshot(id uint64, status SnapshotStatus) error
 }
 
 var (
@@ -47,6 +54,12 @@ const (
 	defaultMaxSizePerMsg = 10 * 1024 * 1024
 	// Maximum number of in-flight Raft messages. This controls how many messages can be sent without acknowledgment
 	defaultMaxInflightMsgs = 256
+	// Maximum number of snapshots in-flight. This controls how many snapshots can be in-flight.
+	maxInFlightMsgSnap = 1
+	// SnapshotFinish is the status indicator set when a snapshot completes successfully.
+	SnapshotFinish SnapshotStatus = 1
+	// SnapshotFailure is the status indicator set when a snapshot fails.
+	SnapshotFailure SnapshotStatus = 2
 )
 
 // ready manages the readiness signaling of the Raft system.
@@ -130,6 +143,10 @@ type Manager struct {
 	// Reference to the RaftEnabledStorage that contains this manager
 	raftEnabledStorage *RaftEnabledStorage
 
+	// msgSnapC is a channel for handling snapshot messages with a buffer size of 1
+	msgSnapC chan raftpb.Message
+	// snapshotErrCh collects errors in the snapshot process
+	snapshotErrCh chan error
 	// notifyQueue signals new changes or errors to clients
 	// Clients must process signals promptly to prevent blocking
 	notifyQueue chan error
@@ -258,6 +275,8 @@ func NewManager(
 		syncer:        safe.NewSyncer(),
 		leadership:    NewLeadership(),
 		ready:         &ready{c: make(chan error, 1)},
+		msgSnapC:      make(chan raftpb.Message, maxInFlightMsgSnap),
+		snapshotErrCh: make(chan error),
 		notifyQueue:   make(chan error, 1),
 		EntryRecorder: options.entryRecorder,
 		metrics:       scopedMetrics,
@@ -379,6 +398,10 @@ func (mgr *Manager) run(initStatus InitStatus) {
 		mgr.signalReady()
 	}
 
+	// snapshotting is a long running goroutine that will not block the main raft processing loop
+	// raft can continue to handle ready states without being held up by snapshots
+	go mgr.handleSnapshot()
+
 	// Main event processing loop
 	for {
 		select {
@@ -410,6 +433,12 @@ func (mgr *Manager) run(initStatus InitStatus) {
 					// Non-critical if we can't send a nil notification
 				}
 			} else {
+				mgr.handleFatalError(err)
+				return
+			}
+		case err := <-mgr.snapshotErrCh:
+			if err != nil {
+				mgr.logger.WithError(err).Info("err from snapshot error ch")
 				mgr.handleFatalError(err)
 				return
 			}
@@ -477,6 +506,8 @@ func (mgr *Manager) Close() error {
 		mgr.raftEnabledStorage.DeregisterManager(mgr)
 	}
 
+	// close(mgr.msgSnapC)
+	// close(mgr.snapshotErrCh)
 	return mgr.storage.close()
 }
 
@@ -488,6 +519,11 @@ func (mgr *Manager) GetNotificationQueue() <-chan error {
 // GetEntryPath returns the filesystem path for a given log entry.
 func (mgr *Manager) GetEntryPath(lsn storage.LSN) string {
 	return mgr.storage.localLog.GetEntryPath(lsn)
+}
+
+// GetSnapshotPath returns the path where raft snapshots are stored on disk.
+func (mgr *Manager) GetSnapshotPath() string {
+	return mgr.raftCfg.SnapshotDir
 }
 
 // AcknowledgePosition marks log entries up to and including the given LSN
@@ -580,6 +616,18 @@ func (mgr *Manager) DeleteLogEntry(lsn storage.LSN) error {
 // NotifyNewEntries signals to the notification queue that a newly written log entry is available for consumption.
 func (mgr *Manager) NotifyNewEntries() {
 	mgr.notifyQueue <- nil
+}
+
+// ReportSnapshot reports the status of a snapshot to the raft network
+func (mgr *Manager) ReportSnapshot(id uint64, status SnapshotStatus) error {
+	mgr.logger.WithFields(logging.Fields{
+		"raft.node_id": id,
+		"raft.status":  status,
+	}).Info("snapshot status reported")
+
+	// Report snapshot status to raft node
+	mgr.node.ReportSnapshot(id, raft.SnapshotStatus(status))
+	return nil
 }
 
 // handleReady processes the next state signaled by etcd/raft through three main steps:
@@ -804,6 +852,7 @@ func (mgr *Manager) processConfChange(entry raftpb.Entry) error {
 // sendMessages delivers pending Raft messages to other members via the transport layer.
 func (mgr *Manager) sendMessages(rd *raft.Ready) error {
 	mgr.hooks.BeforeSendMessages()
+	mgr.processMessages(rd.Messages)
 	if len(rd.Messages) > 0 {
 		// This code path will be properly implemented when network communication is added
 		// See https://gitlab.com/gitlab-org/gitaly/-/issues/6304
@@ -854,6 +903,78 @@ func (mgr *Manager) recordEntryIfNeeded(fromRaft bool, lsn storage.LSN) error {
 		mgr.EntryRecorder.Record(fromRaft, lsn, logEntry)
 	}
 	return nil
+}
+
+func (mgr *Manager) handleSnapshot() {
+	// Snapshot requested via send()
+	for {
+		select {
+		case <-mgr.ctx.Done():
+			mgr.logger.WithFields(logging.Fields{
+				"storage":      mgr.storage.authorityName,
+				"partition_id": mgr.ptnID,
+			}).Error("snapshot stopped")
+			mgr.snapshotErrCh <- fmt.Errorf("snapshot stopped for storage: %q partition id: %q", mgr.storage.authorityName, mgr.ptnID)
+			return
+		case m := <-mgr.msgSnapC:
+			// Add to workgroup to wait for this snapshot to complete
+			mgr.wg.Add(1)
+			defer mgr.wg.Done()
+
+			snapshot, err := mgr.storage.TriggerSnapshot(mgr.ctx, storage.LSN(m.Index), m.Term)
+			if err != nil {
+				mgr.snapshotErrCh <- fmt.Errorf("trigger snaphot: %w", err)
+			}
+
+			mgr.logger.Info(fmt.Sprintf("snapshot saved to %s", snapshot.file.Name()))
+			cs, err := mgr.storage.readConfState()
+			if err != nil {
+				mgr.snapshotErrCh <- fmt.Errorf("read raft conf state: %w", err)
+			}
+			m.Snapshot = &raftpb.Snapshot{
+				Metadata: raftpb.SnapshotMetadata{
+					Index:     uint64(snapshot.metadata.index),
+					Term:      snapshot.metadata.term,
+					ConfState: cs,
+				},
+			}
+
+			mgr.logger.Info(fmt.Sprintf("sending snapshot to %+v", m))
+
+			// Create new context with 3hr timeout
+			// ctx, cancel := context.WithTimeout(mgr.ctx, 180*time.Minute)
+			// defer cancel()
+			// err = mgr.transport.SendSnapshot(ctx, &gitalypb.PartitionKey{
+			// 	AuthorityName: mgr.storage.authorityName,
+			// 	PartitionId:   uint64(mgr.ptnID),
+			// }, m, snapshot, mgr.ReportSnapshot)
+			// if err != nil {
+			// 	mgr.snapshotErrCh <- fmt.Errorf("streaming snapshot: %w", err)
+			// }
+		}
+	}
+}
+
+// processMessages processes outgoing Raft messages, handling snapshot messages specially.
+// If a message is a snapshot type (MsgSnap), it's sent to a dedicated snapshot channel
+// and removed from the outgoing message list to prevent it from being sent through
+// the normal transport. All other message types are passed through unchanged.
+// This allows snapshot operations to be handled separately from regular Raft traffic.
+// Returns the modified message slice with snapshot messages filtered out.
+func (mgr *Manager) processMessages(ms []raftpb.Message) []raftpb.Message {
+	for i := len(ms) - 1; i >= 0; i-- {
+		if ms[i].Type == raftpb.MsgSnap {
+			select {
+			case mgr.msgSnapC <- ms[i]:
+				mgr.logger.Info(fmt.Sprintf("sending snapshot %+v to msgSnapC", ms[i]))
+				// send successful to buffered channel
+			default:
+				// no-op: drop msgSnap if the inflight chan if full
+			}
+			ms[i].To = 0 // doesn't send to any peers
+		}
+	}
+	return ms
 }
 
 func (mgr *Manager) signalReady() {
