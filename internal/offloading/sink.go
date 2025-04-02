@@ -13,11 +13,11 @@ import (
 	"gocloud.dev/blob"
 	"golang.org/x/sync/errgroup"
 
-	_ "gocloud.dev/blob/azureblob" // register Azure driver
-	_ "gocloud.dev/blob/fileblob"  // register file driver
-	_ "gocloud.dev/blob/gcsblob"   // register Google Cloud driver
-	_ "gocloud.dev/blob/memblob"   // register in-memory driver
-	_ "gocloud.dev/blob/s3blob"
+	//_ "gocloud.dev/blob/azureblob" // register Azure driver
+	//_ "gocloud.dev/blob/fileblob"  // register file driver
+	_ "gocloud.dev/blob/gcsblob" // register Google Cloud driver
+	//_ "gocloud.dev/blob/memblob"   // register in-memory driver
+	//_ "gocloud.dev/blob/s3blob"
 )
 
 var (
