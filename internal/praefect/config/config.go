@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"sort"
@@ -46,6 +47,10 @@ const (
 
 	minimalSyncCheckInterval = time.Minute
 	minimalSyncRunInterval   = time.Minute
+
+	infinity                     = time.Duration(math.MaxInt64)
+	defaultMaxConnectionAge      = 15 * time.Minute
+	defaultMaxConnectionAgeGrace = infinity
 )
 
 // Failover contains configuration for the mechanism that tracks healthiness of the cluster nodes.
@@ -213,6 +218,8 @@ type Config struct {
 	ListenAddr             string                 `json:"listen_addr"                                                                          toml:"listen_addr,omitempty"`
 	TLSListenAddr          string                 `json:"tls_listen_addr"                                                                      toml:"tls_listen_addr,omitempty"`
 	SocketPath             string                 `json:"socket_path"                                                                          toml:"socket_path,omitempty"`
+	MaxConnectionAge       duration.Duration      `json:"max_connection_age"                                                                   toml:"max_connection_age,omitempty"`
+	MaxConnectionAgeGrace  duration.Duration      `json:"max_connection_age_grace"                                                             toml:"max_connection_age_grace,omitempty"`
 	VirtualStorages        []*VirtualStorage      `json:"virtual_storage"                                                                      toml:"virtual_storage,omitempty"`
 	Logging                log.Config             `json:"logging"                                                                              toml:"logging,omitempty"`
 	Sentry                 sentry.Config          `json:"sentry"                                                                               toml:"sentry,omitempty"`
@@ -470,6 +477,14 @@ func (c *Config) NeedsSQL() bool {
 }
 
 func (c *Config) setDefaults() {
+	if c.MaxConnectionAge.Duration() == 0 {
+		c.MaxConnectionAge = duration.Duration(defaultMaxConnectionAge)
+	}
+
+	if c.MaxConnectionAgeGrace.Duration() == 0 {
+		c.MaxConnectionAgeGrace = duration.Duration(defaultMaxConnectionAgeGrace)
+	}
+
 	if c.GracefulStopTimeout.Duration() == 0 {
 		c.GracefulStopTimeout = duration.Duration(time.Minute)
 	}

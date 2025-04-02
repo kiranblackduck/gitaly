@@ -17,6 +17,13 @@ listen_addr = "127.0.0.1:2305"
 # # Optional: export metrics via Prometheus
 # prometheus_listen_addr = "127.0.01:10101"
 # # You can optionally configure Praefect to output JSON-formatted log messages to stdout
+# # Optional: The maximum amount of time a server connection may exist before it will be shut down.
+# # Defaults to "15m"
+# max_connection_age = "15m"
+# # Optional: The maximum time the connection will be kept alive for outstanding RPCs to complete.
+# # Defaults to infinity
+# max_connection_age_grace = ""
+
 # [logging]
 #   format = "json"
 # # Optional: Set log level to only log entries with that severity or above

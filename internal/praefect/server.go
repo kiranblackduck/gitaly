@@ -166,7 +166,9 @@ func NewGRPCServer(
 			PermitWithoutStream: true,
 		}),
 		grpc.KeepaliveParams(keepalive.ServerParameters{
-			Time: 5 * time.Minute,
+			Time:                  5 * time.Minute,
+			MaxConnectionAge:      deps.Config.MaxConnectionAge.Duration(),
+			MaxConnectionAgeGrace: deps.Config.MaxConnectionAgeGrace.Duration(),
 		}),
 		grpc.WaitForHandlers(true),
 	}...)
