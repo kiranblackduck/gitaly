@@ -636,6 +636,9 @@ func (mgr *Manager) ReportSnapshot(id uint64, status SnapshotStatus) error {
 // 3. Process committed entries (entries acknowledged by the majority)
 // See: https://pkg.go.dev/go.etcd.io/raft/v3#section-readme
 func (mgr *Manager) handleReady(rd *raft.Ready) error {
+
+	mgr.logger.Info("handle ready started")
+
 	mgr.hooks.BeforeHandleReady()
 
 	// Handle volatile state updates for leadership tracking and observability
@@ -852,6 +855,8 @@ func (mgr *Manager) processConfChange(entry raftpb.Entry) error {
 // sendMessages delivers pending Raft messages to other members via the transport layer.
 func (mgr *Manager) sendMessages(rd *raft.Ready) error {
 	mgr.hooks.BeforeSendMessages()
+	mgr.logger.Info("raft mgr sending messages")
+
 	mgr.processMessages(rd.Messages)
 	if len(rd.Messages) > 0 {
 		// This code path will be properly implemented when network communication is added
@@ -962,7 +967,9 @@ func (mgr *Manager) handleSnapshot() {
 // This allows snapshot operations to be handled separately from regular Raft traffic.
 // Returns the modified message slice with snapshot messages filtered out.
 func (mgr *Manager) processMessages(ms []raftpb.Message) []raftpb.Message {
+	mgr.logger.Info(fmt.Sprintf("processing %d messages", len(ms)))
 	for i := len(ms) - 1; i >= 0; i-- {
+		mgr.logger.Info(fmt.Sprintf("processing message %+v", ms[i]))
 		if ms[i].Type == raftpb.MsgSnap {
 			select {
 			case mgr.msgSnapC <- ms[i]:
