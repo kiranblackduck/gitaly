@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/protoutil"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"google.golang.org/protobuf/proto"
@@ -201,7 +200,7 @@ func (mi MethodInfo) getStorageField(msg proto.Message) (valueField, error) {
 }
 
 // Partition returns the partition id for a protobuf message if it exists
-func (mi MethodInfo) Partition(msg proto.Message) (storage.PartitionID, error) {
+func (mi MethodInfo) Partition(msg proto.Message) (uint64, error) {
 	field, err := mi.getPartitionField(msg)
 	if err != nil {
 		return 0, err
@@ -212,7 +211,7 @@ func (mi MethodInfo) Partition(msg proto.Message) (storage.PartitionID, error) {
 		return 0, err
 	}
 
-	return storage.PartitionID(value), nil
+	return value, nil
 }
 
 func (mi MethodInfo) getPartitionField(msg proto.Message) (valueField, error) {

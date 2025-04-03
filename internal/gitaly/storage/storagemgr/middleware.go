@@ -278,7 +278,7 @@ func beginTransactionForPartition(ctx context.Context, logger log.Logger, txRegi
 		return transactionalizedRequest{}, fmt.Errorf("get storage: %w", err)
 	}
 
-	partition, err := storageHandle.GetPartition(ctx, targetPartition)
+	partition, err := storageHandle.GetPartition(ctx, storage.PartitionID(targetPartition))
 	if err != nil {
 		return transactionalizedRequest{}, fmt.Errorf("get partition: %w", err)
 	}
