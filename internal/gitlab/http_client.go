@@ -122,11 +122,14 @@ type allowedRequest struct {
 	Username      string   `json:"username,omitempty"`
 	KeyID         string   `json:"key_id,omitempty"`
 	UserID        string   `json:"user_id,omitempty"`
+	PipelineID    string   `json:"pipeline_id,omitempty"`
 	PushOptions   []string `json:"push_options,omitempty"`
 	ClientContext []byte   `json:"gitaly_client_context_bin,omitempty"`
 }
 
 func (a *allowedRequest) parseAndSetGLID(glID string) error {
+	// Add PipelineID from glID :thinking:
+
 	var value string
 
 	switch {
