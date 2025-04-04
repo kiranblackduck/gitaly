@@ -7,6 +7,7 @@ import (
 )
 
 // ClientContextMetadataKey is the key used by rails to propagate client context back to internal APIs
+// The contents is a base64 encoded json string.
 const ClientContextMetadataKey = "gitaly-client-context-bin"
 
 // IncomingToOutgoing creates an outgoing context out of an incoming context with the same storage metadata
@@ -47,5 +48,16 @@ func AppendToIncomingContext(ctx context.Context, key, value string) context.Con
 		md = metadata.New(nil)
 	}
 	md.Append(key, value)
+	return metadata.NewIncomingContext(ctx, md)
+}
+
+func ReplaceInIncomingContext(ctx context.Context, key, value string) context.Context {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		md = metadata.New(nil)
+	}
+
+	md.Set(key, value)
+
 	return metadata.NewIncomingContext(ctx, md)
 }
