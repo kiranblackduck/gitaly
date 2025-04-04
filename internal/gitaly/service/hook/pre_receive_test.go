@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -350,52 +351,71 @@ func TestPreReceiveHook_CustomHookErrors(t *testing.T) {
 	ctx := testhelper.Context(t)
 	repo, repoPath := gittest.CreateRepository(t, ctx, cfg)
 
-	customHookReturnCode := int32(128)
-	customHookReturnMsg := "custom hook error"
+	testCases := []struct {
+		desc       string
+		returnCode int32
+		returnMsg  string
+	}{
+		{
+			desc:       "normal custom hook error",
+			returnCode: 128,
+			returnMsg:  "custom hook error",
+		},
+		{
+			desc:       "large error message",
+			returnCode: 1,
+			returnMsg:  strings.Repeat("a", (4*1024*1024)+1),
+		},
+	}
 
-	//nolint:gitaly-linters
-	gittest.WriteCustomHook(t, repoPath, "pre-receive", []byte(fmt.Sprintf(`#!/usr/bin/env bash
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			//nolint:gitaly-linters
+			gittest.WriteCustomHook(t, repoPath, "pre-receive", []byte(fmt.Sprintf(`#!/usr/bin/env bash
 echo '%s' 1>&2
 exit %d
-`, customHookReturnMsg, customHookReturnCode)))
+`, tc.returnMsg, tc.returnCode)))
 
-	client, conn := newHooksClient(t, cfg.SocketPath)
-	defer conn.Close()
+			client, conn := newHooksClient(t, cfg.SocketPath)
+			defer conn.Close()
 
-	hooksPayload, err := gitcmd.NewHooksPayload(
-		ctx,
-		cfg,
-		repo,
-		gittest.DefaultObjectHash,
-		nil,
-		&gitcmd.UserDetails{
-			UserID:   "key-123",
-			Username: "username",
-			Protocol: "web",
-		},
-		gitcmd.PreReceiveHook,
-		featureflag.FromContext(ctx),
-		storage.ExtractTransactionID(ctx),
-	).Env()
-	require.NoError(t, err)
+			hooksPayload, err := gitcmd.NewHooksPayload(
+				ctx,
+				cfg,
+				repo,
+				gittest.DefaultObjectHash,
+				nil,
+				&gitcmd.UserDetails{
+					UserID:   "key-123",
+					Username: "username",
+					Protocol: "web",
+				},
+				gitcmd.PreReceiveHook,
+				featureflag.FromContext(ctx),
+				storage.ExtractTransactionID(ctx),
+			).Env()
+			require.NoError(t, err)
 
-	stream, err := client.PreReceiveHook(ctx)
-	require.NoError(t, err)
-	require.NoError(t, stream.Send(&gitalypb.PreReceiveHookRequest{
-		Repository: repo,
-		EnvironmentVariables: []string{
-			hooksPayload,
-		},
-	}))
-	require.NoError(t, stream.Send(&gitalypb.PreReceiveHookRequest{
-		Stdin: []byte("changes\n"),
-	}))
-	require.NoError(t, stream.CloseSend())
+			stream, err := client.PreReceiveHook(ctx)
+			require.NoError(t, err)
+			require.NoError(t, stream.Send(&gitalypb.PreReceiveHookRequest{
+				Repository: repo,
+				EnvironmentVariables: []string{
+					hooksPayload,
+				},
+			}))
+			require.NoError(t, stream.Send(&gitalypb.PreReceiveHookRequest{
+				Stdin: []byte("changes\n"),
+			}))
+			require.NoError(t, stream.CloseSend())
 
-	_, stderr, status := receivePreReceive(t, stream, &bytes.Buffer{})
+			_, stderr, status := receivePreReceive(t, stream, &bytes.Buffer{})
 
-	require.Equal(t, customHookReturnCode, status)
-	assert.Equal(t, customHookReturnMsg, text.ChompBytes(stderr), "hook stderr")
+			require.Equal(t, tc.returnCode, status)
+			assert.Equal(t, tc.returnMsg, text.ChompBytes(stderr), "hook stderr")
+		})
+	}
+
 }
 
 func TestPreReceiveHook_Primary(t *testing.T) {
