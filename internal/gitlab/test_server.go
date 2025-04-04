@@ -56,17 +56,21 @@ type TestServerOptions struct {
 	ServerCertificate           *testhelper.Certificate
 }
 
-// NewTestServer returns a mock gitlab server that responds to the hook api endpoints
-func NewTestServer(tb testing.TB, options TestServerOptions) (url string, cleanup func()) {
+type internalAPIHandler func(testing.TB, TestServerOptions) func(http.ResponseWriter, *http.Request)
+
+func NewTestServerWithHandlers(
+	tb testing.TB,
+	allowed, preReceive, postReceive, check, lfs internalAPIHandler,
+	options TestServerOptions) (url string, cleanup func()) {
 	tb.Helper()
 
 	mux := http.NewServeMux()
 	prefix := strings.TrimRight(options.RelativeURLRoot, "/") + "/api/v4/internal"
-	mux.Handle(prefix+"/allowed", http.HandlerFunc(handleAllowed(tb, options)))
-	mux.Handle(prefix+"/pre_receive", http.HandlerFunc(handlePreReceive(tb, options)))
-	mux.Handle(prefix+"/post_receive", http.HandlerFunc(handlePostReceive(options)))
-	mux.Handle(prefix+"/check", http.HandlerFunc(handleCheck(tb, options)))
-	mux.Handle(prefix+"/lfs", http.HandlerFunc(handleLfs(tb, options)))
+	mux.Handle(prefix+"/allowed", http.HandlerFunc(allowed(tb, options)))
+	mux.Handle(prefix+"/pre_receive", http.HandlerFunc(preReceive(tb, options)))
+	mux.Handle(prefix+"/post_receive", http.HandlerFunc(postReceive(tb, options)))
+	mux.Handle(prefix+"/check", http.HandlerFunc(check(tb, options)))
+	mux.Handle(prefix+"/lfs", http.HandlerFunc(lfs(tb, options)))
 
 	var tlsCfg *tls.Config
 	if options.ClientCertificate != nil {
@@ -96,6 +100,18 @@ func NewTestServer(tb testing.TB, options TestServerOptions) (url string, cleanu
 		server.StartTLS()
 	}
 	return server.URL, server.Close
+}
+
+// NewTestServer returns a mock gitlab server that responds to the hook api endpoints
+func NewTestServer(tb testing.TB, options TestServerOptions) (url string, cleanup func()) {
+	return NewTestServerWithHandlers(
+		tb,
+		handleAllowed,
+		handlePreReceive,
+		handlePostReceive,
+		handleCheck,
+		handleLfs,
+		options)
 }
 
 type preReceiveForm struct {
@@ -145,6 +161,12 @@ func parsePostReceiveForm(u url.Values) postReceiveForm {
 		GitPushOptions: u["push_options[]"],
 	}
 }
+
+var HandlePreReceive = handlePreReceive
+var HandlePostReceive = handlePostReceive
+var HandleAllowed = handleAllowed
+var HandleLFS = handleLfs
+var HandleCheck = handleCheck
 
 func handleAllowed(tb testing.TB, options TestServerOptions) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -376,7 +398,7 @@ func handlePreReceive(tb testing.TB, options TestServerOptions) func(w http.Resp
 	}
 }
 
-func handlePostReceive(options TestServerOptions) func(w http.ResponseWriter, r *http.Request) {
+func handlePostReceive(tb testing.TB, options TestServerOptions) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "couldn't parse form", http.StatusBadRequest)
