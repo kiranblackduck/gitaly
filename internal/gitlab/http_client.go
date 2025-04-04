@@ -141,8 +141,6 @@ func (a *allowedRequest) parseAndSetGLID(glID string) error {
 		a.UserID = strings.TrimPrefix(glID, "user-")
 		value = a.UserID
 	}
-	a.PipelineID = "1" // FIXME
-
 	if !glIDRegex.MatchString(value) {
 		return fmt.Errorf("gl_id=%q is invalid", glID)
 	}
@@ -176,7 +174,7 @@ func (c *HTTPClient) Allowed(ctx context.Context, params AllowedParams) (bool, s
 		Env:           gitObjDirVars,
 		PushOptions:   params.PushOptions,
 		ClientContext: params.ClientContext,
-		PipelineId:    params.GL_PipelineID,
+		PipelineID:    params.GL_PipelineID,
 	}
 
 	if err := req.parseAndSetGLID(params.GLID); err != nil {
