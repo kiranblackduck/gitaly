@@ -20,6 +20,9 @@ type AllowedParams struct {
 	GLID string
 	// GLProtocol is a protocol used for operation.
 	GLProtocol string
+
+	// GL_PipelineID
+	GL_PipelineID string
 	// Changes is a set of changes to be applied.
 	Changes string
 	// PushOptions is a list of the specified push options.
