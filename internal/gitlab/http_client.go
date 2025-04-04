@@ -125,12 +125,9 @@ type allowedRequest struct {
 	PipelineID    string   `json:"pipeline_id,omitempty"`
 	PushOptions   []string `json:"push_options,omitempty"`
 	ClientContext []byte   `json:"gitaly_client_context_bin,omitempty"`
-	GlPipelineId  string   `json:"pipeline_id,omitempty"`
 }
 
 func (a *allowedRequest) parseAndSetGLID(glID string) error {
-	// Add PipelineID from glID :thinking:
-
 	var value string
 
 	switch {
@@ -144,6 +141,7 @@ func (a *allowedRequest) parseAndSetGLID(glID string) error {
 		a.UserID = strings.TrimPrefix(glID, "user-")
 		value = a.UserID
 	}
+	a.PipelineID = "1" // FIXME
 
 	if !glIDRegex.MatchString(value) {
 		return fmt.Errorf("gl_id=%q is invalid", glID)
@@ -178,7 +176,7 @@ func (c *HTTPClient) Allowed(ctx context.Context, params AllowedParams) (bool, s
 		Env:           gitObjDirVars,
 		PushOptions:   params.PushOptions,
 		ClientContext: params.ClientContext,
-		GlPipelineId:  params.GL_PipelineID,
+		PipelineId:    params.GL_PipelineID,
 	}
 
 	if err := req.parseAndSetGLID(params.GLID); err != nil {
