@@ -3,6 +3,8 @@ package ssh
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -34,6 +36,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/transaction/txinfo"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"gitlab.com/gitlab-org/gitaly/v16/streamio"
+	"gitlab.com/gitlab-org/labkit/correlation"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -203,6 +206,8 @@ func TestReceivePack_success(t *testing.T) {
 		ctx = featureflag.ContextWithFeatureFlag(ctx, featureFlag, true)
 	}
 
+	correlationID := "correlation123"
+	ctx = correlation.ContextWithCorrelation(ctx, correlationID)
 	lHead, rHead, err := setupRepoAndPush(t, ctx, cfg, &gitalypb.SSHReceivePackRequest{
 		Repository:   remoteRepo,
 		GlId:         "123",
@@ -265,6 +270,14 @@ func TestReceivePack_success(t *testing.T) {
 		transactionID = 6
 	}
 
+	expectedGitalyClientContext := map[string]string{
+		"correlation_id": correlationID,
+	}
+
+	marshalled, err := json.Marshal(expectedGitalyClientContext)
+	require.NoError(t, err)
+	expectedGitalyClientContextEncoded := base64.StdEncoding.EncodeToString(marshalled)
+
 	require.Equal(t, gitcmd.HooksPayload{
 		ObjectFormat:        gittest.DefaultObjectHash.Format,
 		RuntimeDir:          cfg.RuntimeDir,
@@ -275,8 +288,9 @@ func TestReceivePack_success(t *testing.T) {
 			Username: "user",
 			Protocol: "ssh",
 		},
-		RequestedHooks: expectedHooks,
-		TransactionID:  transactionID,
+		RequestedHooks:      expectedHooks,
+		TransactionID:       transactionID,
+		GitalyClientContext: []byte(expectedGitalyClientContextEncoded),
 	}, payload)
 
 	require.Equal(t, 1, preReceiveCount)
@@ -879,6 +893,10 @@ func sshPushCommand(t *testing.T, ctx context.Context, cfg config.Cfg, repo repo
 		fmt.Sprintf("GITALY_FEATUREFLAGS=%s", strings.Join(flagsWithValues, ",")),
 		fmt.Sprintf("GIT_SSH_COMMAND=%s receive-pack", cfg.BinaryPath("gitaly-ssh")),
 	)
+
+	if correlationID := correlation.ExtractFromContext(ctx); correlationID != "" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("CORRELATION_ID=%s", correlationID))
+	}
 
 	return cmd
 }
