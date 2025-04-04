@@ -34,6 +34,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/transaction/txinfo"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"gitlab.com/gitlab-org/gitaly/v16/streamio"
+	"gitlab.com/gitlab-org/labkit/correlation"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -879,6 +880,10 @@ func sshPushCommand(t *testing.T, ctx context.Context, cfg config.Cfg, repo repo
 		fmt.Sprintf("GITALY_FEATUREFLAGS=%s", strings.Join(flagsWithValues, ",")),
 		fmt.Sprintf("GIT_SSH_COMMAND=%s receive-pack", cfg.BinaryPath("gitaly-ssh")),
 	)
+
+	if correlationID := correlation.ExtractFromContext(ctx); correlationID != "" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("CORRELATION_ID=%s", correlationID))
+	}
 
 	return cmd
 }
