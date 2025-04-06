@@ -138,7 +138,7 @@ func (m *GitLabHookManager) preReceiveHook(ctx context.Context, payload gitcmd.H
 		Changes:                       string(changes),
 		PushOptions:                   pushOptions,
 		ClientContext:                 payload.GitalyClientContext,
-		GL_PipelineID:                 "1",
+		GLPipelineID:                  "1",
 	}
 
 	allowed, message, err := m.gitlabClient.Allowed(ctx, params)

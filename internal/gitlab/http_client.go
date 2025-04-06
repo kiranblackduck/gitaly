@@ -174,7 +174,7 @@ func (c *HTTPClient) Allowed(ctx context.Context, params AllowedParams) (bool, s
 		Env:           gitObjDirVars,
 		PushOptions:   params.PushOptions,
 		ClientContext: params.ClientContext,
-		PipelineID:    params.GL_PipelineID,
+		PipelineID:    params.GLPipelineID,
 	}
 
 	if err := req.parseAndSetGLID(params.GLID); err != nil {
