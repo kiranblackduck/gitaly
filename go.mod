@@ -62,7 +62,7 @@ require (
 	// - This version introduced a bug related to window header
 	// - Clients and servers will now reject TLS connections that don't support ALPN.
 	// For more information: https://gitlab.com/gitlab-org/gitaly/-/merge_requests/7531
-	google.golang.org/grpc v1.66.3
+	google.golang.org/grpc v1.71.1
 	google.golang.org/protobuf v1.36.5
 )
 
