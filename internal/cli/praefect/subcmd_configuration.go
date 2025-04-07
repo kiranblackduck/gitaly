@@ -1,6 +1,6 @@
 package praefect
 
-import "github.com/urfave/cli/v2"
+import "github.com/urfave/cli/v3"
 
 const configurationCmdName = "configuration"
 
