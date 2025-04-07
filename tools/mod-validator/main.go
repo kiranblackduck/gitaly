@@ -31,7 +31,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 )
