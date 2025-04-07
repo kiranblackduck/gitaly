@@ -93,7 +93,7 @@ ifdef FIPS_MODE
 endif
 
 # protoc target
-PROTOC_VERSION      ?= v23.1
+PROTOC_VERSION      ?= v30.2
 PROTOC_REPO_URL     ?= https://github.com/protocolbuffers/protobuf
 PROTOC_SOURCE_DIR   ?= ${DEPENDENCY_DIR}/protobuf/source
 PROTOC_BUILD_DIR    ?= ${DEPENDENCY_DIR}/protobuf/build
