@@ -162,6 +162,37 @@ func (pbm *PartitionBackupManager) backupPartition(ctx context.Context, client g
 	return err
 }
 
+// Restore restores partition from backup.
+func (pbm *PartitionBackupManager) Restore(ctx context.Context, serverInfo storage.ServerInfo, storageName, partitionID, relativePath string) error {
+	client, err := pbm.createClient(ctx, serverInfo)
+	if err != nil {
+		return fmt.Errorf("create partition client: %w", err)
+	}
+
+	err = pbm.restorePartition(ctx, client, storageName, partitionID, relativePath)
+	if err != nil {
+		return fmt.Errorf("restore partition: %w", err)
+	}
+
+	return nil
+}
+
+func (pbm *PartitionBackupManager) restorePartition(ctx context.Context, client gitalypb.PartitionServiceClient, storageName, partitionID, relativePath string) error {
+	backupCtx, backupCancel := context.WithTimeout(ctx, pbm.backupTimeout)
+	defer backupCancel()
+
+	_, err := client.RestorePartition(backupCtx, &gitalypb.RestorePartitionRequest{
+		StorageName: storageName,
+		PartitionId: partitionID,
+		Repository: &gitalypb.Repository{
+			StorageName:  storageName,
+			RelativePath: relativePath,
+		},
+	})
+
+	return err
+}
+
 func (pbm *PartitionBackupManager) listAndQueuePartitions(ctx context.Context, client gitalypb.PartitionServiceClient, storageName string, workQueue chan<- *gitalypb.Partition, logger log.Logger) error {
 	var cursor *gitalypb.PaginationCursor
 	for {
