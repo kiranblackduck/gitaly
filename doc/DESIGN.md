@@ -1,6 +1,10 @@
 # Gitaly design
 
-## Reason
+## Client side protocol & functional compatibility
+
+Gitaly is a Git server that maintains protocol and functional compatibility with
+open source Git. The underlying implementation within Gitaly to modify and read
+Git data is flexible, as long as it maintains a contract with its clients.
 
 ### Git Characteristics That Make Horizontal Scaling Difficult
 
