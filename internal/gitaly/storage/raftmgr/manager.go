@@ -636,7 +636,6 @@ func (mgr *Manager) ReportSnapshot(id uint64, status SnapshotStatus) error {
 // 3. Process committed entries (entries acknowledged by the majority)
 // See: https://pkg.go.dev/go.etcd.io/raft/v3#section-readme
 func (mgr *Manager) handleReady(rd *raft.Ready) error {
-
 	mgr.logger.Info("handle ready started")
 
 	mgr.hooks.BeforeHandleReady()
@@ -855,10 +854,15 @@ func (mgr *Manager) processConfChange(entry raftpb.Entry) error {
 // sendMessages delivers pending Raft messages to other members via the transport layer.
 func (mgr *Manager) sendMessages(rd *raft.Ready) error {
 	mgr.hooks.BeforeSendMessages()
-	mgr.logger.Info("raft mgr sending messages")
+	mgr.logger.WithField("raft_ready_state", rd).Info("raft sending messages ***")
 
 	mgr.processMessages(rd.Messages)
 	if len(rd.Messages) > 0 {
+		mgr.raftEnabledStorage.transport.Send(mgr.ctx, mgr.storage.localLog, &gitalypb.PartitionKey{
+			AuthorityName: mgr.storage.authorityName,
+			PartitionId:   uint64(mgr.ptnID),
+		}, rd.Messages)
+
 		// This code path will be properly implemented when network communication is added
 		// See https://gitlab.com/gitlab-org/gitaly/-/issues/6304
 		return fmt.Errorf("networking for raft cluster is not implemented yet")
@@ -918,7 +922,7 @@ func (mgr *Manager) handleSnapshot() {
 			mgr.logger.WithFields(logging.Fields{
 				"storage":      mgr.storage.authorityName,
 				"partition_id": mgr.ptnID,
-			}).Error("snapshot stopped")
+			}).Error("snapshotter stopped")
 			mgr.snapshotErrCh <- fmt.Errorf("snapshot stopped for storage: %q partition id: %q", mgr.storage.authorityName, mgr.ptnID)
 			return
 		case m := <-mgr.msgSnapC:
@@ -947,15 +951,16 @@ func (mgr *Manager) handleSnapshot() {
 			mgr.logger.Info(fmt.Sprintf("sending snapshot to %+v", m))
 
 			// Create new context with 3hr timeout
-			// ctx, cancel := context.WithTimeout(mgr.ctx, 180*time.Minute)
-			// defer cancel()
-			// err = mgr.transport.SendSnapshot(ctx, &gitalypb.PartitionKey{
-			// 	AuthorityName: mgr.storage.authorityName,
-			// 	PartitionId:   uint64(mgr.ptnID),
-			// }, m, snapshot, mgr.ReportSnapshot)
-			// if err != nil {
-			// 	mgr.snapshotErrCh <- fmt.Errorf("streaming snapshot: %w", err)
-			// }
+			ctx, cancel := context.WithTimeout(mgr.ctx, 180*time.Minute)
+			defer cancel()
+
+			err = mgr.raftEnabledStorage.transport.SendSnapshot(ctx, &gitalypb.PartitionKey{
+				AuthorityName: mgr.storage.authorityName,
+				PartitionId:   uint64(mgr.ptnID),
+			}, m, snapshot)
+			if err != nil {
+				mgr.snapshotErrCh <- fmt.Errorf("streaming snapshot: %w", err)
+			}
 		}
 	}
 }
