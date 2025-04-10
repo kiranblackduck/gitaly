@@ -105,7 +105,7 @@ func TestGrpcTransport_SendAndReceive(t *testing.T) {
 			walEntries: []walEntry{
 				{lsn: storage.LSN(1), content: "random-content"},
 			},
-			expectedError: "create stream to node 2: rpc error: code = Unavailable desc = last connection error: connection error:",
+			expectedError: "connect: no such file or directory",
 		},
 	}
 
