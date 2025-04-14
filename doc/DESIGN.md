@@ -70,7 +70,7 @@ These are some of the most challenging Git workloads for Git:
 
 The above workload factors compound together when a given workload has more than one characteristic.
 
-#### Affects on Horizontal Compute Architecture
+#### Affects of shelling out to Git on Horizontal Compute Architecture
 
 - The memory burstiness profile of Git makes it (and therefore Gitaly) very
   challenging to reliably containerize because container systems have very
