@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
+	"github.com/pelletier/go-toml"
 	cli "github.com/urfave/cli/v2"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/backup"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
@@ -17,6 +20,12 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 )
 
+const gitlabConfigPath = "/var/opt/gitlab/gitaly/config.toml"
+
+type storageInfo struct {
+	StorageName  string
+	RelativePath string
+}
 type serverRepository struct {
 	storage.ServerInfo
 	StorageName   string `json:"storage_name"`
@@ -32,6 +41,7 @@ type createSubcommand struct {
 	incremental     bool
 	backupID        string
 	serverSide      bool
+	backupupAll     bool
 }
 
 func (cmd *createSubcommand) flags(ctx *cli.Context) {
@@ -42,6 +52,7 @@ func (cmd *createSubcommand) flags(ctx *cli.Context) {
 	cmd.incremental = ctx.Bool("incremental")
 	cmd.backupID = ctx.String("id")
 	cmd.serverSide = ctx.Bool("server-side")
+	cmd.backupupAll = ctx.Bool("all-repositories")
 }
 
 func createFlags() []cli.Flag {
@@ -152,7 +163,46 @@ func (cmd *createSubcommand) run(ctx context.Context, logger log.Logger, stdin i
 		return fmt.Errorf("create pipeline: %w", err)
 	}
 
+	if cmd.backupupAll {
+		return cmd.pipeAll(ctx, manager, pipeline)
+	}
 	decoder := json.NewDecoder(stdin)
+	return cmd.pipeEntry(ctx, decoder, manager, pipeline)
+
+}
+
+func (cmd *createSubcommand) pipeAll(ctx context.Context, manager backup.Strategy, pipeline *backup.Pipeline) error {
+
+	serverRepositories, err := getAllRepositories()
+	if err != nil {
+		return fmt.Errorf("create: get all repositories: %w", err)
+	}
+	for _, sr := range serverRepositories {
+
+		repo := gitalypb.Repository{
+			StorageName:   sr.StorageName,
+			RelativePath:  sr.RelativePath,
+			GlProjectPath: sr.GlProjectPath,
+		}
+		pipeline.Handle(ctx, backup.NewCreateCommand(manager, backup.CreateRequest{
+			Server:           sr.ServerInfo,
+			Repository:       &repo,
+			VanityRepository: &repo,
+			Incremental:      cmd.incremental,
+			BackupID:         cmd.backupID,
+		},
+		))
+	}
+
+	if _, err := pipeline.Done(); err != nil {
+		return fmt.Errorf("create: %w", err)
+
+	}
+	return nil
+}
+
+func (cmd *createSubcommand) pipeEntry(ctx context.Context, decoder *json.Decoder, manager backup.Strategy, pipeline *backup.Pipeline) error {
+
 	for {
 		var sr serverRepository
 		if err := decoder.Decode(&sr); errors.Is(err, io.EOF) {
@@ -178,4 +228,73 @@ func (cmd *createSubcommand) run(ctx context.Context, logger log.Logger, stdin i
 		return fmt.Errorf("create: %w", err)
 	}
 	return nil
+}
+
+func getHashedStoragePaths() ([]storageInfo, error) {
+	var repoInfo []storageInfo
+
+	configData, err := os.ReadFile(gitlabConfigPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read config file: %w", err)
+	}
+
+	config, err := toml.Load(string(configData))
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse TOML: %w", err)
+	}
+
+	storagesRaw := config.Get("storage")
+	if storagesRaw == nil {
+		return nil, fmt.Errorf("storage section not found in config")
+	}
+
+	storages, ok := storagesRaw.([]*toml.Tree)
+	if !ok {
+		return nil, fmt.Errorf("failed to parse storage section")
+	}
+
+	for _, storage := range storages {
+		name, nameOK := storage.Get("name").(string)
+		path, pathOK := storage.Get("path").(string)
+
+		if nameOK && pathOK {
+			repoInfo = append(repoInfo, storageInfo{
+				StorageName:  name,
+				RelativePath: filepath.Join(path, "@hashed"), // Ensure we scan @hashed
+			})
+		}
+	}
+
+	return repoInfo, nil
+}
+
+func getAllRepositories() ([]serverRepository, error) {
+	repoHashesInfo, err := getHashedStoragePaths()
+	if err != nil {
+		return nil, err
+	}
+
+	var serverRepositories []serverRepository
+
+	for _, repoHashInfo := range repoHashesInfo {
+
+		err := filepath.WalkDir(repoHashInfo.RelativePath, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+
+			if filepath.Ext(path) == ".git" && !d.IsDir() {
+				serverRepositories = append(serverRepositories, serverRepository{StorageName: repoHashInfo.StorageName,
+					RelativePath:  path,
+					GlProjectPath: ""})
+			}
+			return nil
+		})
+
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return serverRepositories, nil
 }
