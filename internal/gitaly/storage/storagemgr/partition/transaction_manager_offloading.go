@@ -57,7 +57,7 @@ func (mgr *TransactionManager) prepareOffloading(ctx context.Context, transactio
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.prepareOffloading", nil)
-	defer span.Finish()
+	defer span.End()
 
 	// Loading configurations for offloading
 	cfg := transaction.runOffloading.config

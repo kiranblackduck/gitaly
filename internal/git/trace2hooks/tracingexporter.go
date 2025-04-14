@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/opentracing/opentracing-go"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/trace2"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/tracing"
 )
@@ -35,13 +34,13 @@ func (t *TracingExporter) Handle(rootCtx context.Context, trace *trace2.Trace) e
 		}
 
 		spanName := fmt.Sprintf("git:%s", trace.Name)
-		span, ctx := tracing.StartSpanIfHasParent(ctx, spanName, nil, opentracing.StartTime(trace.StartTime))
-		span.SetTag("thread", trace.Thread)
-		span.SetTag("childID", trace.ChildID)
+		span, ctx := tracing.StartSpanIfHasParent(ctx, spanName, nil, tracing.WithStartTime(trace.StartTime))
+		span.SetAttributes(tracing.AttributeString("thread", trace.Thread))
+		span.SetAttributes(tracing.AttributeString("childID", trace.ChildID))
 		for key, value := range trace.Metadata {
-			span.SetTag(key, value)
+			span.SetAttributes(tracing.AttributeString(key, value))
 		}
-		span.FinishWithOptions(opentracing.FinishOptions{FinishTime: trace.FinishTime})
+		span.End(tracing.WithEndTime(trace.FinishTime))
 
 		return ctx
 	})

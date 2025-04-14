@@ -239,7 +239,7 @@ func (c *ProcessCache) getOrCreateProcess(
 	defer c.reportCacheMembers()
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, spanName, nil)
-	defer span.Finish()
+	defer span.End()
 
 	cacheKey, isCacheable := newCacheKey(fmt.Sprintf("%d", roundToNearestFiveMinute(time.Now())), repo)
 
@@ -252,14 +252,14 @@ func (c *ProcessCache) getOrCreateProcess(
 
 		if entry, ok := processes.Checkout(cacheKey); ok {
 			c.catfileCacheCounter.WithLabelValues("hit").Inc()
-			span.SetTag("hit", true)
+			span.SetAttributes(tracing.AttributeBool("hit", true))
 			return entry.value, func() {
 				c.returnToCache(processes, cacheKey, entry.value, entry.cancel)
 			}, nil
 		}
 
 		c.catfileCacheCounter.WithLabelValues("miss").Inc()
-		span.SetTag("hit", false)
+		span.SetAttributes(tracing.AttributeBool("hit", false))
 
 		// When cache misses, a new process is created. This process may be re-used later.
 		// In that case, the lifecycle of the process is stretched across multiple

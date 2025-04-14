@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/opentracing/opentracing-go"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/command/commandcounter"
@@ -23,6 +22,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/tracing"
 	labkittracing "gitlab.com/gitlab-org/labkit/tracing"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var (
@@ -152,7 +152,7 @@ type Command struct {
 
 	finalizers []func(context.Context, *Command)
 
-	span opentracing.Span
+	span trace.Span
 
 	metricsCmd    string
 	metricsSubCmd string
@@ -641,22 +641,22 @@ func (c *Command) logProcessComplete() {
 		contextSwitchesTotal.WithLabelValues(service, method, cmdName, c.metricsSubCmd, "nonvoluntary", c.cmdGitVersion, c.refBackend).Add(float64(rusage.Nivcsw))
 	}
 
-	c.span.SetTag("pid", cmd.ProcessState.Pid())
-	c.span.SetTag("exit_code", exitCode)
-	c.span.SetTag("system_time_ms", systemTime.Milliseconds())
-	c.span.SetTag("user_time_ms", userTime.Milliseconds())
-	c.span.SetTag("real_time_ms", realTime.Milliseconds())
+	c.span.SetAttributes(tracing.AttributeInt("pid", cmd.ProcessState.Pid()))
+	c.span.SetAttributes(tracing.AttributeInt("exit_code", exitCode))
+	c.span.SetAttributes(tracing.AttributeInt("system_time_ms", int(systemTime.Milliseconds())))
+	c.span.SetAttributes(tracing.AttributeInt("user_time_ms", int(userTime.Milliseconds())))
+	c.span.SetAttributes(tracing.AttributeInt("real_time_ms", int(realTime.Milliseconds())))
 	if ok {
-		c.span.SetTag("maxrss", rusage.Maxrss)
-		c.span.SetTag("inblock", rusage.Inblock)
-		c.span.SetTag("oublock", rusage.Oublock)
-		c.span.SetTag("minflt", rusage.Minflt)
-		c.span.SetTag("majflt", rusage.Majflt)
+		c.span.SetAttributes(tracing.AttributeInt("maxrss", int(rusage.Maxrss)))
+		c.span.SetAttributes(tracing.AttributeInt("inblock", int(rusage.Inblock)))
+		c.span.SetAttributes(tracing.AttributeInt("oublock", int(rusage.Oublock)))
+		c.span.SetAttributes(tracing.AttributeInt("minflt", int(rusage.Minflt)))
+		c.span.SetAttributes(tracing.AttributeInt("majflt", int(rusage.Majflt)))
 	}
 	if c.cgroupPath != "" {
-		c.span.SetTag("cgroup_path", c.cgroupPath)
+		c.span.SetAttributes(tracing.AttributeString("cgroup_path", c.cgroupPath))
 	}
-	c.span.Finish()
+	c.span.End()
 }
 
 // Args is an accessor for the command arguments

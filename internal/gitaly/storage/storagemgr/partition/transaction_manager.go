@@ -298,9 +298,11 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 	}
 
 	span, _ := tracing.StartSpanIfHasParent(ctx, "transaction.Begin", nil)
-	span.SetTag("write", opts.Write)
-	span.SetTag("relativePath", relativePath)
-	defer span.Finish()
+	span.SetAttributes(
+		tracing.AttributeBool("write", opts.Write),
+		tracing.AttributeString("relativePath", relativePath),
+	)
+	defer span.End()
 
 	mgr.mutex.Lock()
 
@@ -325,7 +327,7 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 
 	mgr.mutex.Unlock()
 
-	span.SetTag("snapshotLSN", txn.snapshotLSN)
+	span.SetAttributes(tracing.AttributeString("snapshotLSN", txn.snapshotLSN.String()))
 
 	txn.finish = func(admitted bool) error {
 		defer trace.StartRegion(ctx, "finish transaction").End()
@@ -1085,7 +1087,7 @@ type resultChannel chan error
 // commit queues the transaction for processing and returns once the result has been determined.
 func (mgr *TransactionManager) commit(ctx context.Context, transaction *Transaction) error {
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.Commit", nil)
-	defer span.Finish()
+	defer span.End()
 
 	transaction.result = make(resultChannel, 1)
 
@@ -1253,7 +1255,7 @@ func (txn *Transaction) referenceUpdatesToProto() []*gitalypb.LogEntry_Reference
 // complete state and stages it into the transaction for committing.
 func (mgr *TransactionManager) stageRepositoryCreation(ctx context.Context, transaction *Transaction) error {
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.stageRepositoryCreation", nil)
-	defer span.Finish()
+	defer span.End()
 
 	objectHash, err := transaction.snapshotRepository.ObjectHash(ctx)
 	if err != nil {
@@ -1292,7 +1294,7 @@ func (mgr *TransactionManager) setupStagingRepository(ctx context.Context, trans
 	defer trace.StartRegion(ctx, "setupStagingRepository").End()
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.setupStagingRepository", nil)
-	defer span.Finish()
+	defer span.End()
 
 	if transaction.stagingSnapshot != nil {
 		return nil, errors.New("staging snapshot already setup")
@@ -1344,7 +1346,7 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.packObjects", nil)
-	defer span.Finish()
+	defer span.End()
 
 	// We want to only pack the objects that are present in the quarantine as they are potentially
 	// new. Disable the alternate, which is the repository's original object directory, so that we'll
@@ -1504,7 +1506,7 @@ func (mgr *TransactionManager) prepareHousekeeping(ctx context.Context, transact
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.prepareHousekeeping", nil)
-	defer span.Finish()
+	defer span.End()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("total", "prepare")
 	defer finishTimer()
@@ -1531,7 +1533,7 @@ func (mgr *TransactionManager) preparePackRefs(ctx context.Context, transaction 
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.preparePackRefs", nil)
-	defer span.Finish()
+	defer span.End()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("pack-refs", "prepare")
 	defer finishTimer()
@@ -1725,7 +1727,7 @@ func (mgr *TransactionManager) prepareRepacking(ctx context.Context, transaction
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.prepareRepacking", nil)
-	defer span.Finish()
+	defer span.End()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("repack", "prepare")
 	defer finishTimer()
@@ -1898,7 +1900,7 @@ func (mgr *TransactionManager) prepareCommitGraphs(ctx context.Context, transact
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.prepareCommitGraphs", nil)
-	defer span.Finish()
+	defer span.End()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("commit-graph", "prepare")
 	defer finishTimer()
@@ -2084,7 +2086,7 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.processTransaction", nil)
-	defer span.Finish()
+	defer span.End()
 
 	transaction.result <- func() (commitErr error) {
 		var zeroOID git.ObjectID
@@ -2461,7 +2463,7 @@ func (mgr *TransactionManager) verifyReferences(ctx context.Context, transaction
 	}
 
 	span, _ := tracing.StartSpanIfHasParent(ctx, "transaction.verifyReferences", nil)
-	defer span.Finish()
+	defer span.End()
 
 	stagingRepository, err := mgr.setupStagingRepository(ctx, transaction)
 	if err != nil {
@@ -2597,7 +2599,7 @@ func (mgr *TransactionManager) verifyHousekeeping(ctx context.Context, transacti
 	defer trace.StartRegion(ctx, "verifyHousekeeping").End()
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.verifyHousekeeping", nil)
-	defer span.Finish()
+	defer span.End()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("total", "verify")
 	defer finishTimer()
@@ -2825,7 +2827,7 @@ func (mgr *TransactionManager) verifyPackRefs(ctx context.Context, transaction *
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.verifyPackRefs", nil)
-	defer span.Finish()
+	defer span.End()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("pack-refs", "verify")
 	defer finishTimer()
@@ -2872,7 +2874,7 @@ func (mgr *TransactionManager) verifyRepacking(ctx context.Context, transaction 
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.verifyRepacking", nil)
-	defer span.Finish()
+	defer span.End()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("repack", "verify")
 	defer finishTimer()

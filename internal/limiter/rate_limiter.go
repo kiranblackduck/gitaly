@@ -37,7 +37,7 @@ func (r *RateLimiter) Limit(ctx context.Context, lockKey string, f LimitedFunc) 
 		"limiter.RateLimiterLimit",
 		tracing.Tags{"key": lockKey},
 	)
-	defer span.Finish()
+	defer span.End()
 
 	limiter, _ := r.limitersByKey.LoadOrStore(
 		lockKey,

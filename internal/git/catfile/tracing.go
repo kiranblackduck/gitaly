@@ -4,13 +4,13 @@ import (
 	"context"
 	"sync"
 
-	"github.com/opentracing/opentracing-go"
 	"github.com/prometheus/client_golang/prometheus"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/tracing"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 type trace struct {
-	span    opentracing.Span
+	span    oteltrace.Span
 	counter *prometheus.CounterVec
 
 	requestsLock sync.Mutex
@@ -25,7 +25,7 @@ func startTrace(
 	counter *prometheus.CounterVec,
 	methodName string,
 ) *trace {
-	var span opentracing.Span
+	var span oteltrace.Span
 	if methodName == "" {
 		span = &tracing.NoopSpan{}
 	} else {
@@ -62,11 +62,11 @@ func (t *trace) finish() {
 			continue
 		}
 
-		t.span.SetTag(requestType, requestCount)
+		t.span.SetAttributes(tracing.AttributeInt(requestType, requestCount))
 		if t.counter != nil {
 			t.counter.WithLabelValues(requestType).Add(float64(requestCount))
 		}
 	}
 
-	t.span.Finish()
+	t.span.End()
 }
