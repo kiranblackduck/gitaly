@@ -201,32 +201,11 @@ func (rc *recoveryContext) printPartitionStatus(ctx context.Context, partitionID
 		}
 	}
 
-	entries := rc.logEntryStore.Query(backup.PartitionInfo{
-		PartitionID: partitionID,
-		StorageName: rc.storageName,
-	}, appliedLSN+1)
-
-	var lastLSN storage.LSN
-	discontinuity := false
-	for entries.Next(ctx) {
-		currentLSN := entries.LSN()
-
-		// First iteration
-		if lastLSN == storage.LSN(0) {
-			lastLSN = currentLSN
-			continue
-		}
-
-		if currentLSN != lastLSN+1 {
-			// We've found a gap
-			discontinuity = true
-			break
-		}
-
-		lastLSN = currentLSN
+	lastLSN, discontinuity, err := rc.queryLogEntries(ctx, partitionID, appliedLSN)
+	if err != nil {
+		return fmt.Errorf("count archived log entries: %w", err)
 	}
-
-	if lastLSN == storage.LSN(0) {
+	if lastLSN == appliedLSN {
 		buffer.WriteString("Available WAL backup entries: No entries found\n")
 	} else {
 		buffer.WriteString(fmt.Sprintf("Available WAL backup entries: up to LSN: %s\n", lastLSN.String()))
@@ -236,10 +215,6 @@ func (rc *recoveryContext) printPartitionStatus(ctx context.Context, partitionID
 	}
 
 	_, _ = buffer.WriteTo(rc.cmd.Writer)
-
-	if err := entries.Err(); err != nil {
-		return fmt.Errorf("query log entry store: %w", err)
-	}
 
 	return nil
 }
@@ -654,6 +629,43 @@ func parsePartitionID(id *storage.PartitionID, value string) error {
 	*id = storage.PartitionID(parsedID)
 
 	return nil
+}
+
+func (rc *recoveryContext) queryLogEntries(ctx context.Context, partitionID storage.PartitionID, appliedLSN storage.LSN) (storage.LSN, bool, error) {
+	entries := rc.logEntryStore.Query(backup.PartitionInfo{
+		PartitionID: partitionID,
+		StorageName: rc.storageName,
+	}, appliedLSN+1)
+
+	var lastLSN storage.LSN
+	discontinuity := false
+	for entries.Next(ctx) {
+		currentLSN := entries.LSN()
+
+		// First iteration
+		if lastLSN == storage.LSN(0) {
+			lastLSN = currentLSN
+			continue
+		}
+
+		if currentLSN != lastLSN+1 {
+			// We've found a gap
+			discontinuity = true
+			break
+		}
+
+		lastLSN = currentLSN
+	}
+
+	if err := entries.Err(); err != nil {
+		return 0, false, fmt.Errorf("query log entry store: %w", err)
+	}
+
+	if lastLSN == storage.LSN(0) {
+		lastLSN = appliedLSN
+	}
+
+	return lastLSN, discontinuity, nil
 }
 
 func (rc *recoveryContext) Cleanup() error {
