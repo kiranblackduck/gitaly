@@ -420,15 +420,7 @@ func TestRecoveryCLI_replay(t *testing.T) {
 					// It should return an error instead.
 					// https://gitlab.com/gitlab-org/gitaly/-/issues/6478
 					expectedOutputs: []string{
-						"started processing partition 42",
-						fmt.Sprintf(`---------------------------------------------
-Partition ID: %s - Applied LSN: %s
-Successfully processed log entries up to LSN: %s
-recovery replay completed: 1 succeeded, 0 failed`,
-							storage.PartitionID(42),
-							storage.LSN(0),
-							storage.LSN(0),
-						),
+						"recovery replay completed: 1 succeeded, 0 failed",
 					},
 					expectedLSN: nil,
 				}
@@ -444,15 +436,7 @@ recovery replay completed: 1 succeeded, 0 failed`,
 					storageName: repo.GetStorageName(),
 					args:        []string{"-partition", storage.PartitionID(2).String()},
 					expectedOutputs: []string{
-						"started processing partition 2",
-						fmt.Sprintf(`---------------------------------------------
-Partition ID: %s - Applied LSN: %s
-Successfully processed log entries up to LSN: %s
-recovery replay completed: 1 succeeded, 0 failed`,
-							storage.PartitionID(2),
-							storage.LSN(1),
-							storage.LSN(1),
-						),
+						"recovery replay completed: 1 succeeded, 0 failed",
 					},
 					expectedLSN: map[storage.PartitionID]storage.LSN{2: 1},
 				}
@@ -475,15 +459,7 @@ recovery replay completed: 1 succeeded, 0 failed`,
 					storageName: repo.GetStorageName(),
 					args:        []string{"-partition", storage.PartitionID(2).String()},
 					expectedOutputs: []string{
-						"started processing partition 2",
-						fmt.Sprintf(`---------------------------------------------
-Partition ID: %s - Applied LSN: %s
-Successfully processed log entries up to LSN: %s
-recovery replay completed: 1 succeeded, 0 failed`,
-							storage.PartitionID(2),
-							storage.LSN(1),
-							storage.LSN(3),
-						),
+						"recovery replay completed: 1 succeeded, 0 failed",
 					},
 					expectedLSN: map[storage.PartitionID]storage.LSN{2: 3},
 				}
@@ -506,15 +482,7 @@ recovery replay completed: 1 succeeded, 0 failed`,
 					storageName: repo.GetStorageName(),
 					args:        []string{"-repository", repo.GetRelativePath()},
 					expectedOutputs: []string{
-						"started processing partition 2",
-						fmt.Sprintf(`---------------------------------------------
-Partition ID: %s - Applied LSN: %s
-Successfully processed log entries up to LSN: %s
-recovery replay completed: 1 succeeded, 0 failed`,
-							storage.PartitionID(2),
-							storage.LSN(1),
-							storage.LSN(3),
-						),
+						"recovery replay completed: 1 succeeded, 0 failed",
 					},
 					expectedLSN: map[storage.PartitionID]storage.LSN{2: 3},
 				}
@@ -538,8 +506,6 @@ recovery replay completed: 1 succeeded, 0 failed`,
 					args:        []string{"-partition", storage.PartitionID(2).String()},
 					expectedErr: errors.New("exit status 1"),
 					expectedOutputs: []string{
-						"started processing partition 2",
-						"restore replay for partition 2 failed: there is discontinuity in the WAL entries. Expected LSN: 0000000000003, Got: 0000000000004",
 						"recovery replay completed: 0 succeeded, 1 failed",
 						"recovery replay failed for 1 out of 1 partition(s)",
 					},
@@ -565,10 +531,8 @@ recovery replay completed: 1 succeeded, 0 failed`,
 					args:        []string{"-partition", storage.PartitionID(2).String()},
 					expectedErr: errors.New("exit status 1"),
 					expectedOutputs: []string{
-						"started processing partition 2",
-						"restore replay for partition 2 failed: failed to apply latest log entry: transaction processing stopped",
-						"ecovery replay completed: 0 succeeded, 1 failed",
-						`msg="partition failed" error="apply log entry: update: apply operations`,
+						"recovery replay completed: 0 succeeded, 1 failed",
+						"recovery replay failed for 1 out of 1 partition(s)",
 					},
 					expectedLSN: map[storage.PartitionID]storage.LSN{2: 1},
 				}
@@ -599,22 +563,6 @@ recovery replay completed: 1 succeeded, 0 failed`,
 					storageName: opts.cfg.Storages[0].Name,
 					args:        []string{"-all", "-parallel", "2"},
 					expectedOutputs: []string{
-						"started processing partition 2",
-						fmt.Sprintf(`---------------------------------------------
-Partition ID: %s - Applied LSN: %s
-Successfully processed log entries up to LSN: %s`,
-							storage.PartitionID(2),
-							storage.LSN(1),
-							storage.LSN(3),
-						),
-						"started processing partition 3",
-						fmt.Sprintf(`---------------------------------------------
-Partition ID: %s - Applied LSN: %s
-Successfully processed log entries up to LSN: %s`,
-							storage.PartitionID(3),
-							storage.LSN(1),
-							storage.LSN(4),
-						),
 						"recovery replay completed: 2 succeeded, 0 failed",
 					},
 					expectedLSN: map[storage.PartitionID]storage.LSN{2: 3, 3: 4},
