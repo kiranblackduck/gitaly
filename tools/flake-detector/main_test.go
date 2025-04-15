@@ -128,3 +128,45 @@ func TestReporter_Get(t *testing.T) {
 		URL: "https://gitlab.com/gitlab-org/gitaly/-/issues/6689",
 	}, resp)
 }
+
+func TestReporter_Create(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		require.Equal(t, http.MethodPost, req.Method)
+
+		q := req.URL.Query()
+
+		require.Equal(t, "[Flaky Test] TestLogManager_PruneLogEntries/trigger_log_entry_pruning_concurrently", q.Get("title"))
+		require.Equal(t, "type::maintenance,maintenance::pipelines,group::gitaly,~failure::flaky-test,~priority::1,~workflow::ready for development", q.Get("labels"))
+		require.Equal(t, `
+## Steps
+
+- [ ] Additional information about the failure has been recorded.
+- [ ] This issue has been assigned the current milestone.
+- [ ] Flaky test has been quarantined with testhelper.SkipQuarantinedTest
+- [ ] Flaky test has been fixed and quarantine removed.
+`, q.Get("description"))
+
+		require.NotEmpty(t, req.Header.Get("PRIVATE-TOKEN"))
+
+		body, err := os.ReadFile("./testdata/issue_response.json")
+		require.NoError(t, err)
+
+		res.Write(body)
+	}))
+
+	require.NoError(t, os.Setenv("GITALY_TOOLS_FLAKE_DETECTOR_PAT", "nope"))
+	defer os.Unsetenv("GITALY_TOOLS_FLAKE_DETECTOR_PAT")
+
+	r, err := NewReporter()
+	require.NoError(t, err)
+
+	r.WithBaseURL(ts.URL)
+
+	resp, err := r.Create(FlakyTest{TestName: "TestLogManager_PruneLogEntries/trigger_log_entry_pruning_concurrently"})
+	require.NoError(t, err)
+
+	require.EqualValues(t, Issue{
+		IID: 6689,
+		URL: "https://gitlab.com/gitlab-org/gitaly/-/issues/6689",
+	}, resp)
+}
