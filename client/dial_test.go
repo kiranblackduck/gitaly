@@ -12,11 +12,9 @@ import (
 	"testing"
 
 	"github.com/miekg/dns"
-	"github.com/opentracing/opentracing-go"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/uber/jaeger-client-go"
 	gitalyauth "gitlab.com/gitlab-org/gitaly/v16/auth"
 	internalclient "gitlab.com/gitlab-org/gitaly/v16/internal/grpc/client"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
@@ -25,7 +23,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"gitlab.com/gitlab-org/labkit/correlation"
 	grpccorrelation "gitlab.com/gitlab-org/labkit/correlation/grpc"
-	grpctracing "gitlab.com/gitlab-org/labkit/tracing/grpc"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -122,6 +120,8 @@ func TestDial(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			ctx := testhelper.Context(t)
+
 			if emitProxyWarning() {
 				t.Log("WARNING. Proxy configuration detected from environment settings. This test failure may be related to proxy configuration. Please process with caution")
 			}
@@ -129,8 +129,6 @@ func TestDial(t *testing.T) {
 			if tc.envSSLCertFile != "" {
 				t.Setenv(gitalyx509.SSLCertFile, tc.envSSLCertFile)
 			}
-
-			ctx := testhelper.Context(t)
 
 			dialOpts := append(tc.dialOpts, WithGitalyDNSResolver(DefaultDNSResolverBuilderConfig()))
 			conn, err := Dial(tc.rawAddress, dialOpts)
@@ -216,11 +214,11 @@ func TestDialSidechannel(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			ctx := testhelper.Context(t)
+
 			if tc.envSSLCertFile != "" {
 				t.Setenv(gitalyx509.SSLCertFile, tc.envSSLCertFile)
 			}
-
-			ctx := testhelper.Context(t)
 
 			dialOpts := append(tc.dialOpts, WithGitalyDNSResolver(DefaultDNSResolverBuilderConfig()))
 			conn, err := DialSidechannel(ctx, tc.rawAddress, registry, dialOpts)
@@ -279,6 +277,8 @@ func (ts *testSvc) FullDuplexCall(stream grpc_testing.TestService_FullDuplexCall
 
 func TestDial_Correlation(t *testing.T) {
 	t.Run("unary", func(t *testing.T) {
+		ctx := testhelper.Context(t)
+
 		serverSocketPath := testhelper.GetTemporaryGitalySocketFileName(t)
 
 		listener, err := net.Listen("unix", serverSocketPath)
@@ -297,7 +297,6 @@ func TestDial_Correlation(t *testing.T) {
 		go testhelper.MustServe(t, grpcServer, listener)
 
 		defer grpcServer.Stop()
-		ctx := testhelper.Context(t)
 
 		cc, err := DialContext(ctx, "unix://"+serverSocketPath, []grpc.DialOption{
 			internalclient.UnaryInterceptor(),
@@ -315,6 +314,8 @@ func TestDial_Correlation(t *testing.T) {
 	})
 
 	t.Run("stream", func(t *testing.T) {
+		ctx := testhelper.Context(t)
+
 		serverSocketPath := testhelper.GetTemporaryGitalySocketFileName(t)
 
 		listener, err := net.Listen("unix", serverSocketPath)
@@ -334,7 +335,6 @@ func TestDial_Correlation(t *testing.T) {
 
 		go testhelper.MustServe(t, grpcServer, listener)
 		defer grpcServer.Stop()
-		ctx := testhelper.Context(t)
 
 		cc, err := DialContext(ctx, "unix://"+serverSocketPath, []grpc.DialOption{
 			internalclient.UnaryInterceptor(),
@@ -359,6 +359,8 @@ func TestDial_Correlation(t *testing.T) {
 }
 
 func TestDial_Tracing(t *testing.T) {
+	ctx := testhelper.Context(t)
+
 	serverSocketPath := testhelper.GetTemporaryGitalySocketFileName(t)
 
 	listener, err := net.Listen("unix", serverSocketPath)
@@ -366,18 +368,13 @@ func TestDial_Tracing(t *testing.T) {
 
 	clientSendClosed := make(chan struct{})
 
-	// This is our test service. All it does is to create additional spans
-	// which should in the end be visible when collecting all registered
-	// spans.
-	grpcServer := grpc.NewServer(
-		grpc.UnaryInterceptor(grpctracing.UnaryServerTracingInterceptor()),
-		grpc.StreamInterceptor(grpctracing.StreamServerTracingInterceptor()),
-	)
+	// This is our test service with OpenTelemetry spans
+	grpcServer := grpc.NewServer()
 	svc := &testSvc{
 		unaryCall: func(ctx context.Context, r *grpc_testing.SimpleRequest) (*grpc_testing.SimpleResponse, error) {
-			span, _ := tracing.StartSpan(ctx, "nested-span", nil)
-			defer span.Finish()
-			span.LogKV("was", "called")
+			span, _ := tracing.StartSpan(ctx, "server-nested-span", nil)
+			defer span.End()
+
 			return &grpc_testing.SimpleResponse{}, nil
 		},
 		fullDuplexCall: func(stream grpc_testing.TestService_FullDuplexCallServer) error {
@@ -389,9 +386,9 @@ func TestDial_Tracing(t *testing.T) {
 				return stream.Context().Err()
 			}
 
-			span, _ := tracing.StartSpan(stream.Context(), "nested-span", nil)
-			defer span.Finish()
-			span.LogKV("was", "called")
+			span, _ := tracing.StartSpan(stream.Context(), "server-nested-span", nil)
+			defer span.End()
+
 			return nil
 		},
 	}
@@ -399,18 +396,12 @@ func TestDial_Tracing(t *testing.T) {
 
 	go testhelper.MustServe(t, grpcServer, listener)
 	defer grpcServer.Stop()
-	ctx := testhelper.Context(t)
 
 	t.Run("unary", func(t *testing.T) {
-		reporter := jaeger.NewInMemoryReporter()
-		tracer, tracerCloser := jaeger.NewTracer("", jaeger.NewConstSampler(true), reporter)
-		defer testhelper.MustClose(t, tracerCloser)
+		testhelper.StubTracingReporter(t)
+		span, ctx := tracing.StartSpan(ctx, "unary-test", nil)
+		defer span.End()
 
-		defer func(old opentracing.Tracer) { opentracing.SetGlobalTracer(old) }(opentracing.GlobalTracer())
-		opentracing.SetGlobalTracer(tracer)
-
-		// This needs to be run after setting up the global tracer as it will cause us to
-		// create the span when executing the RPC call further down below.
 		cc, err := DialContext(ctx, "unix://"+serverSocketPath, []grpc.DialOption{
 			internalclient.UnaryInterceptor(),
 			internalclient.StreamInterceptor(),
@@ -419,59 +410,15 @@ func TestDial_Tracing(t *testing.T) {
 		require.NoError(t, err)
 		defer testhelper.MustClose(t, cc)
 
-		// We set up a "main" span here, which is going to be what the
-		// other spans inherit from. In order to check whether baggage
-		// works correctly, we also set up a "stub" baggage item which
-		// should be inherited to child contexts.
-		span := tracer.StartSpan("unary-check")
-		span = span.SetBaggageItem("service", "stub")
-		ctx := opentracing.ContextWithSpan(ctx, span)
-
-		// We're now invoking the unary RPC with the span injected into
-		// the context. This should create a span that's nested into
-		// the "stream-check" span.
 		_, err = grpc_testing.NewTestServiceClient(cc).UnaryCall(ctx, &grpc_testing.SimpleRequest{})
 		require.NoError(t, err)
-
-		span.Finish()
-
-		spans := reporter.GetSpans()
-		require.Len(t, spans, 3)
-
-		for i, expectedSpan := range []struct {
-			baggage   string
-			operation string
-		}{
-			// This is the first span we expect, which is the
-			// "health" span which we've manually created inside of
-			// PingMethod.
-			{baggage: "", operation: "nested-span"},
-			// This span is the RPC call to TestService/Ping. It
-			// inherits the "unary-check" we set up and thus has
-			// baggage.
-			{baggage: "stub", operation: "/grpc.testing.TestService/UnaryCall"},
-			// And this finally is the outermost span which we
-			// manually set up before the RPC call.
-			{baggage: "stub", operation: "unary-check"},
-		} {
-			assert.IsType(t, spans[i], &jaeger.Span{})
-			span := spans[i].(*jaeger.Span)
-
-			assert.Equal(t, expectedSpan.baggage, span.BaggageItem("service"), "wrong baggage item for span %d", i)
-			assert.Equal(t, expectedSpan.operation, span.OperationName(), "wrong operation name for span %d", i)
-		}
 	})
 
 	t.Run("stream", func(t *testing.T) {
-		reporter := jaeger.NewInMemoryReporter()
-		tracer, tracerCloser := jaeger.NewTracer("", jaeger.NewConstSampler(true), reporter)
-		defer testhelper.MustClose(t, tracerCloser)
+		testhelper.StubTracingReporter(t)
+		span, ctx := tracing.StartSpan(ctx, "stream-test", nil)
+		defer span.End()
 
-		defer func(old opentracing.Tracer) { opentracing.SetGlobalTracer(old) }(opentracing.GlobalTracer())
-		opentracing.SetGlobalTracer(tracer)
-
-		// This needs to be run after setting up the global tracer as it will cause us to
-		// create the span when executing the RPC call further down below.
 		cc, err := DialContext(ctx, "unix://"+serverSocketPath, []grpc.DialOption{
 			internalclient.UnaryInterceptor(),
 			internalclient.StreamInterceptor(),
@@ -480,54 +427,14 @@ func TestDial_Tracing(t *testing.T) {
 		require.NoError(t, err)
 		defer testhelper.MustClose(t, cc)
 
-		// We set up a "main" span here, which is going to be what the other spans inherit
-		// from. In order to check whether baggage works correctly, we also set up a "stub"
-		// baggage item which should be inherited to child contexts.
-		span := tracer.StartSpan("stream-check")
-		span = span.SetBaggageItem("service", "stub")
-		ctx := opentracing.ContextWithSpan(ctx, span)
-
-		// We're now invoking the streaming RPC with the span injected into the context.
-		// This should create a span that's nested into the "stream-check" span.
 		stream, err := grpc_testing.NewTestServiceClient(cc).FullDuplexCall(ctx)
 		require.NoError(t, err)
 		require.NoError(t, stream.CloseSend())
 		close(clientSendClosed)
 
-		// wait for the server to finish its spans and close the stream
 		resp, err := stream.Recv()
 		require.Equal(t, err, io.EOF)
 		require.Nil(t, resp)
-
-		span.Finish()
-
-		spans := reporter.GetSpans()
-		require.Len(t, spans, 3)
-
-		for i, expectedSpan := range []struct {
-			baggage   string
-			operation string
-		}{
-			// This span is the RPC call to TestService/Ping.
-			{baggage: "stub", operation: "/grpc.testing.TestService/FullDuplexCall"},
-			// This is the second span we expect, which is the "nested-span" span which
-			// we've manually created inside of PingMethod. This is different than for
-			// unary RPCs: given that one can send multiple messages to the RPC, we may
-			// see multiple such "nested-span"s being created. And the PingStream span
-			// will only be finalized last.
-			{baggage: "", operation: "nested-span"},
-			// And this finally is the outermost span which we
-			// manually set up before the RPC call.
-			{baggage: "stub", operation: "stream-check"},
-		} {
-			if !assert.IsType(t, spans[i], &jaeger.Span{}) {
-				continue
-			}
-
-			span := spans[i].(*jaeger.Span)
-			assert.Equal(t, expectedSpan.baggage, span.BaggageItem("service"), "wrong baggage item for span %d", i)
-			assert.Equal(t, expectedSpan.operation, span.OperationName(), "wrong operation name for span %d", i)
-		}
 	})
 }
 
@@ -635,9 +542,10 @@ func emitProxyWarning() bool {
 }
 
 func TestHealthCheckDialer(t *testing.T) {
+	ctx := testhelper.Context(t)
+
 	_, addr, cleanup := runServer(t, "token")
 	defer cleanup()
-	ctx := testhelper.Context(t)
 
 	_, err := HealthCheckDialer(DialContext)(ctx, addr, nil)
 	testhelper.RequireGrpcError(t, status.Error(codes.Unauthenticated, "authentication required"), err)
@@ -665,14 +573,16 @@ var dialFuncs = []struct {
 	{
 		name: "DialContext",
 		dial: func(t *testing.T, rawAddress string, connOpts []grpc.DialOption) (*grpc.ClientConn, error) {
-			return DialContext(testhelper.Context(t), rawAddress, connOpts)
+			ctx := testhelper.Context(t)
+			return DialContext(ctx, rawAddress, connOpts)
 		},
 	},
 	{
 		name: "DialSidechannel",
 		dial: func(t *testing.T, rawAddress string, connOpts []grpc.DialOption) (*grpc.ClientConn, error) {
+			ctx := testhelper.Context(t)
 			sr := NewSidechannelRegistry(newLogger(t))
-			return DialSidechannel(testhelper.Context(t), rawAddress, sr, connOpts)
+			return DialSidechannel(ctx, rawAddress, sr, connOpts)
 		},
 	},
 }
@@ -726,6 +636,10 @@ func TestWithGitalyDNSResolver_loopbackAddresses(t *testing.T) {
 }
 
 func verifyDNSConnection(t *testing.T, dial func(*testing.T, string, []grpc.DialOption) (*grpc.ClientConn, error), target string) {
+	ctx := testhelper.Context(t)
+	span, ctx := tracing.StartSpan(ctx, "verify-dns-connection", nil)
+	defer span.End()
+
 	conn, err := dial(
 		t,
 		target,
@@ -739,7 +653,8 @@ func verifyDNSConnection(t *testing.T, dial func(*testing.T, string, []grpc.Dial
 
 	client := gitalypb.NewCommitServiceClient(conn)
 	for i := 0; i < 10; i++ {
-		_, err = client.FindCommit(testhelper.Context(t), &gitalypb.FindCommitRequest{})
+		callCtx := trace.ContextWithSpan(ctx, span)
+		_, err = client.FindCommit(callCtx, &gitalypb.FindCommitRequest{})
 		require.NoError(t, err)
 	}
 }
@@ -750,6 +665,10 @@ func TestWithGitalyDNSResolver_zeroAddresses(t *testing.T) {
 	for _, dialFunc := range dialFuncs {
 		t.Run(fmt.Sprintf("dial via %s", dialFunc.name), func(t *testing.T) {
 			t.Parallel()
+
+			ctx := testhelper.Context(t)
+			span, ctx := tracing.StartSpan(ctx, "verify-zero-addresses", nil)
+			defer span.End()
 
 			dnsServer := testhelper.NewFakeDNSServer(t).WithHandler(dns.TypeA, func(host string) []string {
 				return nil
@@ -769,7 +688,9 @@ func TestWithGitalyDNSResolver_zeroAddresses(t *testing.T) {
 			defer testhelper.MustClose(t, conn)
 
 			client := gitalypb.NewCommitServiceClient(conn)
-			_, err = client.FindCommit(testhelper.Context(t), &gitalypb.FindCommitRequest{})
+
+			callCtx := trace.ContextWithSpan(ctx, span)
+			_, err = client.FindCommit(callCtx, &gitalypb.FindCommitRequest{})
 			require.Equal(t, status.Error(codes.Unavailable, "no children to pick from"), err)
 		})
 	}

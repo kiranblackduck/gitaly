@@ -39,7 +39,7 @@ func (tef *TreeEntryFinder) FindByRevisionAndPath(ctx context.Context, revision,
 		"catfile.FindByRevisionAndPatch",
 		tracing.Tags{"revision": revision, "path": path},
 	)
-	defer span.Finish()
+	defer span.End()
 
 	dir := pathPkg.Dir(path)
 	cacheKey := revisionPath{revision: revision, path: dir}
@@ -123,7 +123,7 @@ func TreeEntries(
 		"catfile.TreeEntries",
 		tracing.Tags{"revision": revision, "path": path},
 	)
-	defer span.Finish()
+	defer span.End()
 
 	if path == "." {
 		path = ""

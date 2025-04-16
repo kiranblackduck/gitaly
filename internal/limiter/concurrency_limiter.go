@@ -199,7 +199,7 @@ func (c *ConcurrencyLimiter) Limit(ctx context.Context, limitingKey string, f Li
 		"limiter.ConcurrencyLimiter.Limit",
 		tracing.Tags{"key": limitingKey},
 	)
-	defer span.Finish()
+	defer span.End()
 
 	if c.currentLimit() <= 0 {
 		return f()

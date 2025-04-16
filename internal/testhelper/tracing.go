@@ -1,17 +1,20 @@
 package testhelper
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
 
-	"github.com/opentracing/opentracing-go"
 	"github.com/stretchr/testify/require"
-	"github.com/uber/jaeger-client-go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type stubTracingReporterConfig struct {
-	sampler jaeger.Sampler
+	sampler trace.Sampler
 }
 
 // StubTracingReporterOption is a function that modifies the config of stubbed tracing reporter
@@ -20,30 +23,40 @@ type StubTracingReporterOption func(*stubTracingReporterConfig)
 // NeverSampled is an option that makes the stubbed tracer never sample spans
 func NeverSampled() StubTracingReporterOption {
 	return func(conf *stubTracingReporterConfig) {
-		conf.sampler = jaeger.NewConstSampler(false)
+		conf.sampler = trace.NeverSample()
 	}
 }
 
-// StubTracingReporter stubs the distributed tracing's global tracer. It returns a reporter that
-// records all generated spans along the way. The data is cleaned up afterward after the test is
-// done. As there is only one global tracer, this stub is not safe to run in parallel.
-func StubTracingReporter(t *testing.T, opts ...StubTracingReporterOption) (*jaeger.InMemoryReporter, func()) {
+// StubTracingReporter stubs the distributed tracing's global tracer provider.
+// It returns an in-memory exporter that records all generated spans along the way.
+// The data is cleaned up afterward after the test is done.
+func StubTracingReporter(t *testing.T, opts ...StubTracingReporterOption) (*tracetest.InMemoryExporter, func()) {
 	conf := &stubTracingReporterConfig{
-		jaeger.NewConstSampler(true),
+		sampler: trace.AlwaysSample(),
 	}
 	for _, opt := range opts {
 		opt(conf)
 	}
 
-	reporter := jaeger.NewInMemoryReporter()
-	tracer, tracerCloser := jaeger.NewTracer("", conf.sampler, reporter)
+	exporter := tracetest.NewInMemoryExporter()
 
-	old := opentracing.GlobalTracer()
-	opentracing.SetGlobalTracer(tracer)
+	tp := trace.NewTracerProvider(
+		trace.WithSampler(conf.sampler),
+		trace.WithSyncer(exporter),
+	)
+	oldProvider := otel.GetTracerProvider()
+	oldPropagator := otel.GetTextMapPropagator()
 
-	return reporter, func() {
-		MustClose(t, tracerCloser)
-		opentracing.SetGlobalTracer(old)
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
+
+	return exporter, func() {
+		require.NoError(t, tp.Shutdown(context.Background()))
+		otel.SetTracerProvider(oldProvider)
+		otel.SetTextMapPropagator(oldPropagator)
 	}
 }
 
@@ -60,25 +73,19 @@ type Span struct {
 }
 
 // ReportedSpans function converts the spans that were captured by the stubbed reporter into an
-// assertable data structure. Initially, the collected traces are represented using opentracing's
-// Span interface. However, this interface is not suitable for testing purposes. Therefore, we must
-// cast them to a Jaeger Span, which contains a lot of information that is not relevant to testing.
-// The new span struct that is created contains only essential and safe-for-testing fields
-func ReportedSpans(t *testing.T, reporter *jaeger.InMemoryReporter) []*Span {
+// assertable data structure.
+func ReportedSpans(t *testing.T, exporter *tracetest.InMemoryExporter) []*Span {
 	var reportedSpans []*Span
-	for _, span := range reporter.GetSpans() {
-		jaegerSpan, ok := span.(*jaeger.Span)
-		require.Truef(t, ok, "stubbed span must be a Jaeger span")
-
+	for _, sdkSpan := range exporter.GetSpans() {
 		reportedSpan := &Span{
-			Operation: jaegerSpan.OperationName(),
-			StartTime: jaegerSpan.StartTime(),
-			Duration:  jaegerSpan.Duration(),
+			Operation: sdkSpan.Name,
+			StartTime: sdkSpan.StartTime,
+			Duration:  sdkSpan.EndTime.Sub(sdkSpan.StartTime),
 			Tags:      map[string]string{},
 		}
 
-		for key, value := range jaegerSpan.Tags() {
-			reportedSpan.Tags[key] = fmt.Sprintf("%s", value)
+		for _, attr := range sdkSpan.Attributes {
+			reportedSpan.Tags[string(attr.Key)] = fmt.Sprintf("%v", attr.Value.AsInterface())
 		}
 		reportedSpans = append(reportedSpans, reportedSpan)
 	}

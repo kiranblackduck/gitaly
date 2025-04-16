@@ -17,7 +17,7 @@ import (
 // actual tag object. We want to use the tagName found in refs/tags
 func GetTag(ctx context.Context, objectReader ObjectContentReader, tagID git.Revision, tagName string) (*gitalypb.Tag, error) {
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "catfile.GetTag", tracing.Tags{"tagName": tagName})
-	defer span.Finish()
+	defer span.End()
 
 	object, err := objectReader.Object(ctx, tagID)
 	if err != nil {

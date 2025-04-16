@@ -186,7 +186,7 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 	beganRun := time.Now()
 
 	bootstrapSpan, ctx := tracing.StartSpan(ctx, "gitaly-bootstrap", nil)
-	defer bootstrapSpan.Finish()
+	defer bootstrapSpan.End()
 
 	if cfg.RuntimeDir != "" {
 		if err := config.PruneOldGitalyProcessDirectories(logger, cfg.RuntimeDir); err != nil {
@@ -710,7 +710,7 @@ func run(appCtx *cli.Context, cfg config.Cfg, logger log.Logger) error {
 	if err := b.Start(); err != nil {
 		return fmt.Errorf("unable to start the bootstrap: %w", err)
 	}
-	bootstrapSpan.Finish()
+	bootstrapSpan.End()
 	// There are a few goroutines running async tasks that may still be in progress (i.e. preloading the license
 	// database), but this is a close enough indication of startup latency.
 	logger.WithField("duration_ms", time.Since(beganRun).Milliseconds()).Info("Started Gitaly")

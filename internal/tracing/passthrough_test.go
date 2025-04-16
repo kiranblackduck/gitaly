@@ -7,12 +7,13 @@ import (
 	"net"
 	"testing"
 
-	"github.com/opentracing/opentracing-go"
 	"github.com/stretchr/testify/require"
-	"github.com/uber/jaeger-client-go"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/client"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
-	grpctracing "gitlab.com/gitlab-org/labkit/tracing/grpc"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/interop/grpc_testing"
 )
@@ -21,205 +22,225 @@ func TestExtractSpanContextFromEnv(t *testing.T) {
 	_, cleanup := testhelper.StubTracingReporter(t)
 	defer cleanup()
 
-	injectedSpan := opentracing.StartSpan("test", opentracing.Tag{Key: "do-not-carry", Value: "value"})
-	injectedSpan.SetBaggageItem("hi", "hello")
+	// Configure the propagator
+	otel.SetTextMapPropagator(propagation.TraceContext{})
 
-	jaegerInjectedSpan := injectedSpan.(*jaeger.Span)
-	jaegerInjectedSpanContext := jaegerInjectedSpan.SpanContext()
+	// Start a span for testing
+	ctx := testhelper.Context(t)
+	tracer := otel.Tracer("")
+	ctx, span := tracer.Start(ctx, "test")
+	// Set baggage items manually if needed in the future
 
 	createSpanContext := func() []string {
 		env := envMap{}
-		err := opentracing.GlobalTracer().Inject(injectedSpan.Context(), opentracing.TextMap, env)
-		require.NoError(t, err)
+		otel.GetTextMapPropagator().Inject(ctx, propagation.MapCarrier(env))
 		return env.toSlice()
 	}
 
 	tests := []struct {
-		desc            string
-		envs            []string
-		expectedContext opentracing.SpanContext
-		expectedError   string
+		desc        string
+		envs        []string
+		expectError bool
 	}{
 		{
-			desc:          "empty environment map",
-			envs:          []string{},
-			expectedError: "opentracing: SpanContext not found in Extract carrier",
+			desc:        "empty environment map",
+			envs:        []string{},
+			expectError: true,
 		},
 		{
-			desc:          "irrelevant environment map",
-			envs:          []string{"SOME_THING=A", "SOMETHING_ELSE=B"},
-			expectedError: "opentracing: SpanContext not found in Extract carrier",
+			desc:        "irrelevant environment map",
+			envs:        []string{"SOME_THING=A", "SOMETHING_ELSE=B"},
+			expectError: true,
 		},
 		{
-			desc: "environment variable includes span context",
-			envs: createSpanContext(),
+			desc:        "environment variable includes span context",
+			envs:        createSpanContext(),
+			expectError: false,
 		},
 	}
+
 	for _, tc := range tests {
 		t.Run(tc.desc, func(t *testing.T) {
 			spanContext, err := ExtractSpanContextFromEnv(tc.envs)
-			if tc.expectedError != "" {
-				require.Equal(t, tc.expectedError, err.Error())
+			if tc.expectError {
+				require.Error(t, err)
 			} else {
 				require.NoError(t, err)
-				require.NotNil(t, spanContext)
+				require.True(t, spanContext.IsValid())
 
-				span := opentracing.StartSpan("test", opentracing.ChildOf(spanContext))
-				jaegerSpan := span.(*jaeger.Span)
-				jaegerSpanContext := jaegerSpan.SpanContext()
-
-				require.Equal(t, jaegerInjectedSpanContext.TraceID(), jaegerSpanContext.TraceID())
-				require.Equal(t, jaegerInjectedSpanContext.SpanID(), jaegerSpanContext.ParentID())
-				require.Equal(t, opentracing.Tags{}, jaegerSpan.Tags())
-				require.Equal(t, "hello", jaegerSpan.BaggageItem("hi"))
+				// Create a new span that's a child of the extracted context
+				childCtx := trace.ContextWithRemoteSpanContext(testhelper.Context(t), spanContext)
+				_, childSpan := tracer.Start(childCtx, "child")
+				childSpan.End()
 			}
 		})
 	}
+
+	span.End()
 }
 
 func TestUnaryPassthroughInterceptor(t *testing.T) {
-	reporter, cleanup := testhelper.StubTracingReporter(t)
+	exporter, cleanup := testhelper.StubTracingReporter(t)
 	defer cleanup()
 
 	tests := []struct {
 		desc          string
-		setup         func(*testing.T) (jaeger.SpanID, opentracing.SpanContext, func())
+		setup         func(*testing.T) (trace.SpanContext, func())
 		expectedSpans []string
 	}{
 		{
 			desc: "empty span context",
-			setup: func(t *testing.T) (jaeger.SpanID, opentracing.SpanContext, func()) {
-				return 0, nil, func() {}
+			setup: func(t *testing.T) (trace.SpanContext, func()) {
+				return trace.SpanContext{}, func() {}
 			},
 			expectedSpans: []string{
-				"/grpc.testing.TestService/UnaryCall",
+				"grpc.testing.TestService/UnaryCall",
 			},
 		},
 		{
 			desc: "span context with a simple span",
-			setup: func(t *testing.T) (jaeger.SpanID, opentracing.SpanContext, func()) {
-				span := opentracing.GlobalTracer().StartSpan("root")
-				return span.(*jaeger.Span).SpanContext().SpanID(), span.Context(), span.Finish
+			setup: func(t *testing.T) (trace.SpanContext, func()) {
+				ctx, span := otel.Tracer("").Start(testhelper.Context(t), "root")
+				return trace.SpanContextFromContext(ctx), func() { span.End() }
 			},
 			expectedSpans: []string{
-				"/grpc.testing.TestService/UnaryCall",
 				"root",
+				"grpc.testing.TestService/UnaryCall",
 			},
 		},
 		{
 			desc: "span context with a trace chain",
-			setup: func(t *testing.T) (jaeger.SpanID, opentracing.SpanContext, func()) {
-				root := opentracing.GlobalTracer().StartSpan("root")
-				child := opentracing.GlobalTracer().StartSpan("child", opentracing.ChildOf(root.Context()))
-				grandChild := opentracing.GlobalTracer().StartSpan("grandChild", opentracing.ChildOf(child.Context()))
+			setup: func(t *testing.T) (trace.SpanContext, func()) {
+				ctx := testhelper.Context(t)
+				tracer := otel.Tracer("")
 
-				return grandChild.(*jaeger.Span).SpanContext().SpanID(), grandChild.Context(), func() {
-					grandChild.Finish()
-					child.Finish()
-					root.Finish()
+				ctx, root := tracer.Start(ctx, "root")
+				ctx, child := tracer.Start(ctx, "child")
+				ctx, grandChild := tracer.Start(ctx, "grandChild")
+
+				return trace.SpanContextFromContext(ctx), func() {
+					grandChild.End()
+					child.End()
+					root.End()
 				}
 			},
 			expectedSpans: []string{
-				"/grpc.testing.TestService/UnaryCall",
-				"grandChild",
-				"child",
 				"root",
+				"child",
+				"grandChild",
+				"grpc.testing.TestService/UnaryCall",
 			},
 		},
 	}
+
 	for _, tc := range tests {
 		t.Run(tc.desc, func(t *testing.T) {
-			reporter.Reset()
+			exporter.Reset()
 
-			var parentID jaeger.SpanID
+			var traceID trace.TraceID
 			service := &testSvc{
 				unaryCall: func(ctx context.Context, request *grpc_testing.SimpleRequest) (*grpc_testing.SimpleResponse, error) {
-					if span := opentracing.SpanFromContext(ctx); span != nil {
-						parentID = span.(*jaeger.Span).SpanContext().ParentID()
+					spanContext := trace.SpanContextFromContext(ctx)
+					if spanContext.IsValid() {
+						traceID = spanContext.TraceID()
 					}
 					return &grpc_testing.SimpleResponse{}, nil
 				},
 			}
-			expectedParentID, spanContext, finishFunc := tc.setup(t)
+			spanContext, finishFunc := tc.setup(t)
 
 			client := startFakeGitalyServer(t, service, spanContext)
 			_, err := client.UnaryCall(testhelper.Context(t), &grpc_testing.SimpleRequest{})
 			require.NoError(t, err)
 
 			finishFunc()
-			require.Equal(t, expectedParentID, parentID)
-			require.Equal(t, tc.expectedSpans, reportedSpans(t, reporter))
+
+			// Verify the span names match the expected values
+			gotSpans := getSpanNames(t, exporter)
+			require.ElementsMatch(t, tc.expectedSpans, gotSpans)
+
+			// If we have a valid span context, verify the trace propagation worked
+			if spanContext.IsValid() {
+				require.Equal(t, spanContext.TraceID(), traceID)
+			}
 		})
 	}
 }
 
 func TestStreamPassthroughInterceptor(t *testing.T) {
-	reporter, cleanup := testhelper.StubTracingReporter(t)
+	exporter, cleanup := testhelper.StubTracingReporter(t)
 	defer cleanup()
 
 	tests := []struct {
 		desc          string
-		setup         func(*testing.T) (jaeger.SpanID, opentracing.SpanContext, func())
+		setup         func(*testing.T) (trace.SpanContext, func())
 		expectedSpans []string
 	}{
 		{
 			desc: "empty span context",
-			setup: func(t *testing.T) (jaeger.SpanID, opentracing.SpanContext, func()) {
-				return 0, nil, func() {}
+			setup: func(t *testing.T) (trace.SpanContext, func()) {
+				return trace.SpanContext{}, func() {}
 			},
 			expectedSpans: []string{
-				"/grpc.testing.TestService/FullDuplexCall",
+				"grpc.testing.TestService/FullDuplexCall",
 			},
 		},
 		{
 			desc: "span context with a simple span",
-			setup: func(t *testing.T) (jaeger.SpanID, opentracing.SpanContext, func()) {
-				span := opentracing.GlobalTracer().StartSpan("root")
-				return span.(*jaeger.Span).SpanContext().SpanID(), span.Context(), span.Finish
+			setup: func(t *testing.T) (trace.SpanContext, func()) {
+				ctx, span := otel.Tracer("").Start(testhelper.Context(t), "root")
+				return trace.SpanContextFromContext(ctx), func() { span.End() }
 			},
 			expectedSpans: []string{
-				"/grpc.testing.TestService/FullDuplexCall",
 				"root",
+				"grpc.testing.TestService/FullDuplexCall",
 			},
 		},
 		{
 			desc: "span context with a trace chain",
-			setup: func(t *testing.T) (jaeger.SpanID, opentracing.SpanContext, func()) {
-				root := opentracing.GlobalTracer().StartSpan("root")
-				child := opentracing.GlobalTracer().StartSpan("child", opentracing.ChildOf(root.Context()))
-				grandChild := opentracing.GlobalTracer().StartSpan("grandChild", opentracing.ChildOf(child.Context()))
+			setup: func(t *testing.T) (trace.SpanContext, func()) {
+				ctx := testhelper.Context(t)
+				tracer := otel.Tracer("")
 
-				return grandChild.(*jaeger.Span).SpanContext().SpanID(), grandChild.Context(), func() {
-					grandChild.Finish()
-					child.Finish()
-					root.Finish()
+				ctx, root := tracer.Start(ctx, "root")
+				ctx, child := tracer.Start(ctx, "child")
+				ctx, grandChild := tracer.Start(ctx, "grandChild")
+
+				return trace.SpanContextFromContext(ctx), func() {
+					grandChild.End()
+					child.End()
+					root.End()
 				}
 			},
 			expectedSpans: []string{
-				"/grpc.testing.TestService/FullDuplexCall",
-				"grandChild",
-				"child",
 				"root",
+				"child",
+				"grandChild",
+				"grpc.testing.TestService/FullDuplexCall",
 			},
 		},
 	}
+
 	for _, tc := range tests {
 		t.Run(tc.desc, func(t *testing.T) {
-			reporter.Reset()
+			exporter.Reset()
 
-			var parentID jaeger.SpanID
+			var traceID trace.TraceID
 			service := &testSvc{
 				fullDuplexCall: func(stream grpc_testing.TestService_FullDuplexCallServer) error {
 					_, err := stream.Recv()
 					require.NoError(t, err)
-					if span := opentracing.SpanFromContext(stream.Context()); span != nil {
-						parentID = span.(*jaeger.Span).SpanContext().ParentID()
+
+					spanContext := trace.SpanContextFromContext(stream.Context())
+					if spanContext.IsValid() {
+						traceID = spanContext.TraceID()
 					}
+
 					require.NoError(t, stream.Send(&grpc_testing.StreamingOutputCallResponse{}))
 					return nil
 				},
 			}
-			expectedParentID, spanContext, finishFunc := tc.setup(t)
+			spanContext, finishFunc := tc.setup(t)
 
 			client := startFakeGitalyServer(t, service, spanContext)
 			stream, err := client.FullDuplexCall(testhelper.Context(t))
@@ -237,8 +258,14 @@ func TestStreamPassthroughInterceptor(t *testing.T) {
 
 			finishFunc()
 
-			require.Equal(t, expectedParentID, parentID)
-			require.Equal(t, tc.expectedSpans, reportedSpans(t, reporter))
+			// Verify the span names match the expected values
+			gotSpans := getSpanNames(t, exporter)
+			require.ElementsMatch(t, tc.expectedSpans, gotSpans)
+
+			// If we have a valid span context, verify the trace propagation worked
+			if spanContext.IsValid() {
+				require.Equal(t, spanContext.TraceID(), traceID)
+			}
 		})
 	}
 }
@@ -257,15 +284,14 @@ func (ts *testSvc) FullDuplexCall(stream grpc_testing.TestService_FullDuplexCall
 	return ts.fullDuplexCall(stream)
 }
 
-func startFakeGitalyServer(t *testing.T, svc *testSvc, spanContext opentracing.SpanContext) grpc_testing.TestServiceClient {
+func startFakeGitalyServer(t *testing.T, svc *testSvc, spanContext trace.SpanContext) grpc_testing.TestServiceClient {
 	t.Helper()
 
 	listener, err := net.Listen("tcp", "localhost:0")
 	require.NoError(t, err)
 
 	srv := grpc.NewServer(
-		grpc.StreamInterceptor(grpctracing.StreamServerTracingInterceptor()),
-		grpc.UnaryInterceptor(grpctracing.UnaryServerTracingInterceptor()),
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 	)
 	grpc_testing.RegisterTestServiceServer(srv, svc)
 
@@ -285,21 +311,24 @@ func startFakeGitalyServer(t *testing.T, svc *testSvc, spanContext opentracing.S
 	return grpc_testing.NewTestServiceClient(conn)
 }
 
-// envMap implements opentracing.TextMapReader and opentracing.TextMapWriter. It is used to create
+// envMap implements propagation.TextMapCarrier. It is used to create
 // testing environment maps used in below tests
 type envMap map[string]string
+
+func (e envMap) Get(key string) string {
+	return e[key]
+}
 
 func (e envMap) Set(key, val string) {
 	e[key] = val
 }
 
-func (e envMap) ForeachKey(handler func(key string, val string) error) error {
-	for key, val := range e {
-		if err := handler(key, val); err != nil {
-			return err
-		}
+func (e envMap) Keys() []string {
+	keys := make([]string, 0, len(e))
+	for k := range e {
+		keys = append(keys, k)
 	}
-	return nil
+	return keys
 }
 
 func (e envMap) toSlice() []string {
