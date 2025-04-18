@@ -290,9 +290,16 @@ func beginTransactionForPartition(ctx context.Context, logger log.Logger, txRegi
 		}
 	}()
 
-	tx, err := partition.Begin(ctx, storage.BeginOptions{
+	beginOptions := storage.BeginOptions{
 		Write: !isReadOnly(methodInfo),
-	})
+	}
+
+	targetRepository, err := methodInfo.TargetRepo(req)
+	if err == nil && targetRepository != nil {
+		beginOptions.RelativePaths = []string{targetRepository.GetRelativePath()}
+	}
+
+	tx, err := partition.Begin(ctx, beginOptions)
 	if err != nil {
 		return transactionalizedRequest{}, fmt.Errorf("begin: %w", err)
 	}
