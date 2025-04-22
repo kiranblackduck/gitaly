@@ -6,7 +6,7 @@ toolchain go1.23.6
 
 require (
 	github.com/stretchr/testify v1.10.0
-	github.com/urfave/cli/v3 v3.1.0
+	github.com/urfave/cli/v3 v3.1.1
 	golang.org/x/mod v0.23.0
 )
 
