@@ -2,14 +2,18 @@ package log
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime/trace"
+	"strings"
 	"sync"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/safe"
@@ -19,9 +23,39 @@ import (
 // doesn't match the latest appended LSN.
 var ErrLogEntryNotAppended = errors.New("failed to append log entry: expected LSN does not match the latest appended LSN")
 
+// computePartition generates the new directory structure path based on the partition ID
+func computePartition(id string) string {
+	hasher := sha256.New()
+	hasher.Write([]byte(id))
+	hash := hex.EncodeToString(hasher.Sum(nil))
+
+	return filepath.Join(
+		"partitions",
+		hash[0:2],
+		hash[2:4],
+		id,
+	)
+}
+
 // StatePath returns the WAL directory's path.
 func StatePath(stateDir string) string {
 	return filepath.Join(stateDir, "wal")
+}
+
+// LegacyStatePath returns the path to the WAL directory in the legacy directory structure.
+// This is used for backwards compatibility.
+func LegacyStatePath(stateDir string, partitionID string) (string, error) {
+	index := strings.Index(stateDir, "/partitions")
+
+	// If "/partitions" is not in the path, use the standard partition computation
+	// Typically for tests a tmp file system is used that does not have this structure
+	if index == -1 {
+		return filepath.Join(stateDir, computePartition(partitionID), "wal"), nil
+	}
+
+	// Extract the base directory before "/partitions" and compute the path
+	basePartitionDir := stateDir[:index]
+	return filepath.Join(basePartitionDir, computePartition(partitionID), "wal"), nil
 }
 
 // EntryPath returns an absolute path to a given log entry's WAL files.
@@ -82,6 +116,8 @@ type Manager struct {
 
 	// notifyQueue is a queue notifying when there is a new change or there's something wrong with the log manager.
 	notifyQueue chan error
+	// raftCfg is the configuration of raft for a storage
+	raftCfg config.Raft
 }
 
 // NewManager returns an instance of Manager.
@@ -92,6 +128,7 @@ func NewManager(
 	stateDirectory string,
 	consumer storage.LogConsumer,
 	positionTracker *PositionTracker,
+	raftCfg config.Raft,
 ) *Manager {
 	return &Manager{
 		storageName:     storageName,
@@ -102,6 +139,7 @@ func NewManager(
 		positionTracker: positionTracker,
 		notifyQueue:     make(chan error, 1),
 		pruningSignals:  make(chan struct{}, 1),
+		raftCfg:         raftCfg,
 	}
 }
 
@@ -140,9 +178,44 @@ func (mgr *Manager) Initialize(ctx context.Context, appliedLSN storage.LSN) erro
 	// below to match.
 	mgr.appendedLSN = appliedLSN
 
-	if logEntries, err := os.ReadDir(StatePath(mgr.stateDirectory)); err != nil {
-		return fmt.Errorf("read wal directory: %w", err)
-	} else if len(logEntries) > 0 {
+	primaryWalPath := StatePath(mgr.stateDirectory)
+	logEntries, err := readLogEntriesFromPath(primaryWalPath)
+	if err != nil {
+		return fmt.Errorf("read primary wal directory: %w", err)
+	}
+
+	if mgr.raftCfg.Enabled {
+		// If no entries found in primary path, try the legacy path
+		if len(logEntries) == 0 {
+			legacyWalPath, err := LegacyStatePath(mgr.stateDirectory, mgr.partitionID.String())
+			if err != nil {
+				return fmt.Errorf("get legacy wal directory: %w", err)
+			}
+			oldLogEntries, err := readLogEntriesFromPath(legacyWalPath)
+			if err != nil {
+				return fmt.Errorf("read legacy wal directory: %w", err)
+			}
+			if len(oldLogEntries) > 0 {
+				logEntries = append(logEntries, oldLogEntries...)
+
+				// Move files from old structure to new structure
+				for _, entry := range oldLogEntries {
+					newItemPath := filepath.Join(primaryWalPath, entry.Name())
+					oldItemPath := filepath.Join(legacyWalPath, entry.Name())
+					if err := os.Rename(oldItemPath, newItemPath); err != nil {
+						return fmt.Errorf("failed to move %s to %s: %w", newItemPath, oldItemPath, err)
+					}
+				}
+
+				// delete partition dir and legacy wal directories
+				if err := os.RemoveAll(filepath.Dir(legacyWalPath)); err != nil {
+					return fmt.Errorf("failed to delete legacy wal path %s: %w", legacyWalPath, err)
+				}
+			}
+		}
+	}
+
+	if len(logEntries) > 0 {
 		if mgr.oldestLSN, err = storage.ParseLSN(logEntries[0].Name()); err != nil {
 			return fmt.Errorf("parse oldest LSN: %w", err)
 		}
@@ -171,6 +244,16 @@ func (mgr *Manager) Initialize(ctx context.Context, appliedLSN storage.LSN) erro
 	mgr.pruningSignals <- struct{}{}
 
 	return nil
+}
+
+// readLogEntries attempts to read log entries from the given directory path
+// and returns the entries or an error
+func readLogEntriesFromPath(path string) ([]fs.DirEntry, error) {
+	entries, err := os.ReadDir(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read directory %s: %w", path, err)
+	}
+	return entries, nil
 }
 
 // AcknowledgePosition acknowledges the position of a position type.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 )
 
 func setupEntryFiles(t *testing.T, files map[string][]byte) string {
@@ -43,7 +45,8 @@ func newTracker(t *testing.T, consumer storage.LogConsumer) *PositionTracker {
 }
 
 func setupLogManager(t *testing.T, ctx context.Context, consumer storage.LogConsumer) *Manager {
-	logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, newTracker(t, consumer))
+	cfg := testcfg.Build(t)
+	logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, newTracker(t, consumer), cfg.Raft)
 	require.NoError(t, logManager.Initialize(ctx, 0))
 
 	t.Cleanup(func() { require.NoError(t, logManager.Close()) })
@@ -74,8 +77,9 @@ func TestLogManager_Initialize(t *testing.T) {
 		t.Parallel()
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		waitUntilPruningFinish(t, logManager)
@@ -96,14 +100,15 @@ func TestLogManager_Initialize(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-1")})
 		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-2")})
 
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		waitUntilPruningFinish(t, logManager)
@@ -122,14 +127,69 @@ func TestLogManager_Initialize(t *testing.T) {
 		require.NoError(t, logManager.Close())
 	})
 
+	t.Run("handles legacy WAL entries when raft is enabled", func(t *testing.T) {
+		t.Parallel()
+		ctx := testhelper.Context(t)
+		stagingDir := testhelper.TempDir(t)
+		baseTmp := testhelper.TempDir(t)
+		legacyPath := computePartition("1")
+		stateDir := filepath.Join(baseTmp, legacyPath)
+		require.NoError(t, os.MkdirAll(stateDir, mode.Directory))
+
+		cfg := testcfg.Build(t)
+
+		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
+		require.NoError(t, logManager.Initialize(ctx, 0))
+
+		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-1")})
+		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-2")})
+
+		assertDirectoryState(t, logManager, testhelper.DirectoryState{
+			"/":                    {Mode: mode.Directory},
+			"/wal":                 {Mode: mode.Directory},
+			"/wal/0000000000001":   {Mode: mode.Directory},
+			"/wal/0000000000001/1": {Mode: mode.File, Content: []byte("content-1")},
+			"/wal/0000000000002":   {Mode: mode.Directory},
+			"/wal/0000000000002/1": {Mode: mode.File, Content: []byte("content-2")},
+		})
+		require.NoError(t, logManager.Close())
+
+		// simulate new structure being used by log manager
+		stateDir = filepath.Join(baseTmp, "partitions/aa/bb/aabbd9678fc993e1")
+		require.NoError(t, os.MkdirAll(stateDir, mode.Directory))
+		cfg.Raft.Enabled = true
+
+		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
+		require.NoError(t, logManager.Initialize(ctx, 0))
+		legacyPathParts := strings.Split(computePartition("1"), "/")
+		waitUntilPruningFinish(t, logManager)
+		testhelper.RequireDirectoryState(t, baseTmp, "", testhelper.DirectoryState{
+			"/":                                      {Mode: mode.Directory},
+			"/partitions":                            {Mode: mode.Directory},
+			"/partitions/aa":                         {Mode: mode.Directory},
+			"/partitions/aa/bb":                      {Mode: mode.Directory},
+			"/partitions/aa/bb/aabbd9678fc993e1":     {Mode: mode.Directory},
+			"/partitions/aa/bb/aabbd9678fc993e1/wal": {Mode: mode.Directory},
+			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000001":                         {Mode: mode.Directory},
+			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000001/1":                       {Mode: mode.File, Content: []byte("content-1")},
+			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000002":                         {Mode: mode.Directory},
+			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000002/1":                       {Mode: mode.File, Content: []byte("content-2")},
+			filepath.Join("/", legacyPathParts[0], legacyPathParts[1]):                     {Mode: mode.Directory},
+			filepath.Join("/", legacyPathParts[0], legacyPathParts[1], legacyPathParts[2]): {Mode: mode.Directory},
+		})
+
+		require.NoError(t, logManager.Close())
+	})
+
 	t.Run("existing WAL entries with appliedLSN in-between", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testhelper.Context(t)
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 3; i++ {
@@ -137,7 +197,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		}
 		require.NoError(t, logManager.Close())
 
-		logManager = NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager = NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 2))
 
 		require.NoError(t, logManager.AcknowledgePosition(AppliedPosition, 2))
@@ -160,8 +220,9 @@ func TestLogManager_Initialize(t *testing.T) {
 
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(testhelper.Context(t), 0))
 
 		for i := 0; i < 3; i++ {
@@ -169,7 +230,7 @@ func TestLogManager_Initialize(t *testing.T) {
 		}
 		require.NoError(t, logManager.Close())
 
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(testhelper.Context(t), 3))
 		require.NoError(t, logManager.AcknowledgePosition(AppliedPosition, 3))
 
@@ -188,8 +249,10 @@ func TestLogManager_Initialize(t *testing.T) {
 		t.Parallel()
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		cfg.Raft.Enabled = true
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		// Attempt to initialize again
@@ -205,8 +268,9 @@ func TestLogManager_Initialize(t *testing.T) {
 		ctx, cancel := context.WithCancel(testhelper.Context(t))
 		cancel() // Cancel the context before initializing
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		err := logManager.Initialize(ctx, 0)
 
 		require.Error(t, err)
@@ -217,8 +281,9 @@ func TestLogManager_Initialize(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(testhelper.Context(t))
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		// Cancel the context after initialization
@@ -384,8 +449,9 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 5; i++ {
@@ -422,7 +488,7 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 		})
 
 		// Restart the manager
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil))
+		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 5))
 		require.NoError(t, logManager.AcknowledgePosition(AppliedPosition, 5))
 
@@ -439,11 +505,12 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 		ctx := testhelper.Context(t)
 		stagingDir := testhelper.TempDir(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
 		tracker := NewPositionTracker()
 		require.NoError(t, tracker.Register(ConsumerPosition))
 
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, tracker)
+		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, tracker, cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		var wg sync.WaitGroup
@@ -483,7 +550,7 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 		require.NoError(t, logManager.AcknowledgePosition(ConsumerPosition, logManager.AppendedLSN()-5))
 		require.NoError(t, logManager.Close())
 
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, tracker)
+		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, tracker, cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, totalLSN))
 
 		assertDirectoryState(t, logManager, testhelper.DirectoryState{
@@ -843,11 +910,12 @@ func TestLogManager_Positions(t *testing.T) {
 
 	t.Run("notify consumer after restart", func(t *testing.T) {
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
 		// Before restart
 		mockConsumer := &mockLogConsumer{}
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-1")})
@@ -876,7 +944,7 @@ func TestLogManager_Positions(t *testing.T) {
 
 		// Restart the log consumer.
 		mockConsumer = &mockLogConsumer{}
-		logManager = NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer))
+		logManager = NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, mockConsumer, newTracker(t, mockConsumer), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 2))
 
 		// Notify consumer to consume from 2 -> 4
@@ -1034,9 +1102,9 @@ func TestLogManager_Positions(t *testing.T) {
 
 	t.Run("more position types apart from defaults are supported", func(t *testing.T) {
 		consumer := &mockLogConsumer{}
-
+		cfg := testcfg.Build(t)
 		tracker := newTracker(t, consumer)
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, tracker)
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), consumer, tracker, cfg.Raft)
 
 		t1 := storage.PositionType{Name: "TestPosition1", ShouldNotify: false}
 		t2 := storage.PositionType{Name: "TestPosition2", ShouldNotify: false}
@@ -1096,7 +1164,9 @@ func TestLogManager_Close(t *testing.T) {
 
 	t.Run("close uninitialized manager", func(t *testing.T) {
 		t.Parallel()
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil))
+		cfg := testcfg.Build(t)
+
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil), cfg.Raft)
 
 		// Attempt to close the manager before initialization
 		err := logManager.Close()
@@ -1106,8 +1176,9 @@ func TestLogManager_Close(t *testing.T) {
 
 	t.Run("close after initialization", func(t *testing.T) {
 		t.Parallel()
+		cfg := testcfg.Build(t)
 		ctx := testhelper.Context(t)
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), testhelper.TempDir(t), nil, newTracker(t, nil), cfg.Raft)
 
 		// Properly initialize the manager
 		require.NoError(t, logManager.Initialize(ctx, 0))
@@ -1169,8 +1240,9 @@ func TestLogManager_NotifyNewEntries(t *testing.T) {
 
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		select {
@@ -1185,8 +1257,9 @@ func TestLogManager_NotifyNewEntries(t *testing.T) {
 
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 10; i++ {
@@ -1205,8 +1278,9 @@ func TestLogManager_NotifyNewEntries(t *testing.T) {
 
 		ctx := testhelper.Context(t)
 		stateDir := testhelper.TempDir(t)
+		cfg := testcfg.Build(t)
 
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		for i := 0; i < 10; i++ {

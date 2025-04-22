@@ -36,7 +36,7 @@ func setupLogStore(t *testing.T, ctx context.Context, cfg config.Cfg) *ReplicaLo
 }
 
 func prepopulateEntries(t *testing.T, ctx context.Context, cfg config.Cfg, stagingDir, stateDir string, num int) {
-	logManager := log.NewManager(cfg.Storages[0].Name, 1, stagingDir, stateDir, nil, log.NewPositionTracker())
+	logManager := log.NewManager(cfg.Storages[0].Name, 1, stagingDir, stateDir, nil, log.NewPositionTracker(), cfg.Raft)
 	require.NoError(t, logManager.Initialize(ctx, 0))
 	for i := 1; i <= num; i++ {
 		entryLSN := storage.LSN(i)
@@ -292,7 +292,7 @@ func TestReplicaLogStore_InitializeExistingPartition(t *testing.T) {
 		metrics := NewMetrics()
 
 		// First, create a local (non-Raft) log manager and add some entries
-		localLog := log.NewManager("test-storage", 1, stagingDir, stateDir, nil, posTracker)
+		localLog := log.NewManager("test-storage", 1, stagingDir, stateDir, nil, posTracker, cfg.Raft)
 
 		// Initialize the local log manager
 		err := localLog.Initialize(ctx, 0)
@@ -406,6 +406,7 @@ func TestReplicaLogStore_InitializeExistingPartition(t *testing.T) {
 			stateDir,
 			nil,
 			log.NewPositionTracker(),
+			cfg.Raft,
 		)
 
 		// Initialize with the highest LSN from Raft phase

@@ -21,6 +21,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 )
 
 type mockPartition struct {
@@ -583,6 +584,7 @@ func buildMetrics(t *testing.T, successCt, failCt int) string {
 func TestLogEntryArchiver_WithRealLogManager(t *testing.T) {
 	t.Parallel()
 	ctx := testhelper.Context(t)
+	cfg := testcfg.Build(t)
 
 	// Setup node
 	accessor := &mockNode{
@@ -611,7 +613,7 @@ func TestLogEntryArchiver_WithRealLogManager(t *testing.T) {
 		tracker := log.NewPositionTracker()
 		require.NoError(t, tracker.Register(log.ConsumerPosition))
 
-		logManager := log.NewManager(storageName, storage.PartitionID(i), testhelper.TempDir(t), testhelper.TempDir(t), archiver, tracker)
+		logManager := log.NewManager(storageName, storage.PartitionID(i), testhelper.TempDir(t), testhelper.TempDir(t), archiver, tracker, cfg.Raft)
 		require.NoError(t, logManager.Initialize(ctx, 0))
 
 		accessor.Lock()

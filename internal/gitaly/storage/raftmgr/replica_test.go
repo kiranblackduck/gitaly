@@ -206,6 +206,7 @@ func TestReplica_Initialize(t *testing.T) {
 			stateDir,
 			nil,
 			posTracker,
+			raftCfg,
 		)
 
 		// Initialize the local log manager
@@ -278,6 +279,7 @@ func TestReplica_Initialize(t *testing.T) {
 			stateDir,
 			nil,
 			posTracker,
+			raftCfg,
 		)
 
 		// Initialize the local log manager
@@ -384,6 +386,7 @@ func TestReplica_Initialize(t *testing.T) {
 			stateDir,
 			nil,
 			log.NewPositionTracker(),
+			raftCfg,
 		)
 
 		// Initialize the local log manager with the last applied LSN

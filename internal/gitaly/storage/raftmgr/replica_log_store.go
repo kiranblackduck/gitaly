@@ -182,6 +182,7 @@ func NewReplicaLogStore(
 		stateDirectory,
 		nil,
 		positionTracker,
+		raftCfg,
 	)
 
 	logger = logger.WithFields(lg.Fields{

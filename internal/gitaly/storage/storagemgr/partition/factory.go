@@ -84,7 +84,7 @@ func (f Factory) New(
 		}
 		logManager = raftReplica
 	} else {
-		logManager = log.NewManager(storageName, partitionID, stagingDir, absoluteStateDir, f.logConsumer, positionTracker)
+		logManager = log.NewManager(storageName, partitionID, stagingDir, absoluteStateDir, f.logConsumer, positionTracker, f.raftCfg)
 	}
 
 	return NewTransactionManager(
