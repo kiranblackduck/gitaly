@@ -67,14 +67,14 @@ func (mc *mockConsumer) GetNotifications() []mockNotification {
 	return mc.notifications
 }
 
-func openTestDB(t *testing.T, ctx context.Context, cfg config.Cfg, logger logger.Logger) *databasemgr.DBManager {
+func openTestDB(t testing.TB, ctx context.Context, cfg config.Cfg, logger logger.Logger) *databasemgr.DBManager {
 	dbMgr, err := databasemgr.NewDBManager(ctx, cfg.Storages, keyvalue.NewBadgerStore, helper.NewNullTickerFactory(), logger)
 	require.NoError(t, err)
 	t.Cleanup(dbMgr.Close)
 	return dbMgr
 }
 
-func getTestDBManager(t *testing.T, ctx context.Context, cfg config.Cfg, logger logger.Logger) keyvalue.Transactioner {
+func getTestDBManager(t testing.TB, ctx context.Context, cfg config.Cfg, logger logger.Logger) keyvalue.Transactioner {
 	t.Helper()
 
 	dbMgr := openTestDB(t, ctx, cfg, logger)
@@ -84,7 +84,7 @@ func getTestDBManager(t *testing.T, ctx context.Context, cfg config.Cfg, logger 
 	return db
 }
 
-func createRaftReplica(t *testing.T, ctx context.Context, raftCfg config.Raft, partitionID storage.PartitionID, metrics *Metrics, opts ...OptionFunc) (*Replica, error) {
+func createRaftReplica(t testing.TB, ctx context.Context, raftCfg config.Raft, partitionID storage.PartitionID, metrics *Metrics, opts ...OptionFunc) (*Replica, error) {
 	logger := testhelper.NewLogger(t)
 	cfg := testcfg.Build(t)
 

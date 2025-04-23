@@ -27,7 +27,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func raftConfigsForTest(t *testing.T) config.Raft {
+func raftConfigsForTest(t testing.TB) config.Raft {
 	// Speed up initial election overhead in the test setup
 	return config.Raft{
 		Enabled:         true,
@@ -60,7 +60,7 @@ func createTestLogEntry(t *testing.T, ctx context.Context, content string) strin
 	return entryDir
 }
 
-func dbSetup(t *testing.T, ctx context.Context, cfg config.Cfg, dbPath string, storageName string, logger logrus.Logger) (keyvalue.Store, *databasemgr.DBManager) {
+func dbSetup(t testing.TB, ctx context.Context, cfg config.Cfg, dbPath string, storageName string, logger logrus.Logger) (keyvalue.Store, *databasemgr.DBManager) {
 	dbMgr, err := databasemgr.NewDBManager(
 		ctx,
 		cfg.Storages,
