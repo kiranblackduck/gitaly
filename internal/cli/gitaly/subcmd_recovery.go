@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/urfave/cli/v3"
+	"github.com/vbauerster/mpb/v8"
+	"github.com/vbauerster/mpb/v8/decor"
 	"gitlab.com/gitlab-org/gitaly/v16"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/backup"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
@@ -40,16 +42,18 @@ const (
 	flagAll       = "all"
 	flagParallel  = "parallel"
 	flagPartition = "partition"
+	flagVerbose   = "verbose"
 )
 
 type recoveryContext struct {
-	cmd           *cli.Command
-	parallel      int
-	nodeStorage   storage.Storage
-	storageName   string
-	partitions    []storage.PartitionID
-	logEntryStore backup.LogEntryStore
-	cleanupFuncs  *list.List
+	cmd               *cli.Command
+	parallel          int
+	nodeStorage       storage.Storage
+	storageName       string
+	partitions        []storage.PartitionID
+	logEntryStore     backup.LogEntryStore
+	cleanupFuncs      *list.List
+	progressContainer *mpb.Progress
 }
 
 func newRecoveryCommand() *cli.Command {
@@ -111,6 +115,10 @@ Example: gitaly recovery --config gitaly.config.toml status --storage default --
 					&cli.StringFlag{
 						Name:  flagRepository,
 						Usage: "relative path to the repository",
+					},
+					&cli.BoolFlag{
+						Name:  flagVerbose,
+						Usage: "verbose output",
 					},
 					&cli.BoolFlag{
 						Name:  flagAll,
@@ -201,32 +209,11 @@ func (rc *recoveryContext) printPartitionStatus(ctx context.Context, partitionID
 		}
 	}
 
-	entries := rc.logEntryStore.Query(backup.PartitionInfo{
-		PartitionID: partitionID,
-		StorageName: rc.storageName,
-	}, appliedLSN+1)
-
-	var lastLSN storage.LSN
-	discontinuity := false
-	for entries.Next(ctx) {
-		currentLSN := entries.LSN()
-
-		// First iteration
-		if lastLSN == storage.LSN(0) {
-			lastLSN = currentLSN
-			continue
-		}
-
-		if currentLSN != lastLSN+1 {
-			// We've found a gap
-			discontinuity = true
-			break
-		}
-
-		lastLSN = currentLSN
+	lastLSN, discontinuity, err := rc.queryLogEntries(ctx, partitionID, appliedLSN)
+	if err != nil {
+		return fmt.Errorf("count archived log entries: %w", err)
 	}
-
-	if lastLSN == storage.LSN(0) {
+	if lastLSN == appliedLSN {
 		buffer.WriteString("Available WAL backup entries: No entries found\n")
 	} else {
 		buffer.WriteString(fmt.Sprintf("Available WAL backup entries: up to LSN: %s\n", lastLSN.String()))
@@ -236,10 +223,6 @@ func (rc *recoveryContext) printPartitionStatus(ctx context.Context, partitionID
 	}
 
 	_, _ = buffer.WriteTo(rc.cmd.Writer)
-
-	if err := entries.Err(); err != nil {
-		return fmt.Errorf("query log entry store: %w", err)
-	}
 
 	return nil
 }
@@ -269,10 +252,8 @@ func recoveryReplayAction(ctx context.Context, cmd *cli.Command) (returnErr erro
 	var successCount, errCount atomic.Uint64
 	for _, partitionID := range recoveryContext.partitions {
 		g.Go(func() error {
-			fmt.Fprintf(cmd.Writer, "started processing partition %d\n", partitionID)
 			err := recoveryContext.processPartition(ctx, tempDir, partitionID)
 			if err != nil {
-				fmt.Fprintf(cmd.ErrWriter, "restore replay for partition %d failed: %v\n", partitionID, err)
 				errCount.Add(1)
 			} else {
 				successCount.Add(1)
@@ -282,10 +263,11 @@ func recoveryReplayAction(ctx context.Context, cmd *cli.Command) (returnErr erro
 	}
 
 	err = g.Wait()
+	recoveryContext.progressContainer.Wait()
 
 	success := successCount.Load()
 	failure := errCount.Load()
-	fmt.Fprintf(recoveryContext.cmd.Writer, "recovery replay completed: %d succeeded, %d failed", success, failure)
+	fmt.Fprintf(recoveryContext.cmd.Writer, "recovery replay completed: %d succeeded, %d failed\n", success, failure)
 
 	if err == nil && errCount.Load() > 0 {
 		err = fmt.Errorf("recovery replay failed for %d out of %d partition(s)", failure, success+failure)
@@ -294,7 +276,7 @@ func recoveryReplayAction(ctx context.Context, cmd *cli.Command) (returnErr erro
 	return err
 }
 
-func (rc *recoveryContext) processPartition(ctx context.Context, tempDir string, partitionID storage.PartitionID) error {
+func (rc *recoveryContext) processPartition(ctx context.Context, tempDir string, partitionID storage.PartitionID) (returnErr error) {
 	var appliedLSN storage.LSN
 
 	ptn, err := rc.nodeStorage.GetPartition(ctx, partitionID)
@@ -311,6 +293,7 @@ func (rc *recoveryContext) processPartition(ctx context.Context, tempDir string,
 		return fmt.Errorf("begin: %w", err)
 	}
 	appliedLSN = txn.SnapshotLSN()
+	relativePaths := txn.PartitionRelativePaths()
 	err = txn.Rollback(ctx)
 	if err != nil {
 		return fmt.Errorf("rollback: %w", err)
@@ -321,12 +304,68 @@ func (rc *recoveryContext) processPartition(ctx context.Context, tempDir string,
 		StorageName: rc.storageName,
 	}
 	nextLSN := appliedLSN + 1
-	finalLSN := appliedLSN
+
+	lastLSN, _, err := rc.queryLogEntries(ctx, partitionID, appliedLSN)
+	if err != nil {
+		return fmt.Errorf("count archived log entries: %w", err)
+	}
+	logCount := lastLSN - appliedLSN
+
+	verbose := rc.cmd.Bool(flagVerbose)
+	progressBarName := fmt.Sprintf("Partition %s", partitionID.String())
+	if len(relativePaths) > 0 && verbose {
+		progressBarName = fmt.Sprintf("%s (%s)", progressBarName, relativePaths[0])
+	}
+	doneMsg := "Done!"
+	if verbose {
+		if logCount == 0 {
+			doneMsg = fmt.Sprintf("Done! Already up to date at LSN %d", appliedLSN)
+		} else {
+			doneMsg = fmt.Sprintf("Done! Updated from LSN %d to %d", appliedLSN, lastLSN)
+		}
+	}
+	progressBar := rc.progressContainer.AddBar(int64(logCount),
+		mpb.BarFillerMiddleware(func(base mpb.BarFiller) mpb.BarFiller {
+			return mpb.BarFillerFunc(func(w io.Writer, st decor.Statistics) error {
+				if st.Completed || st.Aborted {
+					_, err := io.WriteString(w, doneMsg)
+					return err
+				}
+				return base.Fill(w, st)
+			})
+		}),
+		mpb.PrependDecorators(
+			decor.Name(progressBarName, decor.WC{C: decor.DSyncSpaceR}),
+			decor.OnCompleteMetaOrOnAbortMeta(
+				decor.CountersNoUnit("%d / %d", decor.WCSyncWidth),
+				func(string) string {
+					return "" // remove progress counter when completed or aborted
+				},
+			),
+		),
+		mpb.AppendDecorators(
+			decor.OnCompleteMetaOrOnAbortMeta(
+				decor.Percentage(),
+				func(string) string {
+					return "" // remove progress percentage when completed or aborted
+				},
+			),
+		),
+	)
+	progressBar.EnableTriggerComplete()
+	defer func() {
+		if returnErr != nil {
+			doneMsg = fmt.Sprintf("Failed! %v", returnErr)
+			progressBar.Abort(false)
+		}
+
+		progressBar.Wait()
+	}()
 
 	iterator := rc.logEntryStore.Query(partitionInfo, nextLSN)
 	for iterator.Next(ctx) {
 		if nextLSN != iterator.LSN() {
-			return fmt.Errorf("there is discontinuity in the WAL entries. Expected LSN: %s, Got: %s", nextLSN.String(), iterator.LSN().String())
+			return fmt.Errorf("there is a discontinuity in the WAL entries at LSN: %s", nextLSN.String())
 		}
 
 		reader, err := rc.logEntryStore.GetReader(ctx, partitionInfo, nextLSN)
@@ -357,19 +396,13 @@ func (rc *recoveryContext) processPartition(ctx context.Context, tempDir string,
 			)
 		}
 
-		finalLSN = nextLSN
+		progressBar.IncrBy(1)
 		nextLSN++
 	}
 
 	if err := iterator.Err(); err != nil {
 		return fmt.Errorf("query log entry store: %w", err)
 	}
-
-	var buffer bytes.Buffer
-	buffer.WriteString("---------------------------------------------\n")
-	buffer.WriteString(fmt.Sprintf("Partition ID: %s - Applied LSN: %s\n", partitionID.String(), appliedLSN.String()))
-	buffer.WriteString(fmt.Sprintf("Successfully processed log entries up to LSN: %s\n", finalLSN.String()))
-	_, _ = buffer.WriteTo(rc.cmd.Writer)
 
 	return nil
 }
@@ -485,13 +518,14 @@ func setupRecoveryContext(ctx context.Context, cmd *cli.Command) (rc recoveryCon
 		}
 	}()
 
-	parallel := cmd.Int(flagParallel)
-	if parallel < 1 {
-		parallel = 1
-	}
+	parallel := max(cmd.Int(flagParallel), 1)
 	recoveryContext.parallel = int(parallel)
 
-	logger := log.ConfigureCommand()
+	// no-op logger to prevent distruptions to the progress container
+	logger, err := log.Configure(io.Discard, "text", "error")
+	if err != nil {
+		return recoveryContext, fmt.Errorf("configure logger: %w", err)
+	}
 
 	cfg, err := loadConfig(cmd.String(flagConfig))
 	if err != nil {
@@ -506,6 +540,9 @@ func setupRecoveryContext(ctx context.Context, cmd *cli.Command) (rc recoveryCon
 		return recoveryContext, fmt.Errorf("resolve sink: %w", err)
 	}
 	recoveryContext.logEntryStore = backup.NewLogEntryStore(sink)
+	recoveryContext.cleanupFuncs.PushFront(func() error {
+		return sink.Close()
+	})
 
 	runtimeDir, err := os.MkdirTemp("", "gitaly-recovery-*")
 	if err != nil {
@@ -530,7 +567,7 @@ func setupRecoveryContext(ctx context.Context, cmd *cli.Command) (rc recoveryCon
 		logger,
 	)
 	if err != nil {
-		return recoveryContext, fmt.Errorf("new db manager: %w", err)
+		return recoveryContext, fmt.Errorf("new db manager: %w. Please stop Gitaly before running recovery commands", err)
 	}
 	recoveryContext.cleanupFuncs.PushFront(func() error {
 		dbMgr.Close()
@@ -642,6 +679,11 @@ func setupRecoveryContext(ctx context.Context, cmd *cli.Command) (rc recoveryCon
 		recoveryContext.partitions = append(recoveryContext.partitions, partitionID)
 	}
 
+	recoveryContext.progressContainer = mpb.New(
+		mpb.WithOutput(cmd.Writer),
+		mpb.PopCompletedMode(),
+	)
+
 	return recoveryContext, nil
 }
 
@@ -654,6 +696,43 @@ func parsePartitionID(id *storage.PartitionID, value string) error {
 	*id = storage.PartitionID(parsedID)
 
 	return nil
+}
+
+func (rc *recoveryContext) queryLogEntries(ctx context.Context, partitionID storage.PartitionID, appliedLSN storage.LSN) (storage.LSN, bool, error) {
+	entries := rc.logEntryStore.Query(backup.PartitionInfo{
+		PartitionID: partitionID,
+		StorageName: rc.storageName,
+	}, appliedLSN+1)
+
+	var lastLSN storage.LSN
+	discontinuity := false
+	for entries.Next(ctx) {
+		currentLSN := entries.LSN()
+
+		// First iteration
+		if lastLSN == storage.LSN(0) {
+			lastLSN = currentLSN
+			continue
+		}
+
+		if currentLSN != lastLSN+1 {
+			// We've found a gap
+			discontinuity = true
+			break
+		}
+
+		lastLSN = currentLSN
+	}
+
+	if err := entries.Err(); err != nil {
+		return 0, false, fmt.Errorf("query log entry store: %w", err)
+	}
+
+	if lastLSN == storage.LSN(0) {
+		lastLSN = appliedLSN
+	}
+
+	return lastLSN, discontinuity, nil
 }
 
 func (rc *recoveryContext) Cleanup() error {
