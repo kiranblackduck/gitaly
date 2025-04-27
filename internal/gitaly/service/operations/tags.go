@@ -290,8 +290,12 @@ func (s *Server) createTag(
 				return nil, "", structerr.NewInvalidArgument("formatting tag: %w", formatTagErr)
 			}
 
-			var MktagError localrepo.MktagError
-			if errors.As(err, &MktagError) {
+			var mktagError localrepo.MktagError
+			if errors.As(err, &mktagError) {
+				// TODO: can be delete once localrepo.MktagError.Error()
+				// backwards compatibility requirement is removed.
+				s.logger.WithField("error", mktagError.DetailedError()).Error("making tag failed")
+
 				return nil, "", structerr.NewNotFound("Gitlab::Git::CommitError: %s", err.Error())
 			}
 			return nil, "", structerr.NewInternal("writing tag: %w", err)

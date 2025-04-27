@@ -76,6 +76,12 @@ func (e MktagError) Error() string {
 	return fmt.Sprintf("Could not update refs/tags/%s. Please refresh and try again.", e.tagName)
 }
 
+// DetailedError provides a more detailed error message that includes the `stderr` content.
+// Once the backwards compatibility requirement is removed, this can be moved to the Error() function.
+func (e MktagError) DetailedError() string {
+	return fmt.Sprintf("mktag failed for refs/tags/%s, stderr: %q", e.tagName, e.stderr)
+}
+
 // WriteTag writes a tag to the repository's object database with
 // git-mktag and returns its object ID.
 //
