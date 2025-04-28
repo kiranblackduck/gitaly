@@ -184,37 +184,6 @@ func (mgr *Manager) Initialize(ctx context.Context, appliedLSN storage.LSN) erro
 		return fmt.Errorf("read primary wal directory: %w", err)
 	}
 
-	if mgr.raftCfg.Enabled {
-		// If no entries found in primary path, try the legacy path
-		if len(logEntries) == 0 {
-			legacyWalPath, err := LegacyStatePath(mgr.stateDirectory, mgr.partitionID.String())
-			if err != nil {
-				return fmt.Errorf("get legacy wal directory: %w", err)
-			}
-			oldLogEntries, err := readLogEntriesFromPath(legacyWalPath)
-			if err != nil {
-				return fmt.Errorf("read legacy wal directory: %w", err)
-			}
-			if len(oldLogEntries) > 0 {
-				logEntries = append(logEntries, oldLogEntries...)
-
-				// Move files from old structure to new structure
-				for _, entry := range oldLogEntries {
-					newItemPath := filepath.Join(primaryWalPath, entry.Name())
-					oldItemPath := filepath.Join(legacyWalPath, entry.Name())
-					if err := os.Rename(oldItemPath, newItemPath); err != nil {
-						return fmt.Errorf("failed to move %s to %s: %w", newItemPath, oldItemPath, err)
-					}
-				}
-
-				// delete partition dir and legacy wal directories
-				if err := os.RemoveAll(filepath.Dir(legacyWalPath)); err != nil {
-					return fmt.Errorf("failed to delete legacy wal path %s: %w", legacyWalPath, err)
-				}
-			}
-		}
-	}
-
 	if len(logEntries) > 0 {
 		if mgr.oldestLSN, err = storage.ParseLSN(logEntries[0].Name()); err != nil {
 			return fmt.Errorf("parse oldest LSN: %w", err)
@@ -367,7 +336,7 @@ func (mgr *Manager) createStateDirectory() error {
 		mgr.stateDirectory,
 		filepath.Join(mgr.stateDirectory, "wal"),
 	} {
-		err := os.Mkdir(path, mode.Directory)
+		err := os.MkdirAll(path, mode.Directory)
 		switch {
 		case errors.Is(err, fs.ErrExist):
 			continue
