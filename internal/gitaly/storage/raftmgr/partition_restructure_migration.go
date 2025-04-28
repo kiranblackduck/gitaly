@@ -1,4 +1,4 @@
-package storagemgr
+package raftmgr
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 // PartitionRestructureMigration restructures partitions from the old directory structure
 // to a new structure that will support raft's replica model.
-func PartitionRestructureMigration(ctx context.Context, stateDir, storageName string) error {
+func PartitionRestructureMigration(stateDir, storageName string) error {
 	// Create a temporary new directory outside the original structure
 	tempDir := stateDir + "_restructured"
 	if err := os.MkdirAll(tempDir, mode.Directory); err != nil {
@@ -25,6 +25,10 @@ func PartitionRestructureMigration(ctx context.Context, stateDir, storageName st
 
 	return filepath.Walk(stateDir, func(path string, info fs.FileInfo, err error) error {
 		if err != nil {
+			// Skip paths that no longer exist (already moved)
+			if os.IsNotExist(err) {
+				return nil
+			}
 			return err
 		}
 
@@ -45,7 +49,8 @@ func PartitionRestructureMigration(ctx context.Context, stateDir, storageName st
 			return nil // Not a leaf directory in the expected structure so skip
 		}
 
-		originalPartitionID := pathParts[len(pathParts)-2]
+		// index 2 from </xx/yy/partitionID/wal>
+		originalPartitionID := pathParts[2]
 
 		// Extract the actual numerical partition ID from the recursively prefixed name
 		// This regex will match the last occurrence of an underscore followed by digits at the end of the string
@@ -72,7 +77,6 @@ func PartitionRestructureMigration(ctx context.Context, stateDir, storageName st
 			hashRaftPartitionPath(hasher, tempDir, raftPartitionPath),
 			"wal",
 		)
-
 		// Create new directory structure
 		if err := os.MkdirAll(newPath, mode.Directory); err != nil {
 			return fmt.Errorf("failed to create new directory %s: %w", newPath, err)
@@ -199,11 +203,17 @@ func UndoPartitionRestructureMigration(ctx context.Context, stateDir, storageNam
 	return nil
 }
 
-// FinalizePartitionMigration will swap the directories fter migration is complete
+// FinalizePartitionMigration will swap the directories after migration is complete
 func FinalizePartitionMigration(stateDir string) error {
 	tempDir := stateDir + "_restructured"
 	backupDir := stateDir + "_backup"
 
+	if _, err := os.Stat(backupDir); err == nil {
+		// Backup directory exists, remove it first
+		if err := os.RemoveAll(backupDir); err != nil {
+			return fmt.Errorf("failed to remove existing backup directory: %w", err)
+		}
+	}
 	// First, rename the original directory to a backup
 	if err := os.Rename(stateDir, backupDir); err != nil {
 		return fmt.Errorf("failed to backup original directory: %w", err)
