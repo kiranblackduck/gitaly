@@ -177,12 +177,13 @@ func NewReplicaLogStore(
 		return nil, fmt.Errorf("registering snapshot position: %w", err)
 	}
 	var partitionsDir string
-	index := strings.LastIndex(stateDirectory, "/partitions") + len("/partitions")
+	index := strings.LastIndex(stateDirectory, "/partitions")
 	// If "/partitions" is not in the path, use the standard partition computation
 	// Typically for tests a tmp file system is used that does not have this structure
 	if index == -1 {
 		partitionsDir = filepath.Join(stateDirectory, "wal")
 	} else {
+		index += len("/partitions")
 		partitionsDir = stateDirectory[:index]
 	}
 

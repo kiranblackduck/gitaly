@@ -208,6 +208,14 @@ func FinalizePartitionMigration(stateDir string) error {
 	tempDir := stateDir + "_restructured"
 	backupDir := stateDir + "_backup"
 
+	if _, err := os.Stat(stateDir); os.IsNotExist(err) {
+		// Source directory doesn't exist, handle accordingly
+		if err := os.MkdirAll(stateDir, mode.Directory); err != nil {
+			return fmt.Errorf("failed to create backup directory: %w", err)
+		}
+		return nil // Or continue with your logic
+	}
+
 	if _, err := os.Stat(backupDir); err == nil {
 		// Backup directory exists, remove it first
 		if err := os.RemoveAll(backupDir); err != nil {
