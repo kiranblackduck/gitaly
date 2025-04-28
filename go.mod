@@ -2,7 +2,7 @@ module gitlab.com/gitlab-org/gitaly/v16
 
 go 1.23.0
 
-toolchain go1.23.6
+toolchain go1.24.2
 
 // It is a temporary solution, please see https://gitlab.com/gitlab-org/gitaly/-/issues/4423 for details.
 replace github.com/go-enry/go-license-detector/v4 => github.com/gl-gitaly/go-license-detector/v4 v4.0.0-20230524080836-4cc9a3796917
