@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -124,60 +123,6 @@ func TestLogManager_Initialize(t *testing.T) {
 			"/wal/0000000000002":   {Mode: mode.Directory},
 			"/wal/0000000000002/1": {Mode: mode.File, Content: []byte("content-2")},
 		})
-		require.NoError(t, logManager.Close())
-	})
-
-	t.Run("handles legacy WAL entries when raft is enabled", func(t *testing.T) {
-		t.Parallel()
-		ctx := testhelper.Context(t)
-		stagingDir := testhelper.TempDir(t)
-		baseTmp := testhelper.TempDir(t)
-		legacyPath := computePartition("1")
-		stateDir := filepath.Join(baseTmp, legacyPath)
-		require.NoError(t, os.MkdirAll(stateDir, mode.Directory))
-
-		cfg := testcfg.Build(t)
-
-		logManager := NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
-		require.NoError(t, logManager.Initialize(ctx, 0))
-
-		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-1")})
-		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-2")})
-
-		assertDirectoryState(t, logManager, testhelper.DirectoryState{
-			"/":                    {Mode: mode.Directory},
-			"/wal":                 {Mode: mode.Directory},
-			"/wal/0000000000001":   {Mode: mode.Directory},
-			"/wal/0000000000001/1": {Mode: mode.File, Content: []byte("content-1")},
-			"/wal/0000000000002":   {Mode: mode.Directory},
-			"/wal/0000000000002/1": {Mode: mode.File, Content: []byte("content-2")},
-		})
-		require.NoError(t, logManager.Close())
-
-		// simulate new structure being used by log manager
-		stateDir = filepath.Join(baseTmp, "partitions/aa/bb/aabbd9678fc993e1")
-		require.NoError(t, os.MkdirAll(stateDir, mode.Directory))
-		cfg.Raft.Enabled = true
-
-		logManager = NewManager("test-storage", 1, stagingDir, stateDir, nil, newTracker(t, nil), cfg.Raft)
-		require.NoError(t, logManager.Initialize(ctx, 0))
-		legacyPathParts := strings.Split(computePartition("1"), "/")
-		waitUntilPruningFinish(t, logManager)
-		testhelper.RequireDirectoryState(t, baseTmp, "", testhelper.DirectoryState{
-			"/":                                      {Mode: mode.Directory},
-			"/partitions":                            {Mode: mode.Directory},
-			"/partitions/aa":                         {Mode: mode.Directory},
-			"/partitions/aa/bb":                      {Mode: mode.Directory},
-			"/partitions/aa/bb/aabbd9678fc993e1":     {Mode: mode.Directory},
-			"/partitions/aa/bb/aabbd9678fc993e1/wal": {Mode: mode.Directory},
-			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000001":                         {Mode: mode.Directory},
-			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000001/1":                       {Mode: mode.File, Content: []byte("content-1")},
-			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000002":                         {Mode: mode.Directory},
-			"/partitions/aa/bb/aabbd9678fc993e1/wal/0000000000002/1":                       {Mode: mode.File, Content: []byte("content-2")},
-			filepath.Join("/", legacyPathParts[0], legacyPathParts[1]):                     {Mode: mode.Directory},
-			filepath.Join("/", legacyPathParts[0], legacyPathParts[1], legacyPathParts[2]): {Mode: mode.Directory},
-		})
-
 		require.NoError(t, logManager.Close())
 	})
 
@@ -300,7 +245,7 @@ func TestLogManager_Initialize(t *testing.T) {
 
 		stateDir := testhelper.TempDir(t)
 		require.NoError(t, os.Chmod(stateDir, 0))
-		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil))
+		logManager := NewManager("test-storage", 1, testhelper.TempDir(t), stateDir, nil, newTracker(t, nil), testcfg.Build(t).Raft)
 
 		err := logManager.Initialize(ctx, 0)
 

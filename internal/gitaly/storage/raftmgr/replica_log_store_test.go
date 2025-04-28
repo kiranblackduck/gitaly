@@ -2,13 +2,18 @@ package raftmgr
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/keyvalue"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/wal"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
@@ -256,6 +261,86 @@ func TestReplicaLogStore_Initialize(t *testing.T) {
 			},
 		}, logStore.consumer.(*mockConsumer).GetNotifications())
 	})
+
+	t.Run("handles legacy WAL entries when raft is enabled", func(t *testing.T) {
+		t.Parallel()
+		ctx := testhelper.Context(t)
+		stagingDir := testhelper.TempDir(t)
+		baseTmp := testhelper.TempDir(t)
+		logger := testhelper.NewLogger(t)
+		legacyPath := computePartition("1")
+		stateDir := filepath.Join(baseTmp, legacyPath)
+		require.NoError(t, os.MkdirAll(stateDir, mode.Directory))
+
+		cfg := testcfg.Build(t, testcfg.WithBase(config.Cfg{
+			Raft: config.Raft{
+				SnapshotDir: testhelper.TempDir(t),
+			},
+		}))
+
+		logManager := log.NewManager(cfg.Storages[0].Name, 1, stagingDir, stateDir, nil, log.NewPositionTracker(), cfg.Raft)
+		require.NoError(t, logManager.Initialize(ctx, 0))
+
+		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-1")})
+		appendLogEntry(t, logManager, map[string][]byte{"1": []byte("content-2")})
+
+		db := getTestDBManager(t, ctx, cfg, logger)
+		logStore, err := NewReplicaLogStore("test-storage", 1, cfg.Raft, db, testhelper.TempDir(t), stateDir, &mockConsumer{}, log.NewPositionTracker(), logger, NewMetrics())
+		require.NoError(t, logStore.localLog.Initialize(ctx, 0))
+		require.NoError(t, err)
+
+		testhelper.RequireDirectoryState(t, baseTmp, "", testhelper.DirectoryState{
+			"/":                                    {Mode: mode.Directory},
+			"/partitions":                          {Mode: mode.Directory},
+			"/partitions/db":                       {Mode: mode.Directory},
+			"/partitions/db/8a":                    {Mode: mode.Directory},
+			"/partitions/db/8a/test-storage_1":     {Mode: mode.Directory},
+			"/partitions/db/8a/test-storage_1/wal": {Mode: mode.Directory},
+			"/partitions/db/8a/test-storage_1/wal/0000000000001":   {Mode: mode.Directory},
+			"/partitions/db/8a/test-storage_1/wal/0000000000002":   {Mode: mode.Directory},
+			"/partitions/db/8a/test-storage_1/wal/0000000000001/1": {Mode: mode.File, Content: []byte("content-1")},
+			"/partitions/db/8a/test-storage_1/wal/0000000000002/1": {Mode: mode.File, Content: []byte("content-2")},
+			"/partitions_backup":             {Mode: mode.Directory},
+			"/partitions_backup/6b":          {Mode: mode.Directory},
+			"/partitions_backup/6b/86":       {Mode: mode.Directory},
+			"/partitions_backup/6b/86/1":     {Mode: mode.Directory},
+			"/partitions_backup/6b/86/1/wal": {Mode: mode.Directory},
+		})
+		require.NoError(t, logStore.close())
+	})
+}
+
+func setupEntryFiles(t *testing.T, files map[string][]byte) string {
+	t.Helper()
+
+	logEntryPath := testhelper.TempDir(t)
+	for name, value := range files {
+		path := filepath.Join(logEntryPath, name)
+		require.NoError(t, os.WriteFile(path, value, mode.File))
+	}
+
+	return logEntryPath
+}
+
+func appendLogEntry(t *testing.T, manager *log.Manager, files map[string][]byte) storage.LSN {
+	nextLSN, err := manager.AppendLogEntry(setupEntryFiles(t, files))
+	require.NoError(t, err)
+
+	return nextLSN
+}
+
+// computePartition generates the new directory structure path based on the partition ID
+func computePartition(id string) string {
+	hasher := sha256.New()
+	hasher.Write([]byte(id))
+	hash := hex.EncodeToString(hasher.Sum(nil))
+
+	return filepath.Join(
+		"partitions",
+		hash[0:2],
+		hash[2:4],
+		id,
+	)
 }
 
 func TestReplicaLogStore_InitializeExistingPartition(t *testing.T) {
