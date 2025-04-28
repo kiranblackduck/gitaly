@@ -14,6 +14,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/grpcstats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/listenmux"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/cache"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/clientcontexthandler"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/customfieldshandler"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/loghandler"
@@ -105,6 +106,7 @@ func (s *GitalyServerFactory) New(external, secure bool, opts ...Option) (*grpc.
 
 	streamServerInterceptors := []grpc.StreamServerInterceptor{
 		grpccorrelation.StreamServerCorrelationInterceptor(), // Must be above the metadata handler
+		clientcontexthandler.StreamInterceptor,
 		requestinfohandler.StreamInterceptor,
 		grpcprometheus.StreamServerInterceptor,
 		customfieldshandler.StreamInterceptor,
@@ -119,6 +121,7 @@ func (s *GitalyServerFactory) New(external, secure bool, opts ...Option) (*grpc.
 	}
 	unaryServerInterceptors := []grpc.UnaryServerInterceptor{
 		grpccorrelation.UnaryServerCorrelationInterceptor(), // Must be above the metadata handler
+		clientcontexthandler.UnaryInterceptor,
 		requestinfohandler.UnaryInterceptor,
 		grpcprometheus.UnaryServerInterceptor,
 		customfieldshandler.UnaryInterceptor,

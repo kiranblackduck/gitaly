@@ -54,19 +54,42 @@ type TestServerOptions struct {
 	GlRepository                string
 	ClientCertificate           *testhelper.Certificate
 	ServerCertificate           *testhelper.Certificate
+	HandlePreReceive            internalAPIHandler
+	HandleAllowed               internalAPIHandler
+	HandlePostReceive           internalAPIHandler
+	HandleLFS                   internalAPIHandler
+	HandleCheck                 internalAPIHandler
 }
+
+type internalAPIHandler func(testing.TB, TestServerOptions) func(http.ResponseWriter, *http.Request)
 
 // NewTestServer returns a mock gitlab server that responds to the hook api endpoints
 func NewTestServer(tb testing.TB, options TestServerOptions) (url string, cleanup func()) {
 	tb.Helper()
 
+	if options.HandlePreReceive == nil {
+		options.HandlePreReceive = handlePreReceive
+	}
+	if options.HandleAllowed == nil {
+		options.HandleAllowed = handleAllowed
+	}
+	if options.HandlePostReceive == nil {
+		options.HandlePostReceive = handlePostReceive
+	}
+	if options.HandleLFS == nil {
+		options.HandleLFS = handleLfs
+	}
+	if options.HandleCheck == nil {
+		options.HandleCheck = handleCheck
+	}
+
 	mux := http.NewServeMux()
 	prefix := strings.TrimRight(options.RelativeURLRoot, "/") + "/api/v4/internal"
-	mux.Handle(prefix+"/allowed", http.HandlerFunc(handleAllowed(tb, options)))
-	mux.Handle(prefix+"/pre_receive", http.HandlerFunc(handlePreReceive(tb, options)))
-	mux.Handle(prefix+"/post_receive", http.HandlerFunc(handlePostReceive(options)))
-	mux.Handle(prefix+"/check", http.HandlerFunc(handleCheck(tb, options)))
-	mux.Handle(prefix+"/lfs", http.HandlerFunc(handleLfs(tb, options)))
+	mux.Handle(prefix+"/allowed", http.HandlerFunc(options.HandleAllowed(tb, options)))
+	mux.Handle(prefix+"/pre_receive", http.HandlerFunc(options.HandlePreReceive(tb, options)))
+	mux.Handle(prefix+"/post_receive", http.HandlerFunc(options.HandlePostReceive(tb, options)))
+	mux.Handle(prefix+"/check", http.HandlerFunc(options.HandleCheck(tb, options)))
+	mux.Handle(prefix+"/lfs", http.HandlerFunc(options.HandleLFS(tb, options)))
 
 	var tlsCfg *tls.Config
 	if options.ClientCertificate != nil {
@@ -376,7 +399,7 @@ func handlePreReceive(tb testing.TB, options TestServerOptions) func(w http.Resp
 	}
 }
 
-func handlePostReceive(options TestServerOptions) func(w http.ResponseWriter, r *http.Request) {
+func handlePostReceive(tb testing.TB, options TestServerOptions) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "couldn't parse form", http.StatusBadRequest)
