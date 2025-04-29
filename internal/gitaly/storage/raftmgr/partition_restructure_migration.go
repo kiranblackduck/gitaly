@@ -213,7 +213,6 @@ func FinalizePartitionMigration(stateDir string) error {
 		if err := os.MkdirAll(stateDir, mode.Directory); err != nil {
 			return fmt.Errorf("failed to create backup directory: %w", err)
 		}
-		return nil // Or continue with your logic
 	}
 
 	if _, err := os.Stat(backupDir); err == nil {

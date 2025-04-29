@@ -40,8 +40,7 @@ func setupLogStore(t *testing.T, ctx context.Context, cfg config.Cfg) *ReplicaLo
 	return logStore
 }
 
-func prepopulateEntries(t *testing.T, ctx context.Context, cfg config.Cfg, stagingDir, stateDir string, num int) {
-	logManager := log.NewManager(cfg.Storages[0].Name, 1, stagingDir, stateDir, nil, log.NewPositionTracker(), cfg.Raft)
+func prepopulateEntries(t *testing.T, ctx context.Context, logManager *log.Manager, num int) {
 	require.NoError(t, logManager.Initialize(ctx, 0))
 	for i := 1; i <= num; i++ {
 		entryLSN := storage.LSN(i)
@@ -123,14 +122,11 @@ func TestReplicaLogStore_Initialize(t *testing.T) {
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
 
-		// Pre-populate n entries
-		prepopulateEntries(t, ctx, cfg, stagingDir, stateDir, appended)
-
 		logStore, err := NewReplicaLogStore("test-storage", 1, cfg.Raft, db, stagingDir, stateDir, &mockConsumer{}, posTracker, logger, NewMetrics())
 		require.NoError(t, err)
+		// Pre-populate n entries
+		prepopulateEntries(t, ctx, logStore.localLog, appended)
 
-		_, err = logStore.initialize(ctx, 0)
-		require.NoError(t, err)
 		// Set on-disk commit LSN to n
 		require.NoError(t, logStore.saveHardState(raftpb.HardState{Term: 2, Vote: 1, Commit: committed}))
 		require.NoError(t, logStore.close())
@@ -599,10 +595,10 @@ func TestReplicaLogStore_InitialState(t *testing.T) {
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
 
-		prepopulateEntries(t, ctx, cfg, stagingDir, stateDir, 10)
-
 		logStore, err := NewReplicaLogStore("test-storage", 1, cfg.Raft, db, stagingDir, stateDir, nil, posTracker, logger, NewMetrics())
 		require.NoError(t, err)
+
+		prepopulateEntries(t, ctx, logStore.localLog, 10)
 
 		defer func() { require.NoError(t, logStore.close()) }()
 
@@ -1326,10 +1322,11 @@ func testAppendLogEntry(t *testing.T, appendFunc func(*testing.T, context.Contex
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
 
-		prepopulateEntries(t, ctx, cfg, stagingDir, stateDir, 10)
-
 		logStore, err := NewReplicaLogStore("test-storage", 1, cfg.Raft, db, stagingDir, stateDir, &mockConsumer{}, posTracker, logger, NewMetrics())
 		require.NoError(t, err)
+
+		prepopulateEntries(t, ctx, logStore.localLog, 10)
+
 		_, err = logStore.initialize(ctx, 0)
 		require.NoError(t, err)
 

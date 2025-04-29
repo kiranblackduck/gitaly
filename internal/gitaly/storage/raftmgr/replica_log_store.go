@@ -181,7 +181,7 @@ func NewReplicaLogStore(
 	// If "/partitions" is not in the path, use the standard partition computation
 	// Typically for tests a tmp file system is used that does not have this structure
 	if index == -1 {
-		partitionsDir = filepath.Join(stateDirectory, "wal")
+		partitionsDir = filepath.Join(stateDirectory, "partitions")
 	} else {
 		index += len("/partitions")
 		partitionsDir = stateDirectory[:index]
@@ -198,7 +198,7 @@ func NewReplicaLogStore(
 	hasher := sha256.New()
 	raftPartitionPath := createRaftPartitionPath(authorityName, partitionID.String())
 	hasher.Write([]byte(raftPartitionPath))
-	stateDirectory = hashRaftPartitionPath(hasher, filepath.Join(config.GitalyDataPrefix, "partitions"), raftPartitionPath)
+	stateDirectory = hashRaftPartitionPath(hasher, partitionsDir, raftPartitionPath)
 
 	// Initialize the local log manager without a consumer since notifications
 	// should only be sent when entries are committed, not when they're appended
