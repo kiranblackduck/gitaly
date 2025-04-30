@@ -234,6 +234,24 @@ func NewReplicaLogStore(
 	}, nil
 }
 
+// hashRaftPartitionPath creates a hash of the raft partition's path
+func hashRaftPartitionPath(hasher hash.Hash, basePath, raftPartitionPath string) string {
+	hash := hex.EncodeToString(hasher.Sum(nil))
+	return filepath.Join(
+		basePath,
+		// These two levels balance the state directories into smaller
+		// subdirectories to keep the directory sizes reasonable.
+		hash[0:2],
+		hash[2:4],
+		raftPartitionPath,
+	)
+}
+
+// createRaftPartitionPath constructs the path to a raft managed partition and returns it as string.
+func createRaftPartitionPath(storageName, partitionID string) string {
+	return storageName + "_" + partitionID
+}
+
 // initialize loads all states from DB and disk. It also checks whether the leader has completed its initial bootstrap
 // process by verifying the existence of a saved hard state.
 func (s *ReplicaLogStore) initialize(ctx context.Context, appliedLSN storage.LSN) (InitStatus, error) {
@@ -688,24 +706,6 @@ func (s *ReplicaLogStore) hasRaftEntry(lsn storage.LSN) (bool, error) {
 
 func (s *ReplicaLogStore) readLogEntry(lsn storage.LSN) (*gitalypb.LogEntry, error) {
 	return wal.ReadManifest(s.localLog.GetEntryPath(lsn))
-}
-
-// hashRaftPartitionPath creates a hash of the raft partition's path
-func hashRaftPartitionPath(hasher hash.Hash, basePath, raftPartitionPath string) string {
-	hash := hex.EncodeToString(hasher.Sum(nil))
-	return filepath.Join(
-		basePath,
-		// These two levels balance the state directories into smaller
-		// subdirectories to keep the directory sizes reasonable.
-		hash[0:2],
-		hash[2:4],
-		raftPartitionPath,
-	)
-}
-
-// createRaftPartitionPath constructs the path to a raft managed partition and returns it as string.
-func createRaftPartitionPath(storageName, partitionID string) string {
-	return storageName + "_" + partitionID
 }
 
 // Compile-time type check.
