@@ -2,10 +2,14 @@ package raftmgr
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/dgraph-io/badger/v4"
@@ -172,6 +176,29 @@ func NewReplicaLogStore(
 	if err := positionTracker.Register(RaftSnapshotPosition); err != nil {
 		return nil, fmt.Errorf("registering snapshot position: %w", err)
 	}
+	var partitionsDir string
+	index := strings.LastIndex(stateDirectory, "/partitions")
+	// If "/partitions" is not in the path, use the standard partition computation
+	// Typically for tests a tmp file system is used that does not have this structure
+	if index == -1 {
+		partitionsDir = filepath.Join(stateDirectory, "partitions")
+	} else {
+		index += len("/partitions")
+		partitionsDir = stateDirectory[:index]
+	}
+
+	if err := PartitionRestructureMigration(partitionsDir, authorityName); err != nil {
+		return nil, fmt.Errorf("partition restructure migration: %w", err)
+	}
+
+	if err := FinalizePartitionMigration(partitionsDir); err != nil {
+		return nil, fmt.Errorf("finalizing partition migration: %w", err)
+	}
+
+	hasher := sha256.New()
+	raftPartitionPath := createRaftPartitionPath(authorityName, partitionID.String())
+	hasher.Write([]byte(raftPartitionPath))
+	stateDirectory = hashRaftPartitionPath(hasher, partitionsDir, raftPartitionPath)
 
 	// Initialize the local log manager without a consumer since notifications
 	// should only be sent when entries are committed, not when they're appended
@@ -182,6 +209,7 @@ func NewReplicaLogStore(
 		stateDirectory,
 		nil,
 		positionTracker,
+		raftCfg,
 	)
 
 	logger = logger.WithFields(lg.Fields{
@@ -204,6 +232,24 @@ func NewReplicaLogStore(
 		snapshotter:   snapshotter,
 		hooks:         noopHooks(),
 	}, nil
+}
+
+// hashRaftPartitionPath creates a hash of the raft partition's path
+func hashRaftPartitionPath(hasher hash.Hash, basePath, raftPartitionPath string) string {
+	hash := hex.EncodeToString(hasher.Sum(nil))
+	return filepath.Join(
+		basePath,
+		// These two levels balance the state directories into smaller
+		// subdirectories to keep the directory sizes reasonable.
+		hash[0:2],
+		hash[2:4],
+		raftPartitionPath,
+	)
+}
+
+// createRaftPartitionPath constructs the path to a raft managed partition and returns it as string.
+func createRaftPartitionPath(storageName, partitionID string) string {
+	return storageName + "_" + partitionID
 }
 
 // initialize loads all states from DB and disk. It also checks whether the leader has completed its initial bootstrap
