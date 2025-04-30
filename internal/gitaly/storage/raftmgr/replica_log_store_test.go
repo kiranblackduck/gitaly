@@ -25,7 +25,9 @@ import (
 
 func setupLogStore(t *testing.T, ctx context.Context, cfg config.Cfg) *ReplicaLogStore {
 	stagingDir := testhelper.TempDir(t)
-	stateDir := testhelper.TempDir(t)
+	partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+	require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+	stateDir := createStateDir(partitionsDir)
 	logger := testhelper.NewLogger(t)
 	db := getTestDBManager(t, ctx, cfg, logger)
 	posTracker := log.NewPositionTracker()
@@ -40,7 +42,8 @@ func setupLogStore(t *testing.T, ctx context.Context, cfg config.Cfg) *ReplicaLo
 	return logStore
 }
 
-func prepopulateEntries(t *testing.T, ctx context.Context, logManager *log.Manager, num int) {
+func prepopulateEntries(t *testing.T, ctx context.Context, cfg config.Cfg, stagingDir, stateDir string, num int) {
+	logManager := log.NewManager(cfg.Storages[0].Name, 1, stagingDir, stateDir, nil, log.NewPositionTracker(), cfg.Raft)
 	require.NoError(t, logManager.Initialize(ctx, 0))
 	for i := 1; i <= num; i++ {
 		entryLSN := storage.LSN(i)
@@ -63,7 +66,9 @@ func TestReplicaLogStore_Initialize(t *testing.T) {
 		}))
 
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
@@ -117,16 +122,21 @@ func TestReplicaLogStore_Initialize(t *testing.T) {
 
 	prepopulateLogStore := func(t *testing.T, ctx context.Context, cfg config.Cfg, appended int, committed uint64) (keyvalue.Transactioner, string) {
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
 
+		// Pre-populate n entries
+		prepopulateEntries(t, ctx, cfg, stagingDir, stateDir, appended)
+
 		logStore, err := NewReplicaLogStore("test-storage", 1, cfg.Raft, db, stagingDir, stateDir, &mockConsumer{}, posTracker, logger, NewMetrics())
 		require.NoError(t, err)
-		// Pre-populate n entries
-		prepopulateEntries(t, ctx, logStore.localLog, appended)
 
+		_, err = logStore.initialize(ctx, 0)
+		require.NoError(t, err)
 		// Set on-disk commit LSN to n
 		require.NoError(t, logStore.saveHardState(raftpb.HardState{Term: 2, Vote: 1, Commit: committed}))
 		require.NoError(t, logStore.close())
@@ -139,11 +149,13 @@ func TestReplicaLogStore_Initialize(t *testing.T) {
 
 		ctx := testhelper.Context(t)
 		cfg := testcfg.Build(t, testcfg.WithBase(config.Cfg{
-			Raft: config.Raft{SnapshotDir: testhelper.TempDir(t)},
+			// Raft: config.Raft{SnapshotDir: testhelper.TempDir(t)},
 		}))
 
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
@@ -366,7 +378,9 @@ func TestReplicaLogStore_InitializeExistingPartition(t *testing.T) {
 
 		// Setup directories and utilities
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
@@ -442,7 +456,9 @@ func TestReplicaLogStore_InitializeExistingPartition(t *testing.T) {
 
 		// Setup directories and utilities
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
@@ -556,6 +572,14 @@ func TestReplicaLogStore_InitializeExistingPartition(t *testing.T) {
 	})
 }
 
+func createStateDir(partitionsDir string) string {
+	hasher := sha256.New()
+	raftPartitionPath := createRaftPartitionPath("test-storage", "1")
+	hasher.Write([]byte(raftPartitionPath))
+	stateDir := hashRaftPartitionPath(hasher, partitionsDir, raftPartitionPath)
+	return stateDir
+}
+
 func TestReplicaLogStore_InitialState(t *testing.T) {
 	t.Parallel()
 
@@ -566,7 +590,9 @@ func TestReplicaLogStore_InitialState(t *testing.T) {
 		cfg := testcfg.Build(t)
 		cfg.Raft.SnapshotDir = testhelper.TempDir(t)
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
@@ -590,15 +616,17 @@ func TestReplicaLogStore_InitialState(t *testing.T) {
 			Raft: config.Raft{SnapshotDir: testhelper.TempDir(t)},
 		}))
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
 
+		prepopulateEntries(t, ctx, cfg, stagingDir, stateDir, 10)
+
 		logStore, err := NewReplicaLogStore("test-storage", 1, cfg.Raft, db, stagingDir, stateDir, nil, posTracker, logger, NewMetrics())
 		require.NoError(t, err)
-
-		prepopulateEntries(t, ctx, logStore.localLog, 10)
 
 		defer func() { require.NoError(t, logStore.close()) }()
 
@@ -990,7 +1018,9 @@ func TestReplicaLogStore_Term(t *testing.T) {
 		}))
 
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 
@@ -1317,15 +1347,17 @@ func testAppendLogEntry(t *testing.T, appendFunc func(*testing.T, context.Contex
 		}))
 
 		stagingDir := testhelper.TempDir(t)
-		stateDir := testhelper.TempDir(t)
+		partitionsDir := filepath.Join(testhelper.TempDir(t), "/partitions")
+		require.NoError(t, os.MkdirAll(partitionsDir, mode.Directory))
+		stateDir := createStateDir(partitionsDir)
 		logger := testhelper.NewLogger(t)
 		db := getTestDBManager(t, ctx, cfg, logger)
 		posTracker := log.NewPositionTracker()
 
+		prepopulateEntries(t, ctx, cfg, stagingDir, stateDir, 10)
+
 		logStore, err := NewReplicaLogStore("test-storage", 1, cfg.Raft, db, stagingDir, stateDir, &mockConsumer{}, posTracker, logger, NewMetrics())
 		require.NoError(t, err)
-
-		prepopulateEntries(t, ctx, logStore.localLog, 10)
 
 		_, err = logStore.initialize(ctx, 0)
 		require.NoError(t, err)
