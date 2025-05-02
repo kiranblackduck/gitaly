@@ -128,6 +128,7 @@ var (
                                          Not ready to be used
 */
 type ReplicaLogStore struct {
+	total         int
 	ctx           context.Context
 	mutex         sync.Mutex
 	authorityName string
@@ -436,6 +437,7 @@ func (s *ReplicaLogStore) readCommittedLSN() storage.LSN {
 
 // setKey marshals and stores a given protocol buffer message into the database under the given key.
 func (s *ReplicaLogStore) setKey(key []byte, value []byte) error {
+	fmt.Printf("set key %+v\n", len(value))
 	return s.database.Update(func(tx keyvalue.ReadWriter) error {
 		return tx.Set(key, value)
 	})

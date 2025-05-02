@@ -9,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/wal"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -73,7 +73,7 @@ func createTestData(b *testing.B, fileCount int, totalSize int64) string {
 			_, err = rand.Read(data)
 			require.NoError(b, err)
 
-			err = os.WriteFile(filePath, data, 0644)
+			err = os.WriteFile(filePath, data, 0o644)
 			require.NoError(b, err)
 		} else {
 			// Create empty file
@@ -85,7 +85,7 @@ func createTestData(b *testing.B, fileCount int, totalSize int64) string {
 
 	// Create a WAL entry with the test data
 	entryDir := filepath.Join(tempDir, "entry")
-	require.NoError(b, os.Mkdir(entryDir, 0755))
+	require.NoError(b, os.Mkdir(entryDir, 0o755))
 
 	// Create a simple manifest for the entry
 	entry := wal.NewEntry(entryDir)
@@ -161,6 +161,33 @@ func copyDir(source, destination string) error {
 // BenchmarkCompareEntryCreation benchmarks and compares entry creation between
 // Raft replica and local log manager for different configurations
 func BenchmarkEntryInsertion(b *testing.B) {
+	// createRaftReplicaForBenchMark := func(t testing.TB, ctx context.Context, raftCfg config.Raft, partitionID storage.PartitionID, metrics *Metrics) (*Replica, error) {
+	// 	logger := testhelper.NewLogger(t)
+	// 	cfg := testcfg.Build(t)
+	//
+	// 	storageName := cfg.Storages[0].Name
+	// 	stagingDir := testhelper.TempDir(t)
+	// 	stateDir := testhelper.TempDir(t)
+	// 	posTracker := log.NewPositionTracker()
+	//
+	// 	dbMgr := openTestDB(t, ctx, cfg, logger)
+	//
+	// 	db, err := dbMgr.GetDB(storageName)
+	// 	require.NoError(t, err)
+	//
+	// 	logStore, err := NewReplicaLogStore(storageName, partitionID, raftCfg, db, stagingDir, stateDir, &mockConsumer{}, posTracker, logger, metrics)
+	// 	require.NoError(t, err)
+	//
+	// 	raftNode, err := NewNode(cfg, logger, dbMgr, nil)
+	// 	require.NoError(t, err)
+	//
+	// 	raftFactory := DefaultFactoryWithNode(raftCfg, raftNode)
+	//
+	// 	manager, err := raftFactory(storageName, partitionID, logStore, logger, metrics)
+	//
+	// 	return manager, err
+	// }
+	//
 	for _, bc := range benchConfigs {
 		// Create test data once outside the benchmark loop
 		fixturePath := createTestData(b, bc.fileCount, bc.entrySize)
@@ -170,23 +197,23 @@ func BenchmarkEntryInsertion(b *testing.B) {
 		b.Run(bc.name, func(b *testing.B) {
 			// Run sub-benchmark for Raft replica
 			b.Run("Raft replica", func(b *testing.B) {
-				b.ResetTimer()
-
 				ctx := testhelper.Context(b)
 
 				raftCfg := raftConfigsForTest(b)
 				partitionID := storage.PartitionID(1)
-				recorder := NewReplicaEntryRecorder()
 				metrics := NewMetrics()
-				replica, err := createRaftReplica(b, ctx, raftCfg, partitionID, metrics, WithEntryRecorder(recorder))
+				replica, err := createRaftReplica(b, ctx, raftCfg, partitionID, metrics)
 				require.NoError(b, err)
 				defer func() { testhelper.MustClose(b, replica) }()
 
 				err = replica.Initialize(ctx, 0)
 				require.NoError(b, err)
 
-				entriesDir := testhelper.TempDir(b)
+				b.ResetTimer()
+				b.ReportAllocs()
 
+				entriesDir := testhelper.TempDir(b)
+				began := time.Now()
 				for i := 0; i < b.N; i++ {
 					b.StopTimer()
 					entryPath := filepath.Join(entriesDir, fmt.Sprintf("%d", i))
@@ -203,44 +230,49 @@ func BenchmarkEntryInsertion(b *testing.B) {
 						b.Fatal(err)
 					}
 				}
+				b.StopTimer()
+				b.ReportMetric(float64(b.N)/time.Since(began).Seconds(), "ops/s")
 			})
 
 			// Run sub-benchmark for Local log manager
-			b.Run("Local log manager", func(b *testing.B) {
-				ctx := testhelper.Context(b)
-
-				stagingDir := testhelper.TempDir(b)
-				stateDir := testhelper.TempDir(b)
-				posTracker := log.NewPositionTracker()
-
-				// First, create a local (non-Raft) log manager and add some entries
-				localLog := log.NewManager("test-storage", 1, stagingDir, stateDir, nil, posTracker)
-				defer func() { testhelper.MustClose(b, localLog) }()
-
-				err := localLog.Initialize(ctx, 0)
-				require.NoError(b, err)
-
-				b.ResetTimer()
-
-				entriesDir := testhelper.TempDir(b)
-
-				for i := 0; i < b.N; i++ {
-					b.StopTimer()
-					entryPath := filepath.Join(entriesDir, fmt.Sprintf("%d", i))
-					err := copyDir(fixturePath, entryPath)
-					b.StartTimer()
-
-					if err != nil {
-						b.Fatal(err)
-					}
-
-					// Create an entry via the local log manager
-					_, err = localLog.AppendLogEntry(entryPath)
-					if err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
+			// b.Run("Local log manager", func(b *testing.B) {
+			// 	ctx := testhelper.Context(b)
+			//
+			// 	stagingDir := testhelper.TempDir(b)
+			// 	stateDir := testhelper.TempDir(b)
+			// 	posTracker := log.NewPositionTracker()
+			//
+			// 	// First, create a local (non-Raft) log manager and add some entries
+			// 	localLog := log.NewManager("test-storage", 1, stagingDir, stateDir, nil, posTracker)
+			// 	defer func() { testhelper.MustClose(b, localLog) }()
+			//
+			// 	err := localLog.Initialize(ctx, 0)
+			// 	require.NoError(b, err)
+			//
+			// 	b.ResetTimer()
+			// 	b.ReportAllocs()
+			//
+			// 	entriesDir := testhelper.TempDir(b)
+			// 	began := time.Now()
+			// 	for i := 0; i < b.N; i++ {
+			// 		b.StopTimer()
+			// 		entryPath := filepath.Join(entriesDir, fmt.Sprintf("%d", i))
+			// 		err := copyDir(fixturePath, entryPath)
+			// 		b.StartTimer()
+			//
+			// 		if err != nil {
+			// 			b.Fatal(err)
+			// 		}
+			//
+			// 		// Create an entry via the local log manager
+			// 		_, err = localLog.AppendLogEntry(entryPath)
+			// 		if err != nil {
+			// 			b.Fatal(err)
+			// 		}
+			// 	}
+			// 	b.StopTimer()
+			// 	b.ReportMetric(float64(b.N)/time.Since(began).Seconds(), "ops/s")
+			// })
 		})
 	}
 }

@@ -106,6 +106,7 @@ func (txn badgerTransaction) Get(key []byte) (Item, error) {
 }
 
 func (txn badgerTransaction) Set(key, value []byte) error {
+	fmt.Printf("Set %+v %+v\n", string(key), len(value))
 	return txn.txn.Set(key, value)
 }
 
