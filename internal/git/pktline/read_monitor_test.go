@@ -3,6 +3,7 @@ package pktline
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -98,4 +99,100 @@ func TestReadMonitorSuccess(t *testing.T) {
 	require.Equal(t, postTimeoutPayload, scanner.Text())
 
 	require.NoError(t, ctx.Err())
+}
+
+type errGenReader struct {
+	err error
+}
+
+func (e *errGenReader) Read(p []byte) (int, error) {
+	return 0, e.err
+}
+
+func TestReadMonitorReadError(t *testing.T) {
+	ctx, cancel := context.WithCancel(testhelper.Context(t))
+
+	preErrPayload := "000ftest string"
+	expectedErr := errors.New("read error")
+
+	in := io.MultiReader(
+		strings.NewReader(preErrPayload),
+		&errGenReader{err: expectedErr},
+	)
+
+	logger := testhelper.NewLogger(t)
+	hook := testhelper.AddLoggerHook(logger)
+
+	r, monitor, cleanup, err := NewReadMonitor(ctx, in, logger)
+	require.NoError(t, err)
+	defer cleanup()
+
+	timeoutTicker := helper.NewManualTicker()
+
+	stopCh := make(chan any)
+	timeoutTicker.StopFunc = func() {
+		close(stopCh)
+	}
+
+	go monitor.Monitor(ctx, PktFlush(), timeoutTicker, cancel)
+
+	// Simulate read error
+	scanner := NewScanner(r)
+	require.True(t, scanner.Scan())
+	require.Equal(t, preErrPayload, scanner.Text())
+	require.False(t, scanner.Scan())
+
+	// Timer stoped on read error
+	<-stopCh
+
+	// Ensure the read error is logged properly
+	var logs []string
+	for _, entry := range hook.AllEntries() {
+		logs = append(logs, entry.Message)
+	}
+	require.Contains(t, logs, "failed scanning stream for specified packet")
+}
+
+func TestReadMonitorCtxCancelled(t *testing.T) {
+	waitPipeR, waitPipeW := io.Pipe()
+	ctx, cancel := context.WithCancel(testhelper.Context(t))
+
+	validPayload := "000ftest string"
+	invalidPayload := "0050invalid payload string"
+
+	in := io.MultiReader(
+		strings.NewReader(validPayload),
+		waitPipeR, // this pipe reader lets us block the multi reader
+		strings.NewReader(invalidPayload),
+	)
+
+	logger := testhelper.NewLogger(t)
+	hook := testhelper.AddLoggerHook(logger)
+
+	r, monitor, cleanup, err := NewReadMonitor(ctx, in, logger)
+	require.NoError(t, err)
+	defer cleanup()
+
+	timeoutTicker := helper.NewManualTicker()
+
+	go monitor.Monitor(ctx, PktFlush(), timeoutTicker, cancel)
+
+	scanner := NewScanner(r)
+	require.True(t, scanner.Scan())
+	require.Equal(t, validPayload, scanner.Text())
+
+	cancel()
+
+	// Close the pipe to skip to next reader
+	require.NoError(t, waitPipeW.Close())
+
+	require.False(t, scanner.Scan())
+	require.NotNil(t, scanner.Err())
+
+	// Ensure that errors are not logged if ctx is cancelled
+	var logs []string
+	for _, entry := range hook.AllEntries() {
+		logs = append(logs, entry.Message)
+	}
+	require.NotContains(t, logs, "failed scanning stream for specified packet")
 }
