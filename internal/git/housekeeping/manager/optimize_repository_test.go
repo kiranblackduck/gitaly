@@ -421,6 +421,7 @@ func TestPackRefsIfNeeded(t *testing.T) {
 			ctx := testhelper.Context(t)
 			cfg := testcfg.Build(t)
 			logger := testhelper.NewLogger(t)
+			logHook := testhelper.AddLoggerHook(logger)
 
 			gitCmdFactory := blockingCommandFactory{
 				CommandFactory: gittest.NewCommandFactory(t, cfg),
@@ -457,10 +458,75 @@ func TestPackRefsIfNeeded(t *testing.T) {
 				require.FileExists(t, looseRefPath)
 			}
 
+			testhelper.RequirePromMetrics(t, manager.metrics.FailedVerifyRefs, "")
+
+			var logs []string
+			for _, entry := range logHook.AllEntries() {
+				logs = append(logs, entry.Message)
+			}
+			require.NotContains(t, logs, "refs verification failed")
+
 			_, ok := manager.repositoryStates.values[repositoryStatesKey(repo)]
 			require.Equal(t, tc.repoStateExists, ok)
 		})
 	}
+
+	t.Run("failure in refs verification", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testhelper.Context(t)
+		cfg := testcfg.Build(t)
+		logger := testhelper.NewLogger(t)
+		logHook := testhelper.AddLoggerHook(logger)
+
+		gitCmdFactory := errorInjectingCommandFactory{
+			CommandFactory: gittest.NewCommandFactory(t, cfg),
+			injectedErrors: map[string]error{
+				"refs": assert.AnError,
+			},
+		}
+
+		repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
+			SkipCreationViaService: true,
+		})
+		repo := localrepo.New(logger, gitalycfg.NewLocator(cfg), &gitCmdFactory, nil, repoProto)
+
+		// Write an empty commit such that we can create valid refs.
+		gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch("main"))
+
+		packedRefsPath := filepath.Join(repoPath, "packed-refs")
+		looseRefPath := filepath.Join(repoPath, "refs", "heads", "main")
+
+		manager := New(gitalycfgprom.Config{}, logger, nil, nil)
+
+		didRepack, err := manager.packRefsIfNeeded(ctx, repo, mockOptimizationStrategy{
+			shouldRepackReferences: func(ctx context.Context) bool { return true },
+		})
+
+		// The verification failure is localized to the method scope and do not propagate to the calling code.
+		require.NoError(t, err)
+		require.True(t, didRepack)
+		require.FileExists(t, packedRefsPath)
+		require.NoFileExists(t, looseRefPath)
+
+		var buf bytes.Buffer
+		_, err = buf.WriteString("# HELP gitaly_housekeeping_failed_verify_refs Number of git refs verify failures during housekeeping\n")
+		require.NoError(t, err)
+		_, err = buf.WriteString("# TYPE gitaly_housekeeping_failed_verify_refs counter\n")
+		require.NoError(t, err)
+		_, err = buf.WriteString(fmt.Sprintf(
+			"gitaly_housekeeping_failed_verify_refs{storage=%q} 1\n",
+			repo.GetStorageName(),
+		))
+		require.NoError(t, err)
+		testhelper.RequirePromMetrics(t, manager.metrics.FailedVerifyRefs, buf.String())
+
+		var logs []string
+		for _, entry := range logHook.AllEntries() {
+			logs = append(logs, entry.Message)
+		}
+		require.Contains(t, logs, "refs verification failed")
+	})
 }
 
 func TestOptimizeRepository(t *testing.T) {
