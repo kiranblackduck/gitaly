@@ -111,6 +111,10 @@ message PostReceivePackRequest {
   string git_protocol = 6;
   // git_config_options are parameters to use with git -c (key=value pairs).
   repeated string git_config_options = 7;
+
+  // gl_pipeline_id is the GitLab pipeline ID. This is used by Git {pre,post}-receive hooks.
+  // It should only be present in the first message of the stream.
+  string gl_pipeline_id = 8;
 }
 
 // PostReceivePackResponse is the response for the PostReceivePack rpc. It is a stream used to
