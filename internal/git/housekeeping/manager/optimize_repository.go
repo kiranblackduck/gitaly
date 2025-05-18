@@ -441,6 +441,7 @@ func (m *RepositoryManager) packRefsIfNeeded(ctx context.Context, repo *localrep
 			"storage":        repo.GetStorageName(),
 			"relative_pathh": repo.GetRelativePath(),
 		}).WithError(err).WarnContext(ctx, "refs verification failed")
+		m.metrics.FailedVerifyRefs.WithLabelValues(repo.GetStorageName()).Inc()
 	}
 
 	return true, nil
