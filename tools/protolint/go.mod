@@ -2,7 +2,7 @@ module gitlab.com/gitlab-org/gitaly/tools/protolint
 
 go 1.23
 
-toolchain go1.23.6
+toolchain go1.24.3
 
 require github.com/yoheimuta/protolint v0.54.0
 
