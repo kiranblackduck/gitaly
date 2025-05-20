@@ -1135,6 +1135,11 @@ func generateDeleteRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 			desc: "transactions are snapshot isolated from concurrent deletions",
 			steps: steps{
 				Prune{},
+				PruneLeftOvers{
+					FileToRemove: []string{
+						"info",
+					},
+				},
 				StartManager{},
 				Begin{
 					TransactionID: 1,

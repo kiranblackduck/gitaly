@@ -296,6 +296,7 @@ func TestUpdateReferences(t *testing.T) {
 		{
 			desc: "locked reference",
 			setup: func(t *testing.T) setupData {
+				testhelper.SkipWithWAL(t, "reference lock is not used in snapshot")
 				repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg)
 				repo := localrepo.NewTestRepo(t, cfg, repoProto)
 
