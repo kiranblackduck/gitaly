@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
@@ -242,13 +242,16 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 // are shared between the snapshot and the repository, they must not be modified. Git doesn't modify
 // existing files but writes new ones so this property is upheld.
 func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, relativePath string, stats *snapshotStatistics) error {
-	if err := createDirectorySnapshot(ctx, filepath.Join(storageRoot, relativePath), filepath.Join(snapshotRoot, relativePath), map[string]struct{}{
-		// Don't include worktrees in the snapshot. All of the worktrees in the repository should be leftover
-		// state from before transaction management was introduced as the transactions would create their
-		// worktrees in the snapshot.
-		housekeeping.WorktreesPrefix:      {},
-		housekeeping.GitlabWorktreePrefix: {},
-	}, stats); err != nil {
+	var snapshotFilter Filter
+	if featureflag.SnapshotFilter.IsEnabled(ctx) {
+		snapshotFilter = NewRegexSnapshotFilter()
+	} else {
+		snapshotFilter = NewDummyFilter()
+	}
+
+	if err := createDirectorySnapshot(ctx, filepath.Join(storageRoot, relativePath),
+		filepath.Join(snapshotRoot, relativePath),
+		snapshotFilter, stats); err != nil {
 		return fmt.Errorf("create directory snapshot: %w", err)
 	}
 
@@ -258,8 +261,8 @@ func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, re
 // createDirectorySnapshot recursively recreates the directory structure from originalDirectory into
 // snapshotDirectory and hard links files into the same locations in snapshotDirectory.
 //
-// skipRelativePaths can be provided to skip certain entries from being included in the snapshot.
-func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, skipRelativePaths map[string]struct{}, stats *snapshotStatistics) error {
+// matcher is needed to track which paths we want to include in the snapshot.
+func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher Filter, stats *snapshotStatistics) error {
 	if err := filepath.Walk(originalDirectory, func(oldPath string, info fs.FileInfo, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) && oldPath == originalDirectory {
@@ -276,8 +279,11 @@ func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDir
 			return fmt.Errorf("rel: %w", err)
 		}
 
-		if _, ok := skipRelativePaths[relativePath]; ok {
-			return fs.SkipDir
+		if !matcher.Matches(relativePath, info.IsDir()) {
+			if info.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 
 		newPath := filepath.Join(snapshotDirectory, relativePath)

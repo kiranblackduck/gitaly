@@ -525,10 +525,15 @@ func generateOffloadingTests(t *testing.T, ctx context.Context, testPartitionID 
 				StartManager{
 					ModifyStorage: func(tb testing.TB, cfg config.Cfg, storagePath string) {
 						repoPath := filepath.Join(storagePath, relativePath)
-
 						// Do a git gc to clean loose objects. git repack with filter may be
 						// ineffective when there is loose objects.
 						gittest.Exec(tb, cfg, "-C", repoPath, "gc")
+
+						// Clean up files that are not needed by the snapshot.
+						// If these files are not removed, they may affect the delete repository test,
+						// as the snapshot is unaware of them and will not delete them.
+						require.NoError(t, os.RemoveAll(filepath.Join(repoPath, "info")))
+						require.NoError(t, os.RemoveAll(filepath.Join(repoPath, "objects", "info", "packs")))
 					},
 				},
 				Begin{
