@@ -26,7 +26,7 @@ func (s *server) RepositoryInfo(
 		return nil, err
 	}
 
-	repoSize, err := dirSizeInBytes(repoPath)
+	repoSize, err := dirSizeInBytes(repoPath, s.cfg.Transactions.Enabled, true)
 	if err != nil {
 		return nil, fmt.Errorf("calculating repository size: %w", err)
 	}
