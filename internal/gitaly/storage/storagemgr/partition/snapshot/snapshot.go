@@ -283,7 +283,7 @@ func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDir
 		//		}
 		//	}
 		//}
-		if ok := matcher.Matches(relativePath, info.IsDir()); !ok {
+		if ok := matcher.Matches(ctx, relativePath, info.IsDir()); !ok {
 			if info.IsDir() {
 				return fs.SkipDir
 			} else {

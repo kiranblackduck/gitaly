@@ -27,7 +27,7 @@ func (s *server) RepositorySize(ctx context.Context, in *gitalypb.RepositorySize
 		return nil, err
 	}
 
-	sizeInBytes, err := dirSizeInBytes(path, s.cfg.Transactions.Enabled, true)
+	sizeInBytes, err := dirSizeInBytes(ctx, path, s.cfg.Transactions.Enabled, true)
 	if err != nil {
 		return nil, fmt.Errorf("calculating directory size: %w", err)
 	}
@@ -47,7 +47,7 @@ func (s *server) GetObjectDirectorySize(ctx context.Context, in *gitalypb.GetObj
 		return nil, err
 	}
 	// path is the objects directory path, not repo's path
-	sizeInBytes, err := dirSizeInBytes(path, s.cfg.Transactions.Enabled, false)
+	sizeInBytes, err := dirSizeInBytes(ctx, path, s.cfg.Transactions.Enabled, false)
 	if err != nil {
 		return nil, fmt.Errorf("calculating directory size: %w", err)
 	}
@@ -55,7 +55,7 @@ func (s *server) GetObjectDirectorySize(ctx context.Context, in *gitalypb.GetObj
 	return &gitalypb.GetObjectDirectorySizeResponse{Size: sizeInBytes / 1024}, nil
 }
 
-func dirSizeInBytes(dirPath string, transactionEnabled, isRepoPath bool) (int64, error) {
+func dirSizeInBytes(ctx context.Context, dirPath string, transactionEnabled, isRepoPath bool) (int64, error) {
 	var totalSize int64
 
 	if err := filepath.WalkDir(dirPath, func(path string, d fs.DirEntry, err error) error {
@@ -80,7 +80,7 @@ func dirSizeInBytes(dirPath string, transactionEnabled, isRepoPath bool) (int64,
 		}
 		if transactionEnabled && isRepoPath && relPath != "." {
 			matcher := snapshot.NewSnapshotFilter()
-			if ok := matcher.Matches(relPath, d.IsDir()); !ok {
+			if ok := matcher.Matches(ctx, relPath, d.IsDir()); !ok {
 				return nil
 			}
 		}

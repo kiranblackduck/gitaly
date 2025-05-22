@@ -39,7 +39,7 @@ func TestRepositoryInfo(t *testing.T) {
 	emptyRepoSize := func() uint64 {
 		_, repoPath := gittest.CreateRepository(t, ctx, cfg)
 
-		size, err := dirSizeInBytes(repoPath, testhelper.IsWALEnabled(), true)
+		size, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
 
 		require.NoError(t, err)
 		return uint64(size)
@@ -440,7 +440,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, testhelper.IsWALEnabled(), true)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
 
 				require.NoError(t, err)
 
@@ -489,7 +489,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, testhelper.IsWALEnabled(), true)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
 
 				require.NoError(t, err)
 
@@ -543,7 +543,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, testhelper.IsWALEnabled(), true)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
 
 				require.NoError(t, err)
 
@@ -594,7 +594,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, testhelper.IsWALEnabled(), true)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
 
 				require.NoError(t, err)
 
@@ -642,7 +642,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, testhelper.IsWALEnabled(), true)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
 
 				require.NoError(t, err)
 
@@ -698,7 +698,7 @@ func TestRepositoryInfo(t *testing.T) {
 					require.NoError(t, err)
 				}
 
-				repoSize, err := dirSizeInBytes(repoPath, testhelper.IsWALEnabled(), true)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
 
 				require.NoError(t, err)
 
