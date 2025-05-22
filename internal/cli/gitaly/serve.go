@@ -371,7 +371,9 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 	reftableMigratorMetrics := reftable.NewMetrics()
 	prometheus.MustRegister(housekeepingMetrics, storageMetrics, partitionMetrics, migrationMetrics, raftMetrics, reftableMigratorMetrics)
 
-	migrations := []migration.Migration{}
+	migrations := []migration.Migration{
+		migration.NewLeftOverFileMigration(),
+	}
 
 	var txMiddleware server.TransactionMiddleware
 	var node storage.Node

@@ -346,10 +346,12 @@ func TestUserDeleteBranch_allowed(t *testing.T) {
 }
 
 func TestUserDeleteBranch_concurrentUpdate(t *testing.T) {
+	// TODO think a better description
+	testhelper.SkipWithWAL(t, "snapshot ignore ref lock")
+
 	t.Parallel()
 
 	ctx := testhelper.Context(t)
-
 	ctx, cfg, client := setupOperationsService(t, ctx)
 
 	repo, repoPath := gittest.CreateRepository(t, ctx, cfg)

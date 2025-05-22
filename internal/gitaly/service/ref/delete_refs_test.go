@@ -183,6 +183,8 @@ func TestDeleteRefs_invalidRefFormat(t *testing.T) {
 }
 
 func TestDeleteRefs_refLocked(t *testing.T) {
+	// TODO explain this
+	testhelper.SkipWithWAL(t, "we don't need to lock ref on snapshot")
 	t.Parallel()
 
 	ctx := testhelper.Context(t)

@@ -393,6 +393,7 @@ func TestWriteRef(t *testing.T) {
 }
 
 func TestWriteRef_locked(t *testing.T) {
+	testhelper.SkipWithWAL(t, "reference lock is not used in snapshot")
 	t.Parallel()
 
 	ctx := testhelper.Context(t)

@@ -38,7 +38,9 @@ func TestRepositoryInfo(t *testing.T) {
 
 	emptyRepoSize := func() uint64 {
 		_, repoPath := gittest.CreateRepository(t, ctx, cfg)
-		size, err := dirSizeInBytes(repoPath)
+
+		size, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
+
 		require.NoError(t, err)
 		return uint64(size)
 	}()
@@ -71,8 +73,10 @@ func TestRepositoryInfo(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		desc  string
-		setup func(t *testing.T) setupData
+		desc         string
+		setup        func(t *testing.T) setupData
+		ignore       bool
+		ignoreReason string
 	}{
 		{
 			desc: "unset repository",
@@ -338,6 +342,8 @@ func TestRepositoryInfo(t *testing.T) {
 					},
 				}
 			},
+			ignore:       testhelper.IsWALEnabled(),
+			ignoreReason: "transaction snapshot exclude .mtime file in objects/pack",
 		},
 		{
 			desc: "repository with keep pack",
@@ -370,6 +376,8 @@ func TestRepositoryInfo(t *testing.T) {
 					},
 				}
 			},
+			ignore:       testhelper.IsWALEnabled(),
+			ignoreReason: "transaction snapshots exclude .keep file in objects/pack",
 		},
 		{
 			desc: "repository with different pack types",
@@ -409,6 +417,8 @@ func TestRepositoryInfo(t *testing.T) {
 					},
 				}
 			},
+			ignore:       testhelper.IsWALEnabled(),
+			ignoreReason: "transaction snapshot exclude .keep and .mtime file in objects/pack",
 		},
 		{
 			desc: "repository with commit-graph",
@@ -430,7 +440,8 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
+
 				require.NoError(t, err)
 
 				return setupData{
@@ -478,7 +489,8 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
+
 				require.NoError(t, err)
 
 				return setupData{
@@ -531,7 +543,8 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
+
 				require.NoError(t, err)
 
 				return setupData{
@@ -581,7 +594,8 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
+
 				require.NoError(t, err)
 
 				return setupData{
@@ -628,7 +642,8 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
+
 				require.NoError(t, err)
 
 				return setupData{
@@ -683,7 +698,8 @@ func TestRepositoryInfo(t *testing.T) {
 					require.NoError(t, err)
 				}
 
-				repoSize, err := dirSizeInBytes(repoPath)
+				repoSize, err := dirSizeInBytes(ctx, repoPath, testhelper.IsWALEnabled(), true)
+
 				require.NoError(t, err)
 
 				return setupData{
@@ -710,6 +726,10 @@ func TestRepositoryInfo(t *testing.T) {
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
+			if tc.ignore {
+				t.Skip(tc.ignoreReason)
+			}
+
 			t.Parallel()
 
 			setup := tc.setup(t)

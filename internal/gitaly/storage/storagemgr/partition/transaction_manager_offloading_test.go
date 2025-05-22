@@ -529,6 +529,7 @@ func generateOffloadingTests(t *testing.T, ctx context.Context, testPartitionID 
 						// Do a git gc to clean loose objects. git repack with filter may be
 						// ineffective when there is loose objects.
 						gittest.Exec(tb, cfg, "-C", repoPath, "gc")
+						require.NoError(t, os.RemoveAll(filepath.Join(repoPath, "info")))
 					},
 				},
 				Begin{

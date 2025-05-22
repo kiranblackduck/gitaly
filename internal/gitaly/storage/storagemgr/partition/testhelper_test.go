@@ -1057,6 +1057,10 @@ type Prune struct {
 	ExpectedObjects []git.ObjectID
 }
 
+type PruneLeftOvers struct {
+	FileToRemove []string
+}
+
 // ConsumerAcknowledge calls AcknowledgeConsumerPosition for all consumers.
 type ConsumerAcknowledge struct {
 	// LSN is the LSN acknowledged by the consumers.
@@ -1521,6 +1525,11 @@ func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCas
 			gittest.Exec(t, setup.Config, "-C", repoPath, "prune")
 
 			require.ElementsMatch(t, step.ExpectedObjects, gittest.ListObjects(t, setup.Config, repoPath))
+		case PruneLeftOvers: // TODO this should be removed by migrations
+			for _, file := range step.FileToRemove {
+				err := os.RemoveAll(filepath.Join(repoPath, file))
+				require.NoError(t, err)
+			}
 		case RemoveRepository:
 			require.NoError(t, os.RemoveAll(repoPath))
 		case CreateRepository:
