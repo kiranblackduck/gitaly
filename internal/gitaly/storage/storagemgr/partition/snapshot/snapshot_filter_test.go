@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -56,6 +57,7 @@ var (
 func TestSnapshotMatcher(t *testing.T) {
 	t.Parallel()
 
+	ctx := testhelper.Context(t)
 	type resultInfo struct {
 		isDir      bool
 		shouldPass bool
@@ -149,12 +151,12 @@ func TestSnapshotMatcher(t *testing.T) {
 			t.Parallel()
 			matcher := newRegexBasedFilter()
 			for snapshotPath, expectedResult := range tc.expectedResult {
-				require.Equal(t, expectedResult.shouldPass, matcher.Matches(snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
+				require.Equal(t, expectedResult.shouldPass, matcher.Matches(ctx, snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
 			}
 
 			filter := NewSnapshotFilter()
 			for snapshotPath, expectedResult := range tc.expectedResult {
-				require.Equal(t, expectedResult.shouldPass, filter.Matches(snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
+				require.Equal(t, expectedResult.shouldPass, filter.Matches(ctx, snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
 			}
 		})
 	}
@@ -164,12 +166,15 @@ func BenchmarkFilterPerformance(b *testing.B) {
 	regexMatcher := newRegexBasedFilter()
 	customMatcher := NewSnapshotFilter()
 
+	ctx := testhelper.Context(b)
+
 	// A local existing repo can also be used to speed up the benchmark
 	// e.g. repoPath=/xxx/yyy/zzz/gitlab/.git
-	repoPath := setupBenchmarkRepo(b)
+	repoPath := setupBenchmarkRepo(b, ctx)
+
 	b.Run("regex based filter", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			err := walkRepo(repoPath, regexMatcher)
+			err := walkRepo(ctx, repoPath, regexMatcher)
 			if err != nil {
 				b.Fatalf("regex filter failed: %v", err)
 			}
@@ -178,7 +183,7 @@ func BenchmarkFilterPerformance(b *testing.B) {
 
 	b.Run("customized gitaly snapshot filter", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			err := walkRepo(repoPath, customMatcher)
+			err := walkRepo(ctx, repoPath, customMatcher)
 			if err != nil {
 				b.Fatalf("custom filter failed: %v", err)
 			}
@@ -219,7 +224,7 @@ func newRegexBasedFilter() Filter {
 	}
 }
 
-func (sm *regexBasedFilter) Matches(snapshotPath string, isDir bool) bool {
+func (sm *regexBasedFilter) Matches(ctx context.Context, snapshotPath string, isDir bool) bool {
 	// try exactMatcher first
 	if _, found := (*sm.exactIncludeMatcher)[snapshotPath]; found {
 		return true
@@ -239,7 +244,7 @@ func (sm *regexBasedFilter) Matches(snapshotPath string, isDir bool) bool {
 	return false
 }
 
-func walkRepo(repoPath string, matcher Filter) error {
+func walkRepo(ctx context.Context, repoPath string, matcher Filter) error {
 	if err := filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			// It can happen that we try to walk a directory like the object shards or
@@ -261,7 +266,7 @@ func walkRepo(repoPath string, matcher Filter) error {
 			return fmt.Errorf("calculating path relative to repo root: %w", err)
 		}
 		if relPath != "." {
-			if ok := matcher.Matches(relPath, d.IsDir()); !ok {
+			if ok := matcher.Matches(ctx, relPath, d.IsDir()); !ok {
 				return nil
 			}
 		}
@@ -276,9 +281,8 @@ func walkRepo(repoPath string, matcher Filter) error {
 
 // setupBenchmarkRepos create a repo with a lot of loose objects file, refs and a bunch of
 // garbage file such as .keep in packs and .lock in refs
-func setupBenchmarkRepo(tb testing.TB) string {
+func setupBenchmarkRepo(tb testing.TB, ctx context.Context) string {
 	tb.Helper()
-	ctx := testhelper.Context(tb)
 	cfg := testcfg.Build(tb)
 	_, repoPath := gittest.CreateRepository(tb, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,

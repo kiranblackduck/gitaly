@@ -274,7 +274,7 @@ func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDir
 
 		// TODO relativePath is when oldPath == originalDirectory. explain it
 		if relativePath != "." {
-			if ok := matcher.Matches(relativePath, info.IsDir()); !ok {
+			if ok := matcher.Matches(ctx, relativePath, info.IsDir()); !ok {
 				if info.IsDir() {
 					// TODO verify this, description file will cause whole dir be ignored
 					// if we dont't have this conditionl
