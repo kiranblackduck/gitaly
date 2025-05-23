@@ -323,6 +323,8 @@ func ContextWithoutCancel(opts ...ContextOpt) context.Context {
 
 	// Enable snapshot filter
 	ctx = featureflag.ContextWithFeatureFlag(ctx, featureflag.SnapshotFilter, true)
+	// Enable leftover file migration
+	ctx = featureflag.ContextWithFeatureFlag(ctx, featureflag.LeftoverMigration, true)
 
 	for _, opt := range opts {
 		ctx = opt(ctx)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot"
@@ -23,7 +24,7 @@ func NewLeftoverFileMigration(localRepoFactory localrepo.Factory, fn leftoverPro
 		ID:   2,
 		Name: "leftover files removal",
 		IsDisabled: func(ctx context.Context) bool {
-			return false
+			return featureflag.LeftoverMigration.IsDisabled(ctx)
 		},
 		Fn: func(ctx context.Context, tx storage.Transaction, storageName string, relativePath string) error {
 			originalRepo := &gitalypb.Repository{
