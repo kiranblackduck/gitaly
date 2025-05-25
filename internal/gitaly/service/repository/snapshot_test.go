@@ -136,8 +136,10 @@ func TestGetSnapshot(t *testing.T) {
 				// Unreachable objects should also be included in the snapshot.
 				unreachableCommitID := gittest.WriteCommit(t, cfg, repoPath, gittest.WithMessage("unreachable"))
 
-				// The shallow file, used if the repository is a shallow clone, is also included in snapshots.
-				require.NoError(t, os.WriteFile(filepath.Join(repoPath, "shallow"), nil, mode.File))
+				if !testhelper.IsWALEnabled() {
+					// The shallow file, used if the repository is a shallow clone, is also included in snapshots.
+					require.NoError(t, os.WriteFile(filepath.Join(repoPath, "shallow"), nil, mode.File))
+				}
 
 				// Custom Git hooks are not included in snapshots.
 				require.NoError(t, os.MkdirAll(filepath.Join(repoPath, "hooks"), mode.Directory))
@@ -149,16 +151,24 @@ func TestGetSnapshot(t *testing.T) {
 					mode.File,
 				))
 
-				expected := testhelper.DirectoryState{
-					"HEAD": {
+				expected := func() testhelper.DirectoryState {
+					info := testhelper.DirectoryEntry{
 						Mode:         archive.TarFileMode,
 						ParseContent: ignoreContent,
-					},
-					"shallow": {
-						Mode:         archive.TarFileMode,
-						ParseContent: ignoreContent,
-					},
-				}
+					}
+					if testhelper.IsWALEnabled() {
+						// Only HEAD is included in snapshots
+						// when snapshot filter is enabled in transaction manager.
+						return testhelper.DirectoryState{
+							"HEAD": info,
+						}
+					}
+					return testhelper.DirectoryState{
+						"HEAD":    info,
+						"shallow": info,
+					}
+				}()
+
 				expected[fmt.Sprintf("objects/%s/%s", treeID[0:2], treeID[2:])] = testhelper.DirectoryEntry{
 					Mode:         archive.TarFileMode,
 					ParseContent: ignoreContent,
