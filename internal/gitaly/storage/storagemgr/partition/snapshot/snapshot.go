@@ -20,6 +20,10 @@ import (
 // It gives the owner read and execute permissions on directories.
 const ModeReadOnlyDirectory fs.FileMode = fs.ModeDir | permission.OwnerRead | permission.OwnerExecute
 
+// TransactionGarbagePath is a folder live in the original repo, it contains files that
+// transaction will think is not related to snapshot taking and thus ignore.
+var TransactionGarbagePath = "gitaly_snapshot_ignore"
+
 // snapshotStatistics contains statistics related to the snapshot.
 type snapshotStatistics struct {
 	// creationDuration is the time taken to create the snapshot.
@@ -273,6 +277,11 @@ func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDir
 		relativePath, err := filepath.Rel(originalDirectory, oldPath)
 		if err != nil {
 			return fmt.Errorf("rel: %w", err)
+		}
+
+		if relativePath == TransactionGarbagePath {
+			// all the files within the transaction_ignored directory must be ignored
+			return fs.SkipDir
 		}
 
 		if !matcher.Matches(relativePath, info.IsDir()) {
