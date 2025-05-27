@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -79,8 +80,8 @@ func dirSizeInBytes(ctx context.Context, dirPath string, transactionEnabled, isR
 			return fmt.Errorf("calculating path relative to repo root: %w", err)
 		}
 		if transactionEnabled && isRepoPath && relPath != "." {
-			matcher := snapshot.NewSnapshotFilter()
-			if ok := matcher.Matches(ctx, relPath, d.IsDir()); !ok {
+			matcher := snapshot.NewSnapshotFilter(featureflag.SnapshotFilter.IsDisabled(ctx))
+			if ok := matcher.Matches(relPath, d.IsDir()); !ok {
 				return nil
 			}
 		}

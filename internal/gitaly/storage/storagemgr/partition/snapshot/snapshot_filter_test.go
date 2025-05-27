@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
@@ -149,24 +150,23 @@ func TestSnapshotMatcher(t *testing.T) {
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			matcher := newRegexBasedFilter()
+			matcher := newRegexBasedFilter(featureflag.SnapshotFilter.IsDisabled(ctx))
 			for snapshotPath, expectedResult := range tc.expectedResult {
-				require.Equal(t, expectedResult.shouldPass, matcher.Matches(ctx, snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
+				require.Equal(t, expectedResult.shouldPass, matcher.Matches(snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
 			}
 
-			filter := NewSnapshotFilter()
+			filter := NewSnapshotFilter(featureflag.SnapshotFilter.IsDisabled(ctx))
 			for snapshotPath, expectedResult := range tc.expectedResult {
-				require.Equal(t, expectedResult.shouldPass, filter.Matches(ctx, snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
+				require.Equal(t, expectedResult.shouldPass, filter.Matches(snapshotPath, expectedResult.isDir), "Mismatch for path %s", snapshotPath)
 			}
 		})
 	}
 }
 
 func BenchmarkFilterPerformance(b *testing.B) {
-	regexMatcher := newRegexBasedFilter()
-	customMatcher := NewSnapshotFilter()
-
 	ctx := testhelper.Context(b)
+	regexMatcher := newRegexBasedFilter(featureflag.SnapshotFilter.IsDisabled(ctx))
+	customMatcher := NewSnapshotFilter(featureflag.SnapshotFilter.IsDisabled(ctx))
 
 	// A local existing repo can also be used to speed up the benchmark
 	// e.g. repoPath=/xxx/yyy/zzz/gitlab/.git
@@ -174,7 +174,7 @@ func BenchmarkFilterPerformance(b *testing.B) {
 
 	b.Run("regex based filter", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			err := walkRepo(ctx, repoPath, regexMatcher)
+			err := walkRepo(repoPath, regexMatcher)
 			if err != nil {
 				b.Fatalf("regex filter failed: %v", err)
 			}
@@ -183,7 +183,7 @@ func BenchmarkFilterPerformance(b *testing.B) {
 
 	b.Run("customized gitaly snapshot filter", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			err := walkRepo(ctx, repoPath, customMatcher)
+			err := walkRepo(repoPath, customMatcher)
 			if err != nil {
 				b.Fatalf("custom filter failed: %v", err)
 			}
@@ -202,12 +202,13 @@ func BenchmarkFilterPerformance(b *testing.B) {
 //     misconfigurations in gitalySnapshotFilter.
 //  2. To compare its performance with gitalySnapshotFilter.
 type regexBasedFilter struct {
+	disabled            bool
 	exactIncludeMatcher *map[string]struct{}
 	regexIncludeMatcher *regexp.Regexp
 	regexExcludeMatcher *regexp.Regexp
 }
 
-func newRegexBasedFilter() Filter {
+func newRegexBasedFilter(disabled bool) Filter {
 	pattern := strings.Join(regexInMatches, "|")
 	regexIncludeMatcher := regexp.MustCompile(pattern)
 
@@ -218,14 +219,19 @@ func newRegexBasedFilter() Filter {
 	}
 
 	return &regexBasedFilter{
+		disabled:            disabled,
 		exactIncludeMatcher: &exactInMatchPaths,
 		regexIncludeMatcher: regexIncludeMatcher,
 		regexExcludeMatcher: regexExcludeMatcher,
 	}
 }
 
-func (sm *regexBasedFilter) Matches(ctx context.Context, snapshotPath string, isDir bool) bool {
+func (sm *regexBasedFilter) Matches(snapshotPath string, isDir bool) bool {
 	// try exactMatcher first
+	if sm.disabled {
+		return true
+	}
+
 	if _, found := (*sm.exactIncludeMatcher)[snapshotPath]; found {
 		return true
 	}
@@ -244,7 +250,7 @@ func (sm *regexBasedFilter) Matches(ctx context.Context, snapshotPath string, is
 	return false
 }
 
-func walkRepo(ctx context.Context, repoPath string, matcher Filter) error {
+func walkRepo(repoPath string, matcher Filter) error {
 	if err := filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -262,7 +268,7 @@ func walkRepo(ctx context.Context, repoPath string, matcher Filter) error {
 			return fmt.Errorf("calculating path relative to repo root: %w", err)
 		}
 		if relPath != "." {
-			if ok := matcher.Matches(ctx, relPath, d.IsDir()); !ok {
+			if ok := matcher.Matches(relPath, d.IsDir()); !ok {
 				return nil
 			}
 		}

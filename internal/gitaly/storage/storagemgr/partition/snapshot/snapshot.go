@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
@@ -243,7 +244,7 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, relativePath string, stats *snapshotStatistics) error {
 	if err := createDirectorySnapshot(ctx, filepath.Join(storageRoot, relativePath),
 		filepath.Join(snapshotRoot, relativePath),
-		NewSnapshotFilter(), stats); err != nil {
+		NewSnapshotFilter(featureflag.SnapshotFilter.IsDisabled(ctx)), stats); err != nil {
 		return fmt.Errorf("create directory snapshot: %w", err)
 	}
 
@@ -283,7 +284,7 @@ func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDir
 		//		}
 		//	}
 		//}
-		if ok := matcher.Matches(ctx, relativePath, info.IsDir()); !ok {
+		if ok := matcher.Matches(relativePath, info.IsDir()); !ok {
 			if info.IsDir() {
 				return fs.SkipDir
 			} else {

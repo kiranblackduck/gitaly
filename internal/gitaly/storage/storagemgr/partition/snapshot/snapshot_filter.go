@@ -1,13 +1,10 @@
 package snapshot
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 )
 
 var (
@@ -66,20 +63,22 @@ var (
 
 // Filter is an interface to determine whether a given path should be included in a snapshot.
 type Filter interface {
-	Matches(ctx context.Context, path string, isDir bool) bool
+	Matches(path string, isDir bool) bool
 }
 
 // gitalySnapshotFilter filters Git repository files to determine which ones
 // should be included in a snapshot. It applies the include and exclude patterns
 // to efficiently select files based on their paths.
 type gitalySnapshotFilter struct {
+	disabled     bool
 	includeIndex *map[string]struct{}
 	excludeIndex *map[string]struct{}
 }
 
 // NewSnapshotFilter create a filter to determine which files should be included in a repository snapshot.
-func NewSnapshotFilter() Filter {
+func NewSnapshotFilter(disabled bool) Filter {
 	filter := &gitalySnapshotFilter{}
+	filter.disabled = disabled
 	filter.includeIndex = &map[string]struct{}{}
 	filter.excludeIndex = &map[string]struct{}{}
 	filter.buildIndex(GitalySnapshotFileIncludePatterns, GitalySnapshotFileExcludePatterns)
@@ -126,8 +125,8 @@ func addToIndex(filePath string, index *map[string]struct{}) {
 }
 
 // Matches checks if a given file or directory should be included in the snapshot based on the filter.
-func (f *gitalySnapshotFilter) Matches(ctx context.Context, file string, isDir bool) bool {
-	if !featureflag.SnapshotFilter.IsEnabled(ctx) {
+func (f *gitalySnapshotFilter) Matches(file string, isDir bool) bool {
+	if f.disabled {
 		// disabled snapshot filter feature pass everything
 		return true
 	}
