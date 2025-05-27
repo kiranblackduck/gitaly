@@ -694,6 +694,11 @@ func (mgr *TransactionManager) verifyPackRefsReftable(transaction *Transaction) 
 // command runs and the time this transaction is logged. Thus, we need to verify if the transaction conflicts with the
 // current state of the repository.
 //
+// After packing references, the function uses a post-order directory traversal to identify and remove
+// empty directories. Directories are considered empty if they contain no entries or if all entries are
+// already scheduled for deletion. This ensures proper cleanup of nested empty directories that may
+// result from reference packing.
+//
 // There are three cases when a reference is modified:
 // - Reference creation: this is the easiest case. The new reference exists as a loose reference on disk and shadows the
 // one in the packed-ref.
@@ -755,43 +760,81 @@ func (mgr *TransactionManager) verifyPackRefsFiles(ctx context.Context, transact
 	// path that became empty as a result of removing the references. As we're operating on the real
 	// repository here, we can't actually perform deletions in it. We instead keep track of the
 	// files and directories we've deleted in-memory to ensure we only delete empty directories.
+	// First pass: Mark references for deletion but don't make decisions about directories yet
 	deletedPaths := make(map[string]struct{}, len(packRefs.PrunedRefs))
 	if err := prunedRefs.WalkPostOrder(func(path string, isDir bool) error {
 		relativePath := filepath.Join(transaction.relativePath, path)
+
+		// Don't touch protected directories
 		if _, ok := directoriesToKeep[relativePath]; ok {
 			return nil
 		}
 
-		if isDir {
-			// If this is a directory, we need to ensure it is actually empty before removing
-			// it. Check if we find any directory entries we haven't yet deleted.
-			entries, err := os.ReadDir(mgr.getAbsolutePath(relativePath))
-			if err != nil {
-				return fmt.Errorf("read dir: %w", err)
-			}
-
-			for _, entry := range entries {
-				if _, ok := deletedPaths[filepath.Join(relativePath, entry.Name())]; ok {
-					// This path was already deleted. Don't consider it to exist.
-					continue
-				}
-
-				// This directory was not empty because someone concurrently wrote
-				// a reference into it. Keep it in place.
-				directoriesToKeep[relativePath] = struct{}{}
-				return nil
-			}
+		if !isDir {
+			deletedPaths[relativePath] = struct{}{}
+			transaction.walEntry.RemoveDirectoryEntry(relativePath)
+			return nil
 		}
-
-		deletedPaths[relativePath] = struct{}{}
-		transaction.walEntry.RemoveDirectoryEntry(relativePath)
 
 		return nil
 	}); err != nil {
-		return nil, fmt.Errorf("walk post order: %w", err)
+		return nil, fmt.Errorf("walk post order for references: %w", err)
+	}
+
+	// Second pass: Process directories separately with a true post-order traversal
+	// This ensures all files are processed first, then directories are processed bottom-up
+	if err := mgr.forEachEmptyDir(filepath.Join(transaction.relativePath, "refs"), deletedPaths, func(path string) error {
+		// Skip if it is a protected directory or already deleted
+		if _, ok := deletedPaths[path]; ok {
+			return nil
+		}
+
+		if _, ok := directoriesToKeep[path]; ok {
+			return nil
+		}
+
+		deletedPaths[path] = struct{}{}
+		transaction.walEntry.RemoveDirectoryEntry(path)
+
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("for each empty dir: %w", err)
 	}
 
 	return &gitalypb.LogEntry_Housekeeping_PackRefs{}, nil
+}
+
+// forEachEmptyDir marks directories for deletion recursively in a post-order traversal,
+// ensuring that parent directories are only processed after all their children have been processed.
+func (mgr *TransactionManager) forEachEmptyDir(path string, deletedPaths map[string]struct{}, fn func(string) error) error {
+	// We need to check the actual storage path to make sure
+	// someone did not concurrently wrote a reference into it.
+	entries, err := os.ReadDir(mgr.getAbsolutePath(path))
+	if err != nil {
+		return fmt.Errorf("read dir: %w", err)
+	}
+
+	var hasFiles bool
+	for _, entry := range entries {
+		if entry.IsDir() {
+			childPath := filepath.Join(path, entry.Name())
+			if err := mgr.forEachEmptyDir(childPath, deletedPaths, fn); err != nil {
+				return err
+			}
+		} else {
+			if _, ok := deletedPaths[filepath.Join(path, entry.Name())]; ok {
+				// This path was already deleted. Don't consider it to exist.
+				continue
+			}
+			hasFiles = true
+		}
+	}
+
+	if hasFiles {
+		return nil
+	}
+
+	return fn(path)
 }
 
 // prepareOffloading implements the core offloading logic within the transaction manager.
