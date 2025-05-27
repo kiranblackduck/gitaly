@@ -27,6 +27,10 @@ func NewLeftoverFileMigration(localRepoFactory localrepo.Factory, fn leftoverPro
 			return featureflag.LeftoverMigration.IsDisabled(ctx)
 		},
 		Fn: func(ctx context.Context, tx storage.Transaction, storageName string, relativePath string) error {
+			if featureflag.SnapshotFilter.IsEnabled(ctx) {
+				return fmt.Errorf("leftover migration should disable snapshot_filter")
+			}
+
 			originalRepo := &gitalypb.Repository{
 				StorageName:  storageName,
 				RelativePath: relativePath,
@@ -42,7 +46,7 @@ func NewLeftoverFileMigration(localRepoFactory localrepo.Factory, fn leftoverPro
 				return fmt.Errorf("original repo path: %w", err)
 			}
 
-			snapshotFilter := snapshot.NewSnapshotFilter()
+			snapshotFilter := snapshot.NewSnapshotFilter(false)
 			if err := filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 				if err != nil {
 					// It can happen that we try to walk a directory like the object shards or
@@ -64,7 +68,7 @@ func NewLeftoverFileMigration(localRepoFactory localrepo.Factory, fn leftoverPro
 					return fmt.Errorf("calculating path relative to repo root: %w", err)
 				}
 				if relPath != "." {
-					if ok := snapshotFilter.Matches(ctx, relPath, d.IsDir()); !ok {
+					if ok := snapshotFilter.Matches(relPath, d.IsDir()); !ok {
 						if err := fn(tx.FS(), relPath); err != nil {
 							return fmt.Errorf("processing lefover file: %w", err)
 						}
@@ -89,6 +93,7 @@ func DeleteDirectly(fs storage.FS, file string) error {
 	return nil
 }
 
+// MoveToGarbageFolder moves the file to the transaction_garbage folder.
 func MoveToGarbageFolder(fs storage.FS, file string) error {
 	targetPath := filepath.Join("transaction_garbage", file)
 	err := storage.MkdirAll(fs, filepath.Dir(targetPath))

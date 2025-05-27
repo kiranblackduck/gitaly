@@ -42,7 +42,7 @@ func TestNewLeftoverFileMigration(t *testing.T) {
 	catfileCache := catfile.NewCache(cfg)
 	t.Cleanup(catfileCache.Stop)
 	localRepoFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, catfileCache)
-	//leftoverFileMigration := NewLeftoverFileMigration(localRepoFactory, DeleteDirectly)
+	// leftoverFileMigration := NewLeftoverFileMigration(localRepoFactory, DeleteDirectly)
 	leftoverFileMigration := NewLeftoverFileMigration(localRepoFactory, MoveToGarbageFolder)
 	node := setupNodeForTransaction(t, ctx, cfg, logger, cmdFactory, localRepoFactory, []Migration{leftoverFileMigration})
 	t.Cleanup(node.Close)
