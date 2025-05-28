@@ -14,6 +14,7 @@ import (
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"golang.org/x/sync/errgroup"
@@ -88,6 +89,11 @@ type Manager struct {
 	// invalidated by LSN updates. This allows TransactionManager to proceed
 	// faster without blocking on deleting the invalidated snapshots.
 	deletionWorkers *errgroup.Group
+
+	// snapshotFilters are filters we use when creating snapshots. When creating
+	// a snapshot, only one suitable filter is applied. E.g. the dummy filter is snapshot with writes
+	// and the regex filter is read-only snapshot.
+	snapshotFilters map[string]Filter
 }
 
 // NewManager returns a new Manager that creates snapshots from storageDir into workingDir.
@@ -101,6 +107,11 @@ func NewManager(logger log.Logger, storageDir, workingDir string, metrics Manage
 	deletionWorkers := &errgroup.Group{}
 	deletionWorkers.SetLimit(maxInactiveSharedSnapshots)
 
+	filters := map[string]Filter{
+		"regex": NewRegexSnapshotFilter(),
+		"dummy": NewDummyFilter(),
+	}
+
 	return &Manager{
 		logger:                     logger.WithField("component", "snapshot_manager"),
 		storageDir:                 storageDir,
@@ -110,6 +121,7 @@ func NewManager(logger log.Logger, storageDir, workingDir string, metrics Manage
 		inactiveSharedSnapshots:    cache,
 		metrics:                    metrics,
 		deletionWorkers:            deletionWorkers,
+		snapshotFilters:            filters,
 	}, nil
 }
 
@@ -322,10 +334,16 @@ func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, sta
 }
 
 func (mgr *Manager) newSnapshot(ctx context.Context, relativePaths []string, readOnly bool) (*snapshot, error) {
+	snapshotFilter := mgr.snapshotFilters["dummy"]
+	if readOnly && featureflag.SnapshotFilter.IsEnabled(ctx) {
+		snapshotFilter = mgr.snapshotFilters["regex"]
+	}
+
 	return newSnapshot(ctx,
 		mgr.storageDir,
 		filepath.Join(mgr.workingDir, strconv.FormatUint(mgr.nextDirectory.Add(1), 36)),
 		relativePaths,
+		snapshotFilter,
 		readOnly,
 	)
 }
