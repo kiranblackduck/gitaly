@@ -90,9 +90,8 @@ type Manager struct {
 	// faster without blocking on deleting the invalidated snapshots.
 	deletionWorkers *errgroup.Group
 
-	// snapshotFilters are filters we use when creating snapshots. When creating
-	// a snapshot, only one suitable filter is applied. E.g. the dummy filter is snapshot with writes
-	// and the regex filter is read-only snapshot.
+	// snapshotFilters contains the available filters used when creating snapshots.
+	// Only one appropriate filter is applied per snapshot operation.
 	snapshotFilters map[string]Filter
 }
 
@@ -108,8 +107,8 @@ func NewManager(logger log.Logger, storageDir, workingDir string, metrics Manage
 	deletionWorkers.SetLimit(maxInactiveSharedSnapshots)
 
 	filters := map[string]Filter{
-		"regex": NewRegexSnapshotFilter(),
-		"dummy": NewDummyFilter(),
+		"regex":   NewRegexSnapshotFilter(),
+		"default": NewDefaultFilter(),
 	}
 
 	return &Manager{
@@ -334,7 +333,7 @@ func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, sta
 }
 
 func (mgr *Manager) newSnapshot(ctx context.Context, relativePaths []string, readOnly bool) (*snapshot, error) {
-	snapshotFilter := mgr.snapshotFilters["dummy"]
+	snapshotFilter := mgr.snapshotFilters["default"]
 	if readOnly && featureflag.SnapshotFilter.IsEnabled(ctx) {
 		snapshotFilter = mgr.snapshotFilters["regex"]
 	}

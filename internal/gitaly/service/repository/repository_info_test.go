@@ -41,7 +41,7 @@ func TestRepositoryInfo(t *testing.T) {
 	emptyRepoSize := func() uint64 {
 		_, repoPath := gittest.CreateRepository(t, ctx, cfg)
 
-		filter := snapshot.NewDummyFilter()
+		filter := snapshot.NewDefaultFilter()
 		if testhelper.IsWALEnabled() && featureflag.SnapshotFilter.IsEnabled(ctx) {
 			filter = snapshot.NewRegexSnapshotFilter()
 		}
@@ -446,7 +446,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				filter := snapshot.NewDummyFilter()
+				filter := snapshot.NewDefaultFilter()
 				if testhelper.IsWALEnabled() && featureflag.SnapshotFilter.IsEnabled(ctx) {
 					filter = snapshot.NewRegexSnapshotFilter()
 				}
@@ -499,7 +499,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				filter := snapshot.NewDummyFilter()
+				filter := snapshot.NewDefaultFilter()
 				if testhelper.IsWALEnabled() && featureflag.SnapshotFilter.IsEnabled(ctx) {
 					filter = snapshot.NewRegexSnapshotFilter()
 				}
@@ -557,7 +557,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				filter := snapshot.NewDummyFilter()
+				filter := snapshot.NewDefaultFilter()
 				if testhelper.IsWALEnabled() && featureflag.SnapshotFilter.IsEnabled(ctx) {
 					filter = snapshot.NewRegexSnapshotFilter()
 				}
@@ -612,7 +612,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				filter := snapshot.NewDummyFilter()
+				filter := snapshot.NewDefaultFilter()
 				if testhelper.IsWALEnabled() && featureflag.SnapshotFilter.IsEnabled(ctx) {
 					filter = snapshot.NewRegexSnapshotFilter()
 				}
@@ -664,7 +664,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				filter := snapshot.NewDummyFilter()
+				filter := snapshot.NewDefaultFilter()
 				if testhelper.IsWALEnabled() && featureflag.SnapshotFilter.IsEnabled(ctx) {
 					filter = snapshot.NewRegexSnapshotFilter()
 				}
@@ -724,7 +724,7 @@ func TestRepositoryInfo(t *testing.T) {
 					require.NoError(t, err)
 				}
 
-				filter := snapshot.NewDummyFilter()
+				filter := snapshot.NewDefaultFilter()
 				if testhelper.IsWALEnabled() && featureflag.SnapshotFilter.IsEnabled(ctx) {
 					filter = snapshot.NewRegexSnapshotFilter()
 				}

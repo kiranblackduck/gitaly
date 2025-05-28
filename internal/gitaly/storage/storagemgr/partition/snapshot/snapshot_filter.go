@@ -3,6 +3,8 @@ package snapshot
 import (
 	"regexp"
 	"strings"
+
+	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping"
 )
 
 var (
@@ -53,15 +55,20 @@ var (
 type Filter interface {
 	Matches(path string, isDir bool) bool
 }
-type dummyFilter struct{}
+type defaultFilter struct{}
 
-// NewDummyFilter create a dummy filter that will include everything.
-func NewDummyFilter() Filter {
-	return &dummyFilter{}
+// NewDefaultFilter create a dummy filter that will include everything.
+func NewDefaultFilter() Filter {
+	return &defaultFilter{}
 }
 
-func (f *dummyFilter) Matches(path string, isDir bool) bool {
-	// dummyFilter always include everything.
+func (f *defaultFilter) Matches(path string, isDir bool) bool {
+	// Don't include worktrees in the snapshot. All of the worktrees in the repository should be leftover
+	// state from before transaction management was introduced as the transactions would create their
+	// worktrees in the snapshot.
+	if path == housekeeping.WorktreesPrefix || path == housekeeping.GitlabWorktreePrefix {
+		return false
+	}
 	return true
 }
 
