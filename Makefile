@@ -447,6 +447,11 @@ bench: ${BENCHMARK_REPO} prepare-tests
 test-with-reftable: export GITALY_TEST_REF_FORMAT = reftable
 test-with-reftable: test-go
 
+.PHONY: test-with-reftable-wal
+## Run Go tests with git's reftable backend and write-ahead logging enabled.
+test-with-reftable-wal: export GITALY_TEST_WAL = YesPlease
+test-with-reftable-wal: test-with-reftable
+
 .PHONY: test-with-sha256
 ## Run Go tests with SHA256 repositories.
 test-with-sha256: export GITALY_TEST_WITH_SHA256 = YesPlease

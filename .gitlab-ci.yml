@@ -317,7 +317,9 @@ test:reftable:
   <<: *test_definition
   variables:
     <<: *test_variables
-    TEST_TARGET: test-with-reftable
+  parallel:
+    matrix:
+      - TEST_TARGET: [test-with-reftable, test-with-reftable-wal]
 
 test:nightly:
   <<: *test_definition
