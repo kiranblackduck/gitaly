@@ -129,7 +129,7 @@ func (m *RepositoryManager) runInTransaction(ctx context.Context, transactionNam
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() {
-		if returnedErr != nil {
+		if returnedErr != nil && !storage.IsCommitErr(returnedErr) {
 			if err := tx.Rollback(ctx); err != nil {
 				returnedErr = errors.Join(returnedErr, fmt.Errorf("rollback: %w", err))
 			}

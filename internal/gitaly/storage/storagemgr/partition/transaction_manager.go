@@ -561,6 +561,10 @@ func (txn *Transaction) Commit(ctx context.Context) (commitLSN storage.LSN, retu
 		if err := txn.finishUnadmitted(); err != nil && returnedErr == nil {
 			returnedErr = err
 		}
+
+		if returnedErr != nil {
+			returnedErr = storage.NewCommitError(returnedErr)
+		}
 	}()
 
 	if !txn.write {
