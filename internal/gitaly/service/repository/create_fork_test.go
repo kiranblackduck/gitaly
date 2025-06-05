@@ -107,6 +107,7 @@ func TestCreateFork_revision(t *testing.T) {
 		revision     []byte
 		expectedRefs []git.ReferenceName
 		expectedErr  string
+		packRefs     bool
 	}{
 		{
 			name:         "all branches",
@@ -133,6 +134,18 @@ func TestCreateFork_revision(t *testing.T) {
 			revision:    []byte(ambiguousRef),
 			expectedErr: "checking whether HEAD reference is sane: exit status 128",
 		},
+		{
+			name:         "all branches with packed refs",
+			revision:     nil,
+			expectedRefs: []git.ReferenceName{mainRef, wipRef, "refs/tags/v1.0.0"},
+			packRefs:     true,
+		},
+		{
+			name:         "single revision with packed refs",
+			revision:     []byte(wipRef),
+			expectedRefs: []git.ReferenceName{wipRef},
+			packRefs:     true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, repoPath := gittest.CreateRepository(t, ctx, cfg)
@@ -149,6 +162,10 @@ func TestCreateFork_revision(t *testing.T) {
 					Revision:   []byte(commitID.String()),
 				})
 				require.NoError(t, err)
+			}
+
+			if tt.packRefs {
+				gittest.Exec(t, cfg, "-C", repoPath, "pack-refs", "--all")
 			}
 
 			forkedRepo := &gitalypb.Repository{
