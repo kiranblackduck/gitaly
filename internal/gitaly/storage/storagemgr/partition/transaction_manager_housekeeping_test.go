@@ -1179,7 +1179,6 @@ func generateHousekeepingPackRefsTests(t *testing.T, ctx context.Context, testPa
 					},
 					"member": {
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 						Alternate: "../../pool/objects",

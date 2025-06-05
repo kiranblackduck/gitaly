@@ -87,13 +87,11 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 					},
 					"member": {
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 						Alternate: "../../pool/objects",
@@ -174,16 +172,8 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							},
 						),
-						Packfiles: &PackfilesState{
-							Packfiles: []*PackfileState{
-								{
-									Objects: []git.ObjectID{
-										setup.ObjectHash.EmptyTreeOID,
-										setup.Commits.First.OID,
-									},
-									HasReverseIndex: true,
-								},
-							},
+						Objects: []git.ObjectID{
+							setup.Commits.First.OID,
 						},
 					},
 					"member": {
@@ -216,19 +206,9 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							},
 						),
-						Packfiles: &PackfilesState{
-							PooledObjects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
-								setup.Commits.First.OID,
-							},
-							Packfiles: []*PackfileState{
-								{
-									Objects: []git.ObjectID{
-										setup.Commits.Second.OID,
-									},
-									HasReverseIndex: true,
-								},
-							},
+						Objects: []git.ObjectID{
+							setup.Commits.First.OID,
+							setup.Commits.Second.OID,
 						},
 						Alternate: "../../pool/objects",
 					},
@@ -313,13 +293,11 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 					},
 					"member": {
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 						Alternate: "../../pool/objects",
@@ -417,37 +395,17 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							},
 						),
-						Packfiles: &PackfilesState{
-							LooseObjects: []git.ObjectID{
-								setup.Commits.Second.OID,
-							},
-							Packfiles: []*PackfileState{
-								{
-									Objects: []git.ObjectID{
-										setup.ObjectHash.EmptyTreeOID,
-										setup.Commits.First.OID,
-									},
-									HasReverseIndex: true,
-								},
-							},
+						Objects: []git.ObjectID{
+							setup.Commits.First.OID,
+							setup.Commits.Second.OID,
 						},
 					},
 					"member": {
 						// The objects should have been copied over to the repository when it was
 						// disconnected from the alternate.
-						Packfiles: &PackfilesState{
-							LooseObjects: []git.ObjectID{
-								setup.Commits.Second.OID,
-							},
-							Packfiles: []*PackfileState{
-								{
-									Objects: []git.ObjectID{
-										setup.ObjectHash.EmptyTreeOID,
-										setup.Commits.First.OID,
-									},
-									HasReverseIndex: true,
-								},
-							},
+						Objects: []git.ObjectID{
+							setup.Commits.First.OID,
+							setup.Commits.Second.OID,
 						},
 					},
 				},
@@ -569,19 +527,9 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							},
 						),
-						Packfiles: &PackfilesState{
-							LooseObjects: []git.ObjectID{
-								setup.Commits.Second.OID,
-							},
-							Packfiles: []*PackfileState{
-								{
-									Objects: []git.ObjectID{
-										setup.ObjectHash.EmptyTreeOID,
-										setup.Commits.First.OID,
-									},
-									HasReverseIndex: true,
-								},
-							},
+						Objects: []git.ObjectID{
+							setup.Commits.First.OID,
+							setup.Commits.Second.OID,
 						},
 					},
 					"member": {
@@ -622,19 +570,9 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 						),
 						// The objects should have been copied over to the repository when it was
 						// disconnected from the alternate.
-						Packfiles: &PackfilesState{
-							LooseObjects: []git.ObjectID{
-								setup.Commits.Second.OID,
-							},
-							Packfiles: []*PackfileState{
-								{
-									Objects: []git.ObjectID{
-										setup.ObjectHash.EmptyTreeOID,
-										setup.Commits.First.OID,
-									},
-									HasReverseIndex: true,
-								},
-							},
+						Objects: []git.ObjectID{
+							setup.Commits.First.OID,
+							setup.Commits.Second.OID,
 						},
 					},
 				},
@@ -1039,7 +977,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 					},
@@ -1080,7 +1017,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 						Alternate: "../../pool/objects",
@@ -1170,7 +1106,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 					},
@@ -1291,14 +1226,12 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 							},
 						},
 						"member": {
 							DefaultBranch: "refs/heads/main",
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 							},
 							Alternate: "../../pool/objects",
@@ -1347,13 +1280,11 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 					},
 					"member": {
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 						Alternate: "../../pool/objects",
@@ -1468,7 +1399,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 							},
 							CustomHooks: testhelper.DirectoryState{
@@ -1513,7 +1443,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 								setup.Commits.Second.OID,
 								setup.Commits.Third.OID,
@@ -1522,7 +1451,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 						"repository-3": {
 							DefaultBranch: "refs/heads/main",
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 								setup.Commits.Second.OID,
 								setup.Commits.Third.OID,
@@ -1575,7 +1503,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 						CustomHooks: testhelper.DirectoryState{
@@ -1620,7 +1547,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 							setup.Commits.Second.OID,
 							setup.Commits.Third.OID,
@@ -1628,7 +1554,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 					},
 					"repository-3": {
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 							setup.Commits.Second.OID,
 							setup.Commits.Third.OID,
@@ -1722,7 +1647,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 							},
 						},
@@ -1758,7 +1682,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 								setup.Commits.Second.OID,
 							},
@@ -1808,7 +1731,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 					},
@@ -1844,7 +1766,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 							setup.Commits.Second.OID,
 						},
@@ -1934,7 +1855,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 							},
 						},
@@ -1970,7 +1890,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 								setup.Commits.Second.OID,
 							},
@@ -2020,7 +1939,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 					},
@@ -2056,7 +1974,6 @@ func generateAlternateTests(t *testing.T, setup testTransactionSetup) []transact
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 							setup.Commits.Second.OID,
 						},
