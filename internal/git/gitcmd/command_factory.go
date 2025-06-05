@@ -535,6 +535,10 @@ func (cf *ExecCommandFactory) newCommand(ctx context.Context, repo storage.Repos
 	// TODO: where should this really be injected?
 
 	if repo != nil {
+		env = append(env, "REPO_GL_REPOSITORY="+repo.GetGlRepository())
+		env = append(env, "REPO_RELATIVE_PATH="+repo.GetRelativePath())
+		env = append(env, "REPO_GL_PROJECT_PATH="+repo.GetGlProjectPath())
+		env = append(env, "REPO_STORAGE_NAME="+repo.GetStorageName())
 		var found int
 		offloadingAlternateObjectsPath := filepath.Join("/tmp/alternates/offloading", repo.GetGlRepository(), "objects")
 		if mkerr := os.MkdirAll(filepath.Join(offloadingAlternateObjectsPath, "pack"), os.ModePerm); mkerr != nil {
