@@ -1080,6 +1080,10 @@ type Prune struct {
 	ExpectedObjects []git.ObjectID
 }
 
+//type PruneLeftOvers struct {
+//	FileToRemove []string
+//}
+
 // ConsumerAcknowledge calls AcknowledgeConsumerPosition for all consumers.
 type ConsumerAcknowledge struct {
 	// LSN is the LSN acknowledged by the consumers.
@@ -1544,6 +1548,13 @@ func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCas
 			gittest.Exec(t, setup.Config, "-C", repoPath, "prune")
 
 			require.ElementsMatch(t, step.ExpectedObjects, gittest.ListObjects(t, setup.Config, repoPath))
+
+			// Clean up files that are not needed by the snapshot.
+			// If these files are not removed, they may affect the delete repository test,
+			// as the snapshot is unaware of them and will not delete them.
+			require.NoError(t, os.RemoveAll(filepath.Join(repoPath, "info")))
+			require.NoError(t, os.RemoveAll(filepath.Join(repoPath, "objects", "info", "packs")))
+
 		case RemoveRepository:
 			require.NoError(t, os.RemoveAll(repoPath))
 		case CreateRepository:
