@@ -3,13 +3,15 @@ package pktline
 import (
 	"bytes"
 	"context"
-	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
@@ -110,47 +112,98 @@ func (e *errGenReader) Read(p []byte) (int, error) {
 }
 
 func TestReadMonitorReadError(t *testing.T) {
-	ctx, cancel := context.WithCancel(testhelper.Context(t))
-
-	preErrPayload := "000ftest string"
-	expectedErr := errors.New("read error")
-
-	in := io.MultiReader(
-		strings.NewReader(preErrPayload),
-		&errGenReader{err: expectedErr},
+	const (
+		preErrPayload    = "000ftest string"
+		expectedLogEntry = "failed scanning stream for specified packet"
 	)
 
-	logger := testhelper.NewLogger(t)
-	hook := testhelper.AddLoggerHook(logger)
-
-	r, monitor, cleanup, err := NewReadMonitor(ctx, in, logger)
-	require.NoError(t, err)
-	defer cleanup()
-
-	timeoutTicker := helper.NewManualTicker()
-
-	stopCh := make(chan any)
-	timeoutTicker.StopFunc = func() {
-		close(stopCh)
+	testCases := []struct {
+		desc          string
+		wrappedErrMsg string
+		readerFunc    func() io.Reader
+	}{
+		{
+			desc:          "incomplete 4 byte length prefix",
+			wrappedErrMsg: fmt.Sprintf("pktLineSplitter: incomplete length prefix on %q", "00"),
+			readerFunc: func() io.Reader {
+				return io.MultiReader(
+					strings.NewReader(preErrPayload),
+					strings.NewReader("00"),
+				)
+			},
+		},
+		{
+			desc:          "unexpected EOF",
+			wrappedErrMsg: io.ErrUnexpectedEOF.Error(),
+			readerFunc: func() io.Reader {
+				return io.MultiReader(
+					strings.NewReader(preErrPayload),
+					strings.NewReader("0111test"),
+				)
+			},
+		},
+		{
+			desc:          "broken pipe error",
+			wrappedErrMsg: fmt.Sprintf("write |1: %s", syscall.EPIPE.Error()),
+			readerFunc: func() io.Reader {
+				return io.MultiReader(
+					strings.NewReader(preErrPayload),
+					&errGenReader{err: &os.PathError{
+						Op:   "write",
+						Path: "|1",
+						Err:  syscall.EPIPE,
+					}},
+				)
+			},
+		},
 	}
 
-	go monitor.Monitor(ctx, PktFlush(), timeoutTicker, cancel)
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(testhelper.Context(t))
+			t.Cleanup(cancel)
 
-	// Simulate read error
-	scanner := NewScanner(r)
-	require.True(t, scanner.Scan())
-	require.Equal(t, preErrPayload, scanner.Text())
-	require.False(t, scanner.Scan())
+			in := tc.readerFunc()
 
-	// Timer stoped on read error
-	<-stopCh
+			logger := testhelper.NewLogger(t)
+			hook := testhelper.AddLoggerHook(logger)
 
-	// Ensure the read error is logged properly
-	var logs []string
-	for _, entry := range hook.AllEntries() {
-		logs = append(logs, entry.Message)
+			r, monitor, cleanup, err := NewReadMonitor(ctx, in, logger)
+			require.NoError(t, err)
+			t.Cleanup(cleanup)
+
+			timeoutTicker := helper.NewManualTicker()
+
+			stopCh := make(chan any)
+			timeoutTicker.StopFunc = func() {
+				close(stopCh)
+			}
+
+			go monitor.Monitor(ctx, PktFlush(), timeoutTicker, cancel)
+
+			// Simulate read error
+			scanner := NewScanner(r)
+			require.True(t, scanner.Scan())
+			require.Equal(t, preErrPayload, scanner.Text())
+			require.False(t, scanner.Scan())
+
+			// Timer stopped on read error
+			<-stopCh
+
+			// Ensure the read error is logged properly
+			found := false
+			for _, entry := range hook.AllEntries() {
+				if entry.Message == expectedLogEntry {
+					err, ok := entry.Data[logrus.ErrorKey].(error)
+					require.True(t, ok, "expected log entry to contain error field")
+					require.Equal(t, tc.wrappedErrMsg, err.Error())
+					found = true
+					break
+				}
+			}
+			require.True(t, found, "expected error log %q not found", expectedLogEntry)
+		})
 	}
-	require.Contains(t, logs, "failed scanning stream for specified packet")
 }
 
 func TestReadMonitorCtxCancelled(t *testing.T) {
