@@ -18,6 +18,7 @@ type Metrics struct {
 	PrunedFilesTotal                       *prometheus.CounterVec
 	TasksLatency                           *prometheus.HistogramVec
 	TasksTotal                             *prometheus.CounterVec
+	FailedVerifyRefs                       *prometheus.CounterVec
 }
 
 // NewMetrics returns a new metric wrapper object.
@@ -44,6 +45,13 @@ func NewMetrics(promCfg gitalycfgprom.Config) *Metrics {
 				Help: "Total number of files pruned",
 			},
 			[]string{"filetype"},
+		),
+		FailedVerifyRefs: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "gitaly_housekeeping_failed_verify_refs",
+				Help: "Number of git refs verify failures during housekeeping",
+			},
+			[]string{"storage"},
 		),
 		DataStructureExistence: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
@@ -108,6 +116,7 @@ func (m *Metrics) Collect(metrics chan<- prometheus.Metric) {
 	m.TasksTotal.Collect(metrics)
 	m.TasksLatency.Collect(metrics)
 	m.PrunedFilesTotal.Collect(metrics)
+	m.FailedVerifyRefs.Collect(metrics)
 	m.DataStructureExistence.Collect(metrics)
 	m.DataStructureCount.Collect(metrics)
 	m.DataStructureSize.Collect(metrics)

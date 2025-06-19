@@ -15,6 +15,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/tracing"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -454,7 +455,30 @@ func (m *RepositoryManager) packRefsIfNeeded(ctx context.Context, repo *localrep
 		return false, fmt.Errorf("packing refs: %w, stderr: %q", err, stderr.String())
 	}
 
+	if err := m.verifyRefs(ctx, repo); err != nil {
+		m.logger.WithFields(log.Fields{
+			"storage":       repo.GetStorageName(),
+			"relative_path": repo.GetRelativePath(),
+		}).WithError(err).WarnContext(ctx, "refs verification failed")
+		m.metrics.FailedVerifyRefs.WithLabelValues(repo.GetStorageName()).Inc()
+	}
+
 	return true, nil
+}
+
+func (m *RepositoryManager) verifyRefs(ctx context.Context, repo *localrepo.Repo) error {
+	var stderr bytes.Buffer
+	if err := repo.ExecAndWait(ctx, gitcmd.Command{
+		Name:   "refs",
+		Action: "verify",
+		Flags: []gitcmd.Option{
+			gitcmd.Flag{Name: "--strict"},
+		},
+	}, gitcmd.WithStderr(&stderr)); err != nil {
+		return fmt.Errorf("verify refs: %w, stderr: %q", err, stderr.String())
+	}
+
+	return nil
 }
 
 // CleanStaleData removes any stale data in the repository as per the provided configuration.
