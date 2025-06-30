@@ -9,23 +9,64 @@ import (
 	"os/exec"
 	"strings"
 	"syscall"
+	"time"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/lines"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var localBranchFormatFields = []string{"%(refname)", "%(objectname)"}
+var localBranchFormatFields = []string{
+	"%(refname)",
+	"%(objectname)",
+}
+
+var localBranchCommitFormatFields = []string{
+	"%(refname)",
+	"%(objectname)",
+	"%(subject)",
+	"%(contents)",
+	"%(authorname)",
+	"%(authoremail)",
+	"%(authordate)",
+	"%(committername)",
+	"%(committeremail)",
+	"%(committerdate)",
+	"%(contents:signature)",
+	"%(tree)",
+	"%(parent)",
+}
 
 func parseRef(ref []byte, length int) ([][]byte, error) {
 	elements := bytes.Split(ref, []byte("\x00"))
 	if len(elements) != length {
-		return nil, fmt.Errorf("error parsing ref %q", ref)
+		return nil, fmt.Errorf("error parsing ref %q. expected len %d, got %d", ref, length, len(elements))
 	}
 	return elements, nil
+}
+
+func parseCommit(ref []byte) [][]byte {
+	return bytes.Split(ref, []byte("\x00"))
+}
+
+func parseDate(date []byte) time.Time {
+	layout := "Mon Jan 2 15:04:05 2006 -0700"
+
+	t, err := time.Parse(layout, string(date))
+	if err != nil {
+		return time.Time{}
+	}
+
+	return t
+}
+
+func trimEmail(email []byte) []byte {
+	return bytes.Trim(email, "<>")
 }
 
 func buildAllBranchesBranch(ctx context.Context, objectReader catfile.ObjectContentReader, elements [][]byte) (*gitalypb.FindAllBranchesResponse_Branch, error) {
@@ -52,6 +93,56 @@ func buildBranch(ctx context.Context, objectReader catfile.ObjectContentReader, 
 	}, nil
 }
 
+func buildBranchWithoutCatfile(elements [][]byte) (*gitalypb.Branch, error) {
+	var commit gitalypb.GitCommit
+	var author, committer gitalypb.CommitAuthor
+
+	for i, element := range elements {
+		switch i {
+		case 1:
+			commit.Id = string(element)
+		case 2:
+			commit.Subject = element
+		case 3:
+			commit.Body = element
+			commit.BodySize = int64(len(element))
+		case 4:
+			author.Name = elements[4]
+		case 5:
+			author.Email = trimEmail(element)
+		case 6:
+			authorDate := parseDate(element)
+			author.Date = timestamppb.New(authorDate)
+			author.Timezone = []byte(authorDate.Format("-0700"))
+		case 7:
+			committer.Name = element
+		case 8:
+			committer.Email = trimEmail(element)
+		case 9:
+			committerDate := parseDate(element)
+			committer.Date = timestamppb.New(committerDate)
+			committer.Timezone = []byte(committerDate.Format("-0700"))
+		case 10:
+			commit.SignatureType = catfile.DetectSignatureType(string(element))
+		case 11:
+			commit.TreeId = string(element)
+		case 12:
+			parentIDs := strings.Fields(string(elements[12]))
+			if len(parentIDs) > 0 {
+				commit.ParentIds = parentIDs
+			}
+		}
+	}
+
+	commit.Author = &author
+	commit.Committer = &committer
+
+	return &gitalypb.Branch{
+		Name:         elements[0],
+		TargetCommit: &commit,
+	}, nil
+}
+
 func newFindLocalBranchesWriter(stream gitalypb.RefService_FindLocalBranchesServer, objectReader catfile.ObjectContentReader) lines.Sender {
 	return func(refs [][]byte) error {
 		ctx := stream.Context()
@@ -60,12 +151,19 @@ func newFindLocalBranchesWriter(stream gitalypb.RefService_FindLocalBranchesServ
 		var branches []*gitalypb.Branch
 
 		for _, ref := range refs {
-			elements, err := parseRef(ref, len(localBranchFormatFields))
-			if err != nil {
-				return err
+			var branch *gitalypb.Branch
+			var err error
+			if featureflag.NoCatfileForRefs.IsEnabled(ctx) {
+				elements := parseCommit(ref)
+				branch, err = buildBranchWithoutCatfile(elements)
+			} else {
+				elements, err := parseRef(ref, len(localBranchFormatFields))
+				if err != nil {
+					return err
+				}
+				branch, err = buildBranch(ctx, objectReader, elements)
 			}
 
-			branch, err := buildBranch(ctx, objectReader, elements)
 			if err != nil {
 				return err
 			}
@@ -85,10 +183,8 @@ func newFindAllBranchesWriter(stream gitalypb.RefService_FindAllBranchesServer, 
 		ctx := stream.Context()
 
 		for _, ref := range refs {
-			elements, err := parseRef(ref, len(localBranchFormatFields))
-			if err != nil {
-				return err
-			}
+			elements := parseCommit(ref)
+
 			branch, err := buildAllBranchesBranch(ctx, objectReader, elements)
 			if err != nil {
 				return err
@@ -105,11 +201,16 @@ func newFindAllRemoteBranchesWriter(stream gitalypb.RefService_FindAllRemoteBran
 		ctx := stream.Context()
 
 		for _, ref := range refs {
-			elements, err := parseRef(ref, len(localBranchFormatFields))
-			if err != nil {
-				return err
+			elements := parseCommit(ref)
+
+			var branch *gitalypb.Branch
+			var err error
+			if featureflag.NoCatfileForRefs.IsEnabled(ctx) {
+				branch, err = buildBranchWithoutCatfile(elements)
+			} else {
+				branch, err = buildBranch(ctx, objectReader, elements)
 			}
-			branch, err := buildBranch(ctx, objectReader, elements)
+
 			if err != nil {
 				return err
 			}

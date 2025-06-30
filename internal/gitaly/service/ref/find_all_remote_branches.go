@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
@@ -27,8 +28,14 @@ func (s *server) FindAllRemoteBranches(req *gitalypb.FindAllRemoteBranchesReques
 func (s *server) findAllRemoteBranches(req *gitalypb.FindAllRemoteBranchesRequest, stream gitalypb.RefService_FindAllRemoteBranchesServer) error {
 	repo := s.localRepoFactory.Build(req.GetRepository())
 
+	format := localBranchFormatFields
+
+	if featureflag.NoCatfileForRefs.IsEnabled(stream.Context()) {
+		format = localBranchCommitFormatFields
+	}
+
 	args := []gitcmd.Option{
-		gitcmd.Flag{Name: "--format=" + strings.Join(localBranchFormatFields, "%00")},
+		gitcmd.Flag{Name: "--format=" + strings.Join(format, "%00")},
 	}
 
 	patterns := []string{"refs/remotes/" + req.GetRemoteName()}
