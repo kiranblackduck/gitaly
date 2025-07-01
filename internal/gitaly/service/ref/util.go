@@ -1,6 +1,7 @@
 package ref
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -15,6 +16,8 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/chunk"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/lines"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -104,6 +107,10 @@ func buildBranchWithoutCatfile(elements [][]byte) (*gitalypb.Branch, error) {
 		case 2:
 			commit.Subject = element
 		case 3:
+			if len(element) > helper.MaxCommitOrTagMessageSize {
+				element = element[:helper.MaxCommitOrTagMessageSize]
+			}
+
 			commit.Body = element
 			commit.BodySize = int64(len(element))
 		case 4:
@@ -157,9 +164,9 @@ func newFindLocalBranchesWriter(stream gitalypb.RefService_FindLocalBranchesServ
 				elements := parseCommit(ref)
 				branch, err = buildBranchWithoutCatfile(elements)
 			} else {
-				elements, err := parseRef(ref, len(localBranchFormatFields))
-				if err != nil {
-					return err
+				elements, parseRefErr := parseRef(ref, len(localBranchFormatFields))
+				if parseRefErr != nil {
+					return parseRefErr
 				}
 				branch, err = buildBranch(ctx, objectReader, elements)
 			}
@@ -225,6 +232,119 @@ type findRefsOpts struct {
 	cmdArgs []gitcmd.Option
 	delim   byte
 	lines.SenderOpts
+	scannerDelimiter string
+	pageToken        string
+}
+
+func splitFunc(delim []byte) bufio.SplitFunc {
+	return func(data []byte, atEOF bool) (advance int, token []byte, err error) {
+		if atEOF && len(data) == 0 {
+			return 0, nil, nil
+		}
+
+		if i := bytes.Index(data, delim); i >= 0 {
+			// Return the token up to (but not including) the delimiter
+			// Advance past the delimiter
+			return i + len(delim), data[0:i], nil
+		}
+
+		// If we're at EOF, return whatever data we have left
+		if atEOF {
+			return len(data), data, nil
+		}
+
+		// Request more data
+		return 0, nil, nil
+	}
+}
+
+func (s *server) findRefsChunk(ctx context.Context, chunker *chunk.Chunker, repo gitcmd.RepositoryExecutor, patterns []string, opts *findRefsOpts) error {
+	var options []gitcmd.Option
+
+	if len(opts.cmdArgs) == 0 {
+		options = append(options, gitcmd.Flag{Name: "--format=%(refname)"}) // Default format
+	} else {
+		options = append(options, opts.cmdArgs...)
+	}
+
+	var stderr strings.Builder
+	cmd, err := repo.Exec(ctx, gitcmd.Command{
+		Name:  "for-each-ref",
+		Flags: options,
+		Args:  patterns,
+	}, gitcmd.WithSetupStdout(), gitcmd.WithStderr(&stderr))
+	if err != nil {
+		return fmt.Errorf("spawning for-each-ref: %w", err)
+	}
+
+	scanner := bufio.NewScanner(cmd)
+	buf := make([]byte, 10*1024*1024)
+	scanner.Buffer(buf, 10*1024*1024)
+	scanner.Split(splitFunc([]byte(opts.scannerDelimiter + "\n")))
+
+	foundPageToken := (opts.pageToken == "")
+
+	var numLines int
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !foundPageToken && strings.HasPrefix(line, opts.pageToken) {
+			foundPageToken = true
+			continue
+		}
+
+		if !foundPageToken {
+			continue
+		}
+
+		numLines++
+
+		elements := bytes.Split([]byte(line), []byte("\x00"))
+
+		branch, err := buildBranchWithoutCatfile(elements)
+		if err != nil {
+			return err
+		}
+
+		if err := chunker.Send(branch); err != nil {
+			return err
+		}
+
+		if opts.Limit > 0 && numLines >= opts.Limit {
+			break
+		}
+	}
+
+	if scanner.Err() != nil {
+		return scanner.Err()
+	}
+
+	if !foundPageToken {
+		return fmt.Errorf("sending lines: %w", lines.ErrInvalidPageToken)
+	}
+
+	if err := cmd.Wait(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			// When we have a limit set up and have sent all references upstream then the call to `Wait()` may
+			// indeed cause us to tear down the still-running git-for-each-ref(1) process. Because we close stdout
+			// before sending a signal the end result may be that the process will die with EPIPE because it failed
+			// to write to stdout.
+			//
+			// This is an expected error though, and thus we ignore it here.
+			status, ok := exitErr.ProcessState.Sys().(syscall.WaitStatus)
+			if ok && status.Signaled() && status.Signal() == syscall.SIGPIPE {
+				return nil
+			}
+
+			return structerr.New("listing failed with exit code %d", status.ExitStatus()).
+				WithMetadata("stderr", stderr.String())
+		}
+
+		return fmt.Errorf("waiting for for-each-ref: %w", err)
+	}
+
+	return nil
 }
 
 func (s *server) findRefs(ctx context.Context, writer lines.Sender, repo gitcmd.RepositoryExecutor, patterns []string, opts *findRefsOpts) error {
@@ -328,6 +448,7 @@ func buildFindRefsOpts(ctx context.Context, p *gitalypb.PaginationParameter) *fi
 	refsOpts.Limit = opts.Limit
 	refsOpts.IsPageToken = opts.IsPageToken
 	refsOpts.PageTokenError = opts.PageTokenError
+	refsOpts.pageToken = p.GetPageToken()
 
 	return refsOpts
 }
