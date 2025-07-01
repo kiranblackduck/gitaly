@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/lines"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
@@ -32,11 +33,18 @@ func (s *server) findLocalBranches(in *gitalypb.FindLocalBranchesRequest, stream
 	}
 	defer cancel()
 
+	format := localBranchFormatFields
+
+	if featureflag.NoCatfileForRefs.IsEnabled(ctx) {
+		format = localBranchCommitFormatFields
+	}
+
 	writer := newFindLocalBranchesWriter(stream, objectReader)
+
 	opts := buildFindRefsOpts(ctx, in.GetPaginationParams())
 	opts.cmdArgs = []gitcmd.Option{
 		// %00 inserts the null character into the output (see for-each-ref docs)
-		gitcmd.Flag{Name: "--format=" + strings.Join(localBranchFormatFields, "%00")},
+		gitcmd.Flag{Name: "--format=" + strings.Join(format, "%00")},
 		gitcmd.Flag{Name: "--sort=" + parseSortKey(in.GetSortBy())},
 	}
 

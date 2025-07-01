@@ -84,6 +84,9 @@ func subjectFromBody(body []byte) []byte {
 	return bytes.TrimRight(subject, "\r\n")
 }
 
+// DetectSignatureType detects the signature type of a git commit signature
+var DetectSignatureType = detectSignatureType
+
 func detectSignatureType(line string) gitalypb.SignatureType {
 	switch strings.TrimSuffix(line, "\n") {
 	case "-----BEGIN SIGNED MESSAGE-----":
