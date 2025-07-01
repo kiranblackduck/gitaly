@@ -1,14 +1,24 @@
-# Gitaly Team on-call Training for Self-Managed customer emergencies
+# Gitaly Team on-call Training for customer emergencies
 
-Welcome to your Gitaly on-call training! This training is designed to help you become familiar with troubleshooting Gitaly-related issues in self-managed GitLab environments. Rather than reading through documentation, you'll learn by exploring and discovering the tools and techniques that make troubleshooting faster and more effective.
+This is a collection of items that should prepare new team members to be effective in understanding customer emergency issues and thus join the [on-call rotation](https://about.gitlab.com/handbook/engineering/infrastructure-platforms/data-access/gitaly#gitaly-oncall-rotation).
 
-## Training Goals
+While this can be started at any time, team members should complete their onboarding first, and have some experience in the codebase before completing this process.
 
 By the end of this training, you should be comfortable with:
-- Using GitLabSOS and SOS Parser to gather and analyze system information
+- Using [GitLabSOS](https://gitlab.com/gitlab-com/support/toolbox/gitlabsos) to gather and analyze system information
 - Identifying and examining relevant log files for Gitaly issues
 - Leveraging system monitoring tools for performance troubleshooting  
-- Using fast-stats to quickly identify patterns and issues in logs
+- Using [fast-stats](https://gitlab.com/gitlab-com/support/toolbox/fast-stats) to quickly identify patterns and issues in logs
+
+**This is not a test, it's an interactive learning guide.** It's quite normal and expected to ask for help and to discuss different approaches.
+
+## Setup
+
+- They need a GitLabSOS to work with. How can we provide that? 
+    - Have them spin up an instance and generate one
+        - Pros: it's live, up-to-date, and allows them to play around with configurations & generate new SOSs
+        - Cons: that's significantly more overhead. 
+    - What do we do in the SM training for support engineers?
 
 ## Part 1: Understanding Your Environment
 
