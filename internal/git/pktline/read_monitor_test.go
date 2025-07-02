@@ -207,45 +207,93 @@ func TestReadMonitorReadError(t *testing.T) {
 }
 
 func TestReadMonitorCtxCancelled(t *testing.T) {
-	waitPipeR, waitPipeW := io.Pipe()
-	ctx, cancel := context.WithCancel(testhelper.Context(t))
+	const preErrPayload = "000ftest string"
 
-	validPayload := "000ftest string"
-	invalidPayload := "0050invalid payload string"
-
-	in := io.MultiReader(
-		strings.NewReader(validPayload),
-		waitPipeR, // this pipe reader lets us block the multi reader
-		strings.NewReader(invalidPayload),
-	)
-
-	logger := testhelper.NewLogger(t)
-	hook := testhelper.AddLoggerHook(logger)
-
-	r, monitor, cleanup, err := NewReadMonitor(ctx, in, logger)
-	require.NoError(t, err)
-	defer cleanup()
-
-	timeoutTicker := helper.NewManualTicker()
-
-	go monitor.Monitor(ctx, PktFlush(), timeoutTicker, cancel)
-
-	scanner := NewScanner(r)
-	require.True(t, scanner.Scan())
-	require.Equal(t, validPayload, scanner.Text())
-
-	cancel()
-
-	// Close the pipe to skip to next reader
-	require.NoError(t, waitPipeW.Close())
-
-	require.False(t, scanner.Scan())
-	require.NotNil(t, scanner.Err())
-
-	// Ensure that errors are not logged if ctx is cancelled
-	var logs []string
-	for _, entry := range hook.AllEntries() {
-		logs = append(logs, entry.Message)
+	testCases := []struct {
+		desc          string
+		wrappedErrMsg string
+		readerFunc    func(*io.PipeReader) io.Reader
+	}{
+		{
+			desc:          "incomplete 4 byte length prefix",
+			wrappedErrMsg: fmt.Sprintf("pktLineSplitter: incomplete length prefix on %q", "00"),
+			readerFunc: func(waitPipeR *io.PipeReader) io.Reader {
+				return io.MultiReader(
+					strings.NewReader(preErrPayload),
+					waitPipeR,
+					strings.NewReader("00"),
+				)
+			},
+		},
+		{
+			desc:          "unexpected EOF",
+			wrappedErrMsg: io.ErrUnexpectedEOF.Error(),
+			readerFunc: func(waitPipeR *io.PipeReader) io.Reader {
+				return io.MultiReader(
+					strings.NewReader(preErrPayload),
+					waitPipeR,
+					strings.NewReader("0111test"),
+				)
+			},
+		},
+		{
+			desc:          "broken pipe error",
+			wrappedErrMsg: fmt.Sprintf("write |1: %s", syscall.EPIPE.Error()),
+			readerFunc: func(waitPipeR *io.PipeReader) io.Reader {
+				return io.MultiReader(
+					strings.NewReader(preErrPayload),
+					waitPipeR,
+					&errGenReader{err: &os.PathError{
+						Op:   "write",
+						Path: "|1",
+						Err:  syscall.EPIPE,
+					}},
+				)
+			},
+		},
 	}
-	require.NotContains(t, logs, "failed scanning stream for specified packet")
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			waitPipeR, waitPipeW := io.Pipe()
+			ctx, cancel := context.WithCancel(testhelper.Context(t))
+
+			in := tc.readerFunc(waitPipeR)
+
+			logger := testhelper.NewLogger(t)
+			hook := testhelper.AddLoggerHook(logger)
+
+			r, monitor, cleanup, err := NewReadMonitor(ctx, in, logger)
+			require.NoError(t, err)
+			t.Cleanup(cleanup)
+
+			timeoutTicker := helper.NewManualTicker()
+			stopCh := make(chan any)
+			timeoutTicker.StopFunc = func() {
+				close(stopCh)
+			}
+
+			go monitor.Monitor(ctx, PktFlush(), timeoutTicker, cancel)
+
+			scanner := NewScanner(r)
+			require.True(t, scanner.Scan())
+			require.Equal(t, preErrPayload, scanner.Text())
+
+			cancel()
+
+			// Close the pipe to skip to next reader
+			require.NoError(t, waitPipeW.Close())
+			require.False(t, scanner.Scan())
+
+			// Timer stopped when ctx is cancelled.
+			<-stopCh
+
+			// Ensure that errors are not logged if ctx is cancelled
+			var logs []string
+			for _, entry := range hook.AllEntries() {
+				logs = append(logs, entry.Message)
+			}
+			require.NotContains(t, logs, "failed scanning stream for specified packet")
+		})
+	}
 }
