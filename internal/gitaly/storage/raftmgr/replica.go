@@ -186,7 +186,7 @@ func applyOptions(raftCfg config.Raft, opts []OptionFunc) (ReplicaOptions, error
 	baseRTT := time.Duration(raftCfg.RTTMilliseconds) * time.Millisecond
 	options := ReplicaOptions{
 		// Default readyTimeout is 5 times the election timeout to allow for initial self-elections
-		readyTimeout: 5 * time.Duration(raftCfg.ElectionTicks) * baseRTT,
+		readyTimeout: 5000 * time.Duration(raftCfg.ElectionTicks) * baseRTT,
 	}
 
 	for _, opt := range opts {
@@ -304,6 +304,8 @@ func NewReplica(
 	}, nil
 }
 
+var addPeer = false
+
 // Initialize starts the Raft replica by:
 // - Loading or bootstrapping the Raft state
 // - Initializing the etcd/raft Node
@@ -378,6 +380,9 @@ func (replica *Replica) Initialize(ctx context.Context, appliedLSN storage.LSN) 
 	case InitStatusUnbootstrapped:
 		// For first-time bootstrap, initialize with self as the only peer
 		peers := []raft.Peer{{ID: replica.memberID}}
+		if addPeer {
+			peers = append(peers, raft.Peer{ID: 1})
+		}
 		replica.node = raft.StartNode(config, peers)
 	case InitStatusBootstrapped:
 		// For restarts, set Applied to latest committed LSN
@@ -1054,7 +1059,7 @@ func (replica *Replica) proposeMembershipChange(
 
 	// Wait for the configuration change to be committed with a timeout
 	// If Raft silently drops the proposal (e.g., duplicate member ID), we need to timeout
-	timeout := time.Duration(replica.raftCfg.ProposalConfChangeTimeout) * time.Millisecond
+	timeout := 10 * time.Minute
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 

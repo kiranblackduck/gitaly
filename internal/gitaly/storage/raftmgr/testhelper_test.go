@@ -16,7 +16,6 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
 	logger "gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"go.etcd.io/raft/v3/raftpb"
 	"google.golang.org/grpc"
@@ -96,7 +95,7 @@ type TestReplicaConfig struct {
 	Options     []OptionFunc
 }
 
-func createRaftReplica(t *testing.T, ctx context.Context, memberID uint64, address string, raftCfg config.Raft, partitionID storage.PartitionID, metrics *Metrics, opts ...OptionFunc) (*Replica, error) {
+func createRaftReplica(t *testing.T, ctx context.Context, memberID uint64, address string, raftCfg config.Raft, partitionID storage.PartitionID, metrics *Metrics, index int, cfg config.Cfg, opts ...OptionFunc) (*Replica, error) {
 	config := TestReplicaConfig{
 		MemberID:    memberID,
 		PartitionID: partitionID,
@@ -104,15 +103,13 @@ func createRaftReplica(t *testing.T, ctx context.Context, memberID uint64, addre
 		Options:     opts,
 	}
 
-	return createRaftReplicaWithConfig(t, ctx, raftCfg, config, metrics)
+	return createRaftReplicaWithConfig(t, ctx, raftCfg, config, metrics, index, cfg)
 }
 
-func createRaftReplicaWithConfig(t *testing.T, ctx context.Context, raftCfg config.Raft, config TestReplicaConfig, metrics *Metrics) (*Replica, error) {
-	cfg := testcfg.Build(t)
-
+func createRaftReplicaWithConfig(t *testing.T, ctx context.Context, raftCfg config.Raft, config TestReplicaConfig, metrics *Metrics, index int, cfg config.Cfg) (*Replica, error) {
 	logger := testhelper.NewLogger(t)
 	dbMgr := openTestDB(t, ctx, cfg, logger)
-	storageName := cfg.Storages[0].Name
+	storageName := cfg.Storages[index].Name
 	db, err := dbMgr.GetDB(storageName)
 	require.NoError(t, err)
 
