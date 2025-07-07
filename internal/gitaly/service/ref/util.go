@@ -1,24 +1,51 @@
 package ref
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os/exec"
 	"strings"
 	"syscall"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/command"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/helper"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/chunk"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/lines"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var localBranchFormatFields = []string{"%(refname)", "%(objectname)"}
+var localBranchFormatFields = []string{
+	"%(refname)",
+	"%(objectname)",
+}
+
+var localBranchCommitFormatFields = []string{
+	"%(refname)",
+	"%(objectname)",
+	"%(subject)",
+	"%(contents)",
+	"%(authorname)",
+	"%(authoremail)",
+	"%(authordate:unix)",
+	"%(authordate:format:%z)",
+	"%(committername)",
+	"%(committeremail)",
+	"%(committerdate:unix)",
+	"%(committerdate:format:%z)",
+	"%(contents:signature)",
+	"%(tree)",
+	"%(parent)",
+}
 
 func parseRef(ref []byte, length int) ([][]byte, error) {
 	elements := bytes.Split(ref, []byte("\x00"))
@@ -26,6 +53,14 @@ func parseRef(ref []byte, length int) ([][]byte, error) {
 		return nil, fmt.Errorf("error parsing ref %q", ref)
 	}
 	return elements, nil
+}
+
+func parseCommit(ref []byte) [][]byte {
+	return bytes.Split(ref, []byte("\x00"))
+}
+
+func trimEmail(email []byte) []byte {
+	return bytes.Trim(email, "<>")
 }
 
 func buildAllBranchesBranch(ctx context.Context, objectReader catfile.ObjectContentReader, elements [][]byte) (*gitalypb.FindAllBranchesResponse_Branch, error) {
@@ -49,6 +84,62 @@ func buildBranch(ctx context.Context, objectReader catfile.ObjectContentReader, 
 	return &gitalypb.Branch{
 		Name:         elements[0],
 		TargetCommit: target.GitCommit,
+	}, nil
+}
+
+func buildBranchWithoutCatfile(elements [][]byte) (*gitalypb.Branch, error) {
+	var commit gitalypb.GitCommit
+	var author, committer gitalypb.CommitAuthor
+
+	for i, element := range elements {
+		switch i {
+		case 1:
+			commit.Id = string(element)
+		case 2:
+			commit.Subject = element
+		case 3:
+			if len(element) > helper.MaxCommitOrTagMessageSize {
+				element = element[:helper.MaxCommitOrTagMessageSize]
+			}
+
+			commit.Body = element
+			commit.BodySize = int64(len(element))
+		case 4:
+			author.Name = elements[4]
+		case 5:
+			author.Email = trimEmail(element)
+		case 6:
+			authorDateSec := git.ParseDateSeconds(string(element))
+			author.Date = &timestamppb.Timestamp{Seconds: authorDateSec}
+		case 7:
+			author.Timezone = element
+		case 8:
+			committer.Name = element
+		case 9:
+			committer.Email = trimEmail(element)
+		case 10:
+			committerDateSec := git.ParseDateSeconds(string(element))
+			committer.Date = &timestamppb.Timestamp{Seconds: committerDateSec}
+		case 11:
+			committer.Timezone = element
+		case 12:
+			commit.SignatureType = git.DetectSignatureType(string(element))
+		case 13:
+			commit.TreeId = string(element)
+		case 14:
+			parentIDs := strings.Fields(string(elements[12]))
+			if len(parentIDs) > 0 {
+				commit.ParentIds = parentIDs
+			}
+		}
+	}
+
+	commit.Author = &author
+	commit.Committer = &committer
+
+	return &gitalypb.Branch{
+		Name:         elements[0],
+		TargetCommit: &commit,
 	}, nil
 }
 
@@ -124,6 +215,222 @@ type findRefsOpts struct {
 	cmdArgs []gitcmd.Option
 	delim   byte
 	lines.SenderOpts
+	sortBy string
+}
+
+// Iterator is an iterator that iterates over a set of references
+type Iterator interface {
+	Next() bool
+	Err() error
+	Ref() *gitalypb.Branch
+	Close() error
+}
+
+type commitIterator struct {
+	reader         *bufio.Reader
+	err            error
+	currentBranch  *gitalypb.Branch
+	stderr         bytes.Buffer
+	numLines       int
+	foundPageToken bool
+	opts           *findRefsOpts
+	done           bool
+	cmd            *command.Command
+	delimiter      []byte
+	accumulated    []byte
+}
+
+var fullCommitFields = []string{
+	"%(refname)",
+	"%(objectname)",
+	"%(subject)",
+	"%(contents)",
+	"%(authorname)",
+	"%(authoremail)",
+	"%(authordate:unix)",
+	"%(authordate:format:%z)",
+	"%(committername)",
+	"%(committeremail)",
+	"%(committerdate:unix)",
+	"%(committerdate:format:%z)",
+	"%(contents:signature)",
+	"%(tree)",
+	"%(parent)",
+}
+
+// NewBranchIterator creates a new iterator that populates branch information
+func NewBranchIterator(
+	ctx context.Context,
+	repo gitcmd.RepositoryExecutor,
+	opts *findRefsOpts,
+	patterns []string,
+) (Iterator, error) {
+	delimiter := "\x03"
+	c := &commitIterator{
+		stderr:         bytes.Buffer{},
+		opts:           opts,
+		foundPageToken: !opts.PageTokenError,
+		delimiter:      []byte(delimiter + "\n"),
+		accumulated:    []byte{},
+	}
+
+	options := []gitcmd.Option{
+		// %00 inserts the null character into the output (see for-each-ref docs)
+		gitcmd.Flag{Name: "--format=" + strings.Join(fullCommitFields, "%00") + delimiter},
+	}
+
+	if opts.sortBy != "" {
+		options = append(options, gitcmd.Flag{Name: "--sort=" + opts.sortBy})
+	}
+
+	cmd, err := repo.Exec(ctx, gitcmd.Command{
+		Name:  "for-each-ref",
+		Flags: options,
+		Args:  patterns,
+	}, gitcmd.WithSetupStdout(), gitcmd.WithStderr(&c.stderr))
+	if err != nil {
+		return nil, fmt.Errorf("spawning for-each-ref: %w", err)
+	}
+
+	c.cmd = cmd
+
+	reader := bufio.NewReader(cmd)
+
+	c.reader = reader
+
+	return c, nil
+}
+
+func (c *commitIterator) Next() bool {
+	if c.numLines >= c.opts.Limit {
+		c.done = true
+	}
+
+	if c.done {
+		return false
+	}
+
+	buffer := make([]byte, 4096)
+
+	for {
+		n, err := c.reader.Read(buffer)
+		if n > 0 {
+			c.accumulated = append(c.accumulated, buffer[:n]...)
+		}
+
+		if err != nil && err != io.EOF {
+			c.err = err
+			return false
+		}
+
+		if len(c.accumulated) == 0 {
+			return false
+		}
+
+		// Look for delimiter
+		for {
+			idx := bytes.Index(c.accumulated, c.delimiter)
+			if idx == -1 {
+				break
+			}
+
+			// Found delimiter
+			record := c.accumulated[:idx]
+
+			if !c.foundPageToken && c.opts.IsPageToken(record) {
+				c.foundPageToken = true
+				c.accumulated = c.accumulated[idx+len(c.delimiter):]
+				break
+			}
+
+			if !c.foundPageToken {
+				break
+			}
+			c.numLines++
+
+			branch, err := buildBranchWithoutCatfile(bytes.Split(record, []byte("\x00")))
+			if err != nil {
+				c.err = err
+				return false
+			}
+
+			c.currentBranch = branch
+
+			// Remove processed part
+			c.accumulated = c.accumulated[idx+len(c.delimiter):]
+			return true
+		}
+	}
+}
+
+func (c *commitIterator) Ref() *gitalypb.Branch {
+	return c.currentBranch
+}
+
+func (c *commitIterator) Err() error {
+	return c.err
+}
+
+func (c *commitIterator) Close() error {
+	if c.opts.PageTokenError && !c.foundPageToken {
+		return fmt.Errorf("sending lines: %w", lines.ErrInvalidPageToken)
+	}
+
+	if err := c.cmd.Wait(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			// When we have a limit set up and have sent all references upstream then the call to `Wait()` may
+			// indeed cause us to tear down the still-running git-for-each-ref(1) process. Because we close stdout
+			// before sending a signal the end result may be that the process will die with EPIPE because it failed
+			// to write to stdout.
+			//
+			// This is an expected error though, and thus we ignore it here.
+			status, ok := exitErr.ProcessState.Sys().(syscall.WaitStatus)
+			if ok && status.Signaled() && status.Signal() == syscall.SIGPIPE {
+				return nil
+			}
+
+			return structerr.New("listing failed with exit code %d", status.ExitStatus()).
+				WithMetadata("stderr", c.stderr.String())
+		}
+
+		return fmt.Errorf("waiting for for-each-ref: %w", err)
+	}
+
+	return nil
+}
+
+func (s *server) findRefsWithIterator(
+	ctx context.Context,
+	chunker *chunk.Chunker,
+	repo gitcmd.RepositoryExecutor,
+	patterns []string,
+	opts *findRefsOpts,
+) (err error) {
+	iterator, err := NewBranchIterator(ctx, repo, opts, patterns)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		err = iterator.Close()
+	}()
+
+	for iterator.Next() {
+		if err := chunker.Send(iterator.Ref()); err != nil {
+			return err
+		}
+	}
+
+	if err := iterator.Err(); err != nil {
+		return err
+	}
+
+	if err := chunker.Flush(); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func (s *server) findRefs(ctx context.Context, writer lines.Sender, repo gitcmd.RepositoryExecutor, patterns []string, opts *findRefsOpts) error {
