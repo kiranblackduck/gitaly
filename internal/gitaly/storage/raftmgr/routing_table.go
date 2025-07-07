@@ -39,6 +39,7 @@ type RoutingTable interface {
 	GetEntry(partitionKey *gitalypb.PartitionKey) (*RoutingTableEntry, error)
 	UpsertEntry(entry RoutingTableEntry) error
 	ApplyReplicaConfChange(partitionKey *gitalypb.PartitionKey, changes *ReplicaConfChanges) error
+	Iterate()
 }
 
 // PersistentRoutingTable implements the RoutingTable interface with KV storage
@@ -113,6 +114,14 @@ func (r *kvRoutingTable) GetEntry(partitionKey *gitalypb.PartitionKey) (*Routing
 
 	var entry RoutingTableEntry
 	if err := r.kvStore.View(func(txn keyvalue.ReadWriter) error {
+		it := txn.NewIterator(keyvalue.IteratorOptions{})
+
+		for it.Rewind(); it.Valid(); it.Next() {
+			item := it.Item()
+			fmt.Println(string(item.Key()))
+		}
+		it.Close()
+
 		item, err := txn.Get(key)
 		if err != nil {
 			return err
@@ -234,4 +243,17 @@ func (r *kvRoutingTable) ApplyReplicaConfChange(partitionKey *gitalypb.Partition
 	}
 
 	return nil
+}
+
+func (r *kvRoutingTable) Iterate() {
+	txn := r.kvStore.NewTransaction(false)
+	it := txn.NewIterator(keyvalue.IteratorOptions{
+		Prefix: []byte(fmt.Sprintf("p/%d", storagemgr.MetadataPartitionID)),
+	})
+
+	for it.Valid() {
+		it.Next()
+		item := it.Item()
+		fmt.Println(string(item.Key()))
+	}
 }

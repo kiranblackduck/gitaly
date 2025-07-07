@@ -180,6 +180,7 @@ func (t *GrpcTransport) sendToNode(ctx context.Context, addr string, reqs []*git
 	}
 
 	for _, req := range reqs {
+		fmt.Printf("SEND: from %d to %d: %s\n", req.Message.From, req.Message.To, req.Message.Type)
 		if err := stream.Send(req); err != nil {
 			return fmt.Errorf("send request to address %s: %w", addr, err)
 		}
@@ -211,6 +212,7 @@ func (t *GrpcTransport) packLogData(ctx context.Context, lsn storage.LSN, messag
 // Receive receives a stream of Raft messages and processes them.
 func (t *GrpcTransport) Receive(ctx context.Context, partitionKey *gitalypb.PartitionKey, raftMsg raftpb.Message) error {
 	// Retrieve the replica from the registry, assumption is that all the messages are from the same partition key.
+	fmt.Printf("RECEIVE: from %d to %d: %s\n", raftMsg.From, raftMsg.To, raftMsg.Type)
 	replica, err := t.registry.GetReplica(partitionKey)
 	if err != nil {
 		// If the replica is not found, return nil until we add a way to bootstrap the replica - https://gitlab.com/gitlab-org/gitaly/-/issues/6304

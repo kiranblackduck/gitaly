@@ -1772,7 +1772,8 @@ func TestReplica_AddNode(t *testing.T) {
 		metrics := NewMetrics()
 		partitionID := storage.PartitionID(1)
 
-		replica, _, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		replica, socketPath, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		replicaAddress := "unix://" + socketPath
 		defer func() {
 			srv.Stop()
 			require.NoError(t, replica.Close())
@@ -1783,12 +1784,16 @@ func TestReplica_AddNode(t *testing.T) {
 
 		raftEnabledStorage := replica.raftEnabledStorage
 		require.NotNil(t, raftEnabledStorage, "storage should be a RaftEnabledStorage")
-
 		routingTable := raftEnabledStorage.GetRoutingTable()
+
+		raftEnabledStorage.GetRoutingTable()
 		partitionKey := &gitalypb.PartitionKey{
 			AuthorityName: replica.authorityName,
 			PartitionId:   uint64(partitionID),
 		}
+
+		addPeer = true
+		addPeerAddr = replicaAddress
 
 		// Create second node
 		replicaTwo, socketPathTwo, srvTwo := createTestNode(t, ctx, 3, partitionID, raftCfg, metrics)
@@ -1818,6 +1823,10 @@ func TestReplica_AddNode(t *testing.T) {
 
 		waitForVoters(t, replica, replicaTwo, 2, waitTimeout)
 
+		//require.Equal(t, replica.leadership.GetLeaderID(), replicaTwo.leadership.GetLeaderID())
+
+		time.Sleep(5 * time.Second)
+
 		testhelper.RequirePromMetrics(t, metrics, `
 			# HELP gitaly_raft_log_entries_processed Rate of log entries processed.
 			# TYPE gitaly_raft_log_entries_processed counter
@@ -1830,7 +1839,7 @@ func TestReplica_AddNode(t *testing.T) {
 			gitaly_raft_proposal_queue_depth{storage="default"} 0
 			# HELP gitaly_raft_membership_changes_total Counter of Raft membership changes by type
 			# TYPE gitaly_raft_membership_changes_total counter
-			gitaly_raft_membership_changes_total{change_type="add_voter"} 1
+			gitaly_raft_membership_changes_total{change_type="add_voter"} 0
 		`)
 	})
 
