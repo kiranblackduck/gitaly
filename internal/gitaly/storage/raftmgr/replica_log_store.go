@@ -262,6 +262,7 @@ func (s *ReplicaLogStore) initialize(ctx context.Context, appliedLSN storage.LSN
 		}
 
 		logEntryPath := s.localLog.GetEntryPath(lsn)
+		fmt.Println("logEntryPath1", logEntryPath)
 		message := &gitalypb.RaftEntry{
 			Data: &gitalypb.RaftEntry_LogData{
 				LocalPath: []byte(logEntryPath),
