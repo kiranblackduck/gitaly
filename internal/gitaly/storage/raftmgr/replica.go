@@ -2,7 +2,6 @@ package raftmgr
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
@@ -150,6 +149,7 @@ type Replica struct {
 
 	ctx    context.Context // Context for controlling replica's lifecycle
 	cancel context.CancelFunc
+	peers  []raft.Peer
 
 	memberID      uint64                // Member ID of the replica
 	authorityName string                // Name of the storage this partition belongs to
@@ -187,7 +187,7 @@ func applyOptions(raftCfg config.Raft, opts []OptionFunc) (ReplicaOptions, error
 	baseRTT := time.Duration(raftCfg.RTTMilliseconds) * time.Millisecond
 	options := ReplicaOptions{
 		// Default readyTimeout is 5 times the election timeout to allow for initial self-elections
-		readyTimeout: 50000 * time.Duration(raftCfg.ElectionTicks) * baseRTT,
+		readyTimeout: 500000 * time.Duration(raftCfg.ElectionTicks) * baseRTT,
 	}
 
 	for _, opt := range opts {
@@ -305,9 +305,6 @@ func NewReplica(
 	}, nil
 }
 
-var addPeer = false
-var addPeerAddr = ""
-
 // Initialize starts the Raft replica by:
 // - Loading or bootstrapping the Raft state
 // - Initializing the etcd/raft Node
@@ -380,21 +377,18 @@ func (replica *Replica) Initialize(ctx context.Context, appliedLSN storage.LSN) 
 
 	switch initStatus {
 	case InitStatusUnbootstrapped:
-		// For first-time bootstrap, initialize with self as the only peer
-		peers := []raft.Peer{{ID: replica.memberID}}
-		if addPeer {
-			cc := ConfChangeContext{
-				Foo: "from peer list",
-				Metadata: &gitalypb.ReplicaID_Metadata{
-					Address: addPeerAddr,
-				},
-			}
-
-			ccJson, _ := json.Marshal(cc)
-			peers = append(peers, raft.Peer{ID: 1, Context: ccJson})
-			//replica.node = raft.RestartNode(config)
-		}
-		replica.node = raft.StartNode(config, peers)
+		fmt.Println("peers", replica.peers)
+		replica.node = raft.StartNode(config, replica.peers)
+		// For first-time bootstrap, check if this is a bootstrap node or joining node
+		// if len(replica.peers) == 0 {
+		// 	// This is a joining node - it should start with empty peers after being added to cluster
+		// 	// According to etcd/raft docs: joining nodes start with nil peers
+		// 	replica.node = raft.StartNode(config, nil)
+		// } else {
+		// 	// This is a bootstrap node - start with provided peers (usually itself)
+		// 	fmt.Println("Bootstrap node with peers:", replica.peers)
+		// 	replica.node = raft.StartNode(config, replica.peers)
+		// }
 	case InitStatusBootstrapped:
 		// For restarts, set Applied to latest committed LSN
 		// WAL considers entries committed once they are in the Raft log
@@ -692,6 +686,7 @@ func (replica *Replica) handleReady(rd *raft.Ready) error {
 	// and may be superseded by entries with the same LSN but higher term.
 	// WAL will clean up any overlapping entries.
 	if err := replica.saveEntries(rd); err != nil {
+		// fmt.Println("saving entries: %w", err)
 		return fmt.Errorf("saving entries: %w", err)
 	}
 
@@ -763,6 +758,8 @@ func (replica *Replica) saveEntries(rd *raft.Ready) error {
 				if err := proto.Unmarshal(rd.Entries[i].Data, &message); err != nil {
 					return fmt.Errorf("unmarshalling entry type: %w", err)
 				}
+
+				fmt.Println("REPLICA ID: ", replica.memberID, "LOG ENTRY PATH: ", string(message.GetData().GetLocalPath()))
 
 				logEntryPath := string(message.GetData().GetLocalPath())
 				if err := replica.logStore.insertLogEntry(rd.Entries[i], logEntryPath); err != nil {

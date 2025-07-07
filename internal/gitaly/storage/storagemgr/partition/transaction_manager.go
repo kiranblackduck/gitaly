@@ -2313,6 +2313,7 @@ func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDepende
 
 	// After this latch block, the transaction is committed and all subsequent transactions
 	// are guaranteed to read it.
+	fmt.Println("APPEND LOG ENTRY PATH by transaction manager: ", logEntryPath)
 	appendedLSN, err := mgr.logManager.AppendLogEntry(logEntryPath)
 	if err != nil {
 		return fmt.Errorf("append log entry: %w", err)

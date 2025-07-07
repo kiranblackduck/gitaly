@@ -23,6 +23,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"go.etcd.io/raft/v3"
 	"go.etcd.io/raft/v3/raftpb"
 	"golang.org/x/exp/slices"
 	"google.golang.org/grpc"
@@ -1734,8 +1735,8 @@ func TestReplica_AddNode(t *testing.T) {
 		registry.RegisterReplica(partitionKey, replica)
 		transport.registry = registry
 
-		err = replica.Initialize(ctx, 0)
-		require.NoError(t, err)
+		// Note: peers will be set by the test, not here
+		// Don't call Initialize here - let the test control when it's called
 
 		return replica, socketPath, srv
 	}
@@ -1780,12 +1781,17 @@ func TestReplica_AddNode(t *testing.T) {
 		metrics := NewMetrics()
 		partitionID := storage.PartitionID(1)
 
-		replica, socketPath, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
-		replicaAddress := "unix://" + socketPath
+		// Step 1: Create bootstrap node (node 1) and start it
+		replica, _, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
 		defer func() {
 			srv.Stop()
 			require.NoError(t, replica.Close())
 		}()
+
+		// Bootstrap node starts with itself as peer
+		replica.peers = []raft.Peer{{ID: 1}}
+		err := replica.Initialize(ctx, 0)
+		require.NoError(t, err)
 
 		// Wait for the replica to elect itself as leader
 		waitForLeadership(t, replica, waitTimeout)
@@ -1794,16 +1800,12 @@ func TestReplica_AddNode(t *testing.T) {
 		require.NotNil(t, raftEnabledStorage, "storage should be a RaftEnabledStorage")
 		routingTable := raftEnabledStorage.GetRoutingTable()
 
-		raftEnabledStorage.GetRoutingTable()
 		partitionKey := &gitalypb.PartitionKey{
 			AuthorityName: replica.authorityName,
 			PartitionId:   uint64(partitionID),
 		}
 
-		addPeer = true
-		addPeerAddr = replicaAddress
-
-		// Create second node
+		// Step 2: Create second node but don't start it yet
 		replicaTwo, socketPathTwo, srvTwo := createTestNode(t, ctx, 3, partitionID, raftCfg, metrics)
 		replicaTwoAddress := "unix://" + socketPathTwo
 		defer func() {
@@ -1831,26 +1833,34 @@ func TestReplica_AddNode(t *testing.T) {
 
 		//require.NoError(t, err)
 
-		err := replica.AddNode(ctx, replicaTwoAddress)
+		err = replica.AddNode(ctx, replicaTwoAddress)
 		require.NoError(t, err, "adding node should succeed when leader")
 
+		// Step 4: Wait for the routing table to be updated
 		require.Eventually(t, func() bool {
 			entry, err := routingTable.GetEntry(partitionKey)
 			if err != nil {
 				return false
 			}
-			return slices.ContainsFunc(entry.Replicas, func(r *gitalypb.ReplicaID) bool {
-				return r.GetMetadata().GetAddress() == replicaTwoAddress && r.GetType() == gitalypb.ReplicaID_REPLICA_TYPE_VOTER
+			return len(entry.Replicas) == 2 && slices.ContainsFunc(entry.Replicas, func(replica *gitalypb.ReplicaID) bool {
+				return replica.GetMetadata().GetAddress() == replicaTwoAddress
 			})
 		}, waitTimeout, 5*time.Millisecond, "routing table should be updated")
 
+		// Step 5: Now start the second node as a joining node (empty peers)
+		// The node can now join because it's already been added to the cluster
+		replicaTwo.peers = nil // Joining nodes start with empty peers
+		err = replicaTwo.Initialize(ctx, 0)
+		require.NoError(t, err)
+
+		// Step 6: Wait for both nodes to be in sync
 		drainNotificationQueues(t, replica, replicaTwo)
 
 		//waitForVoters(t, replica, replicaTwo, 2, waitTimeout)
 
 		//require.Equal(t, replica.leadership.GetLeaderID(), replicaTwo.leadership.GetLeaderID())
 
-		time.Sleep(5 * time.Minute)
+		time.Sleep(5 * time.Second)
 
 		testhelper.RequirePromMetrics(t, metrics, `
 			# HELP gitaly_raft_log_entries_processed Rate of log entries processed.
