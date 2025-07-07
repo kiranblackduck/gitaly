@@ -10,7 +10,6 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/helper/lines"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -98,12 +97,8 @@ func TestCommitIterator(t *testing.T) {
 
 	cfg, _ := setupRefService(t)
 	ctx := testhelper.Context(t)
-	logger := testhelper.SharedLogger(t)
-	cmdFactory := gittest.NewCommandFactory(t, cfg)
 	catfileCache := catfile.NewCache(cfg)
 	t.Cleanup(catfileCache.Stop)
-
-	localRepoFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, catfileCache)
 
 	type setupData struct {
 		patterns         []string
@@ -200,7 +195,7 @@ func TestCommitIterator(t *testing.T) {
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
 			setup := tc.setup(t)
-			r := localRepoFactory.Build(setup.repo)
+			r := localrepo.NewTestRepo(t, cfg, setup.repo)
 
 			iterator, err := NewBranchIterator(ctx, r, setup.opts, setup.patterns)
 			require.NoError(t, err)
@@ -216,26 +211,5 @@ func TestCommitIterator(t *testing.T) {
 			require.NoError(t, iterator.Err())
 			require.Equal(t, setup.expectedBranches, branches)
 		})
-	}
-}
-
-// Additional helper functions for testing
-func createTestElements() [][]byte {
-	return [][]byte{
-		[]byte("refs/heads/test"),
-		[]byte("abc123"),
-		[]byte("Test commit"),
-		[]byte("Test body"),
-		[]byte("Test Author"),
-		[]byte("<test@example.com>"),
-		[]byte("1609459200"),
-		[]byte("+0000"),
-		[]byte("Test Committer"),
-		[]byte("<committer@example.com>"),
-		[]byte("1609459260"),
-		[]byte("+0000"),
-		[]byte(""),
-		[]byte("tree123"),
-		[]byte("parent1"),
 	}
 }
