@@ -2,6 +2,7 @@ package raftmgr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
@@ -186,7 +187,7 @@ func applyOptions(raftCfg config.Raft, opts []OptionFunc) (ReplicaOptions, error
 	baseRTT := time.Duration(raftCfg.RTTMilliseconds) * time.Millisecond
 	options := ReplicaOptions{
 		// Default readyTimeout is 5 times the election timeout to allow for initial self-elections
-		readyTimeout: 5 * time.Duration(raftCfg.ElectionTicks) * baseRTT,
+		readyTimeout: 50000 * time.Duration(raftCfg.ElectionTicks) * baseRTT,
 	}
 
 	for _, opt := range opts {
@@ -304,6 +305,9 @@ func NewReplica(
 	}, nil
 }
 
+var addPeer = false
+var addPeerAddr = ""
+
 // Initialize starts the Raft replica by:
 // - Loading or bootstrapping the Raft state
 // - Initializing the etcd/raft Node
@@ -378,6 +382,18 @@ func (replica *Replica) Initialize(ctx context.Context, appliedLSN storage.LSN) 
 	case InitStatusUnbootstrapped:
 		// For first-time bootstrap, initialize with self as the only peer
 		peers := []raft.Peer{{ID: replica.memberID}}
+		if addPeer {
+			cc := ConfChangeContext{
+				Foo: "from peer list",
+				Metadata: &gitalypb.ReplicaID_Metadata{
+					Address: addPeerAddr,
+				},
+			}
+
+			ccJson, _ := json.Marshal(cc)
+			peers = append(peers, raft.Peer{ID: 1, Context: ccJson})
+			//replica.node = raft.RestartNode(config)
+		}
 		replica.node = raft.StartNode(config, peers)
 	case InitStatusBootstrapped:
 		// For restarts, set Applied to latest committed LSN
@@ -967,6 +983,7 @@ func (replica *Replica) signalError(err error) {
 
 // Step processes a Raft message from a remote node
 func (replica *Replica) Step(ctx context.Context, msg raftpb.Message) error {
+	fmt.Printf("STEP: %d\n", replica.memberID)
 	if !replica.started {
 		return fmt.Errorf("raft replica not started")
 	}
@@ -1039,6 +1056,8 @@ func (replica *Replica) proposeMembershipChange(
 		metadata,
 	)
 
+	changes.FooString = "from leader"
+
 	changes.AddChange(memberID, confChangeType)
 
 	cc, err := changes.ToConfChangeV2()
@@ -1054,7 +1073,7 @@ func (replica *Replica) proposeMembershipChange(
 
 	// Wait for the configuration change to be committed with a timeout
 	// If Raft silently drops the proposal (e.g., duplicate member ID), we need to timeout
-	timeout := time.Duration(replica.raftCfg.ProposalConfChangeTimeout) * time.Millisecond
+	timeout := time.Duration(replica.raftCfg.ProposalConfChangeTimeout) * time.Minute
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 

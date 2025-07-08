@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode/permission"
 	"io"
 	"os"
 	"path/filepath"
@@ -212,7 +213,6 @@ func (t *GrpcTransport) packLogData(ctx context.Context, lsn storage.LSN, messag
 // Receive receives a stream of Raft messages and processes them.
 func (t *GrpcTransport) Receive(ctx context.Context, partitionKey *gitalypb.PartitionKey, raftMsg raftpb.Message) error {
 	// Retrieve the replica from the registry, assumption is that all the messages are from the same partition key.
-	fmt.Printf("RECEIVE: from %d to %d: %s\n", raftMsg.From, raftMsg.To, raftMsg.Type)
 	replica, err := t.registry.GetReplica(partitionKey)
 	if err != nil {
 		// If the replica is not found, return nil until we add a way to bootstrap the replica - https://gitlab.com/gitlab-org/gitaly/-/issues/6304
@@ -235,6 +235,7 @@ func (t *GrpcTransport) Receive(ctx context.Context, partitionKey *gitalypb.Part
 		}
 	}
 
+	fmt.Printf("RECEIVE: from %d to %d: %s\n", raftMsg.From, raftMsg.To, raftMsg.Type)
 	// Step messages per partition with their respective entries
 	if err := replica.Step(ctx, raftMsg); err != nil {
 		return status.Errorf(codes.Internal, "failed to step message: %v", err)
@@ -270,7 +271,7 @@ func unpackLogData(msg *gitalypb.RaftEntry, logEntryPath string) error {
 		case tar.TypeReg:
 			if err := func() error {
 				path := filepath.Join(logEntryPath, actualName)
-				f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode.File)
+				f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, permission.OwnerWrite|permission.OwnerRead)
 				if err != nil {
 					return fmt.Errorf("writing log entry file: %w", err)
 				}

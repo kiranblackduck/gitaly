@@ -29,18 +29,20 @@ type ReplicaConfChange struct {
 // a consistent interface for configuration changes regardless of the underlying
 // implementation (ConfChange or ConfChangeV2).
 type ReplicaConfChanges struct {
-	changes  []ReplicaConfChange
-	metadata *gitalypb.ReplicaID_Metadata
-	term     uint64
-	index    uint64
-	leaderID uint64
-	eventID  EventID
+	changes   []ReplicaConfChange
+	metadata  *gitalypb.ReplicaID_Metadata
+	term      uint64
+	index     uint64
+	leaderID  uint64
+	eventID   EventID
+	FooString string
 }
 
 // ConfChangeContext wraps both event ID and metadata for config changes
 type ConfChangeContext struct {
 	EventID  EventID                      `json:"event_id,omitempty"`
 	Metadata *gitalypb.ReplicaID_Metadata `json:"metadata,omitempty"`
+	Foo      string                       `json:"foo,omitempty"`
 }
 
 // NewReplicaConfChanges creates a new ReplicaConfChanges instance.
@@ -146,6 +148,7 @@ func (r *ReplicaConfChanges) encodeContext() ([]byte, error) {
 	context := &ConfChangeContext{
 		EventID:  r.eventID,
 		Metadata: r.metadata,
+		Foo:      r.FooString,
 	}
 
 	return json.Marshal(context)

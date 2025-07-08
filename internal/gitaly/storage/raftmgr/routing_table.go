@@ -114,14 +114,6 @@ func (r *kvRoutingTable) GetEntry(partitionKey *gitalypb.PartitionKey) (*Routing
 
 	var entry RoutingTableEntry
 	if err := r.kvStore.View(func(txn keyvalue.ReadWriter) error {
-		it := txn.NewIterator(keyvalue.IteratorOptions{})
-
-		for it.Rewind(); it.Valid(); it.Next() {
-			item := it.Item()
-			fmt.Println(string(item.Key()))
-		}
-		it.Close()
-
 		item, err := txn.Get(key)
 		if err != nil {
 			return err

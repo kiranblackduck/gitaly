@@ -3,10 +3,10 @@ package wal
 import (
 	"context"
 	"fmt"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode/permission"
 	"os"
 	"path/filepath"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"google.golang.org/protobuf/proto"
 )
@@ -40,7 +40,7 @@ func WriteManifest(ctx context.Context, stateDir string, manifest *gitalypb.LogE
 
 	// Finalize the log entry by writing the MANIFEST file into the log entry's directory.
 	manifestPath := ManifestPath(stateDir)
-	if err := os.WriteFile(manifestPath, manifestBytes, mode.File); err != nil {
+	if err := os.WriteFile(manifestPath, manifestBytes, permission.OwnerWrite|permission.OwnerRead); err != nil {
 		return fmt.Errorf("write manifest: %w", err)
 	}
 

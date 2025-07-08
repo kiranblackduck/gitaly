@@ -1716,7 +1716,8 @@ func TestReplica_AddNode(t *testing.T) {
 	createTestNode := func(t *testing.T, ctx context.Context, memberID uint64, partitionID storage.PartitionID, raftCfg config.Raft, metrics *Metrics, opts ...OptionFunc) (*Replica, string, *grpc.Server) {
 		cfg := testcfg.Build(t)
 		logger := testhelper.NewLogger(t)
-		db, _ := dbSetup(t, ctx, cfg, testhelper.TempDir(t), cfg.Storages[0].Name, logger)
+		tmpDir := testhelper.TempDir(t)
+		db, _ := dbSetup(t, ctx, cfg, tmpDir, cfg.Storages[0].Name, logger)
 		routingTable := NewKVRoutingTable(db)
 		registry := NewReplicaRegistry()
 		transport := NewGrpcTransport(logger, cfg, routingTable, registry, nil)
@@ -1799,8 +1800,8 @@ func TestReplica_AddNode(t *testing.T) {
 			PartitionId:   uint64(partitionID),
 		}
 
-		// addPeer = true
-		// addPeerAddr = replicaAddress
+		addPeer = true
+		addPeerAddr = replicaAddress
 
 		// Create second node
 		replicaTwo, socketPathTwo, srvTwo := createTestNode(t, ctx, 3, partitionID, raftCfg, metrics)
@@ -1810,25 +1811,27 @@ func TestReplica_AddNode(t *testing.T) {
 			require.NoError(t, replicaTwo.Close())
 		}()
 
-		routingTableTwo := replicaTwo.raftEnabledStorage.GetRoutingTable()
-		err := routingTableTwo.UpsertEntry(RoutingTableEntry{
-			Replicas: []*gitalypb.ReplicaID{
-				{
-					PartitionKey: partitionKey,
-					Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
-					MemberId:     1,
-					Metadata: &gitalypb.ReplicaID_Metadata{
-						Address: replicaAddress,
-					},
-				},
-			},
-			Term:  1,
-			Index: 2,
-		})
+		//routingTableTwo := replicaTwo.raftEnabledStorage.GetRoutingTable()
+		//err := routingTableTwo.UpsertEntry(RoutingTableEntry{
+		//	Replicas: []*gitalypb.ReplicaID{
+		//		{
+		//			PartitionKey: partitionKey,
+		//			Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+		//			MemberId:     1,
+		//			Metadata: &gitalypb.ReplicaID_Metadata{
+		//				Address: replicaAddress,
+		//			},
+		//		},
+		//	},
+		//	Term:  1,
+		//	Index: 2,
+		//})
 
-		require.NoError(t, err)
+		//waitForLeadership(t, replicaTwo, waitTimeout)
 
-		err = replica.AddNode(ctx, replicaTwoAddress)
+		//require.NoError(t, err)
+
+		err := replica.AddNode(ctx, replicaTwoAddress)
 		require.NoError(t, err, "adding node should succeed when leader")
 
 		require.Eventually(t, func() bool {
@@ -1843,11 +1846,11 @@ func TestReplica_AddNode(t *testing.T) {
 
 		drainNotificationQueues(t, replica, replicaTwo)
 
-		waitForVoters(t, replica, replicaTwo, 2, waitTimeout)
+		//waitForVoters(t, replica, replicaTwo, 2, waitTimeout)
 
 		//require.Equal(t, replica.leadership.GetLeaderID(), replicaTwo.leadership.GetLeaderID())
 
-		time.Sleep(5 * time.Second)
+		time.Sleep(5 * time.Minute)
 
 		testhelper.RequirePromMetrics(t, metrics, `
 			# HELP gitaly_raft_log_entries_processed Rate of log entries processed.

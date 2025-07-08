@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode/permission"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,7 +13,6 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/keyvalue"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/wal"
 	lg "gitlab.com/gitlab-org/gitaly/v16/internal/log"
@@ -600,6 +600,8 @@ func (s *ReplicaLogStore) insertLogEntry(raftEntry raftpb.Entry, logEntryPath st
 		}
 	}
 
+	fmt.Println("skdlfjsdlkfjlk")
+
 	if err := s.writeRaftEntry(raftEntry, logEntryPath); err != nil {
 		return fmt.Errorf("writing raft manifest: %w", err)
 	}
@@ -620,7 +622,7 @@ func (s *ReplicaLogStore) writeRaftEntry(raftEntry raftpb.Entry, logEntryPath st
 
 	// Finalize the log entry by writing the RAFT file into the log entry's directory.
 	manifestPath := raftManifestPath(logEntryPath)
-	if err := os.WriteFile(manifestPath, marshaledEntry, mode.File); err != nil {
+	if err := os.WriteFile(manifestPath, marshaledEntry, permission.OwnerWrite|permission.OwnerRead); err != nil {
 		return fmt.Errorf("writing raft manifest file: %w", err)
 	}
 	if err := safe.NewSyncer().Sync(s.ctx, manifestPath); err != nil {

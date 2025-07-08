@@ -2,6 +2,7 @@ package raftmgr
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"sync"
 	"testing"
@@ -104,10 +105,10 @@ func createRaftReplica(t *testing.T, ctx context.Context, memberID uint64, addre
 		Options:     opts,
 	}
 
-	return createRaftReplicaWithConfig(t, ctx, raftCfg, config, metrics)
+	return createRaftReplicaWithConfig(t, ctx, raftCfg, config, metrics, memberID)
 }
 
-func createRaftReplicaWithConfig(t *testing.T, ctx context.Context, raftCfg config.Raft, config TestReplicaConfig, metrics *Metrics) (*Replica, error) {
+func createRaftReplicaWithConfig(t *testing.T, ctx context.Context, raftCfg config.Raft, config TestReplicaConfig, metrics *Metrics, memberID uint64) (*Replica, error) {
 	cfg := testcfg.Build(t)
 
 	logger := testhelper.NewLogger(t)
@@ -122,6 +123,8 @@ func createRaftReplicaWithConfig(t *testing.T, ctx context.Context, raftCfg conf
 
 	stagingDir := testhelper.TempDir(t)
 	stateDir := testhelper.TempDir(t)
+
+	fmt.Printf("STAGING: %s  STATE: %s  MEMBER: %d\n", stagingDir, stateDir, memberID)
 	posTracker := log.NewPositionTracker()
 
 	logStore, err := NewReplicaLogStore(storageName, config.PartitionID, raftCfg, db, stagingDir, stateDir, &mockConsumer{}, posTracker, logger, metrics)

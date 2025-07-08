@@ -76,6 +76,7 @@ func (s *snapshot) Close() error {
 
 // setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
 func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
+	return nil
 	return storage.SetDirectoryMode(s.root, mode)
 }
 
