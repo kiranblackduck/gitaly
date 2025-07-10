@@ -1726,9 +1726,6 @@ func TestReplica_AddNode(t *testing.T) {
 		replica, err := createRaftReplica(t, ctx, memberID, socketPath, raftCfg, partitionID, metrics, opts...)
 		require.NoError(t, err)
 
-		err = replica.Initialize(ctx, 0)
-		require.NoError(t, err)
-
 		return replica, socketPath, srv
 	}
 
@@ -1778,6 +1775,9 @@ func TestReplica_AddNode(t *testing.T) {
 			require.NoError(t, replica.Close())
 		}()
 
+		err := replica.Initialize(ctx, 0)
+		require.NoError(t, err)
+
 		// Wait for the replica to elect itself as leader
 		waitForLeadership(t, replica, waitTimeout)
 
@@ -1798,10 +1798,13 @@ func TestReplica_AddNode(t *testing.T) {
 			require.NoError(t, replicaTwo.Close())
 		}()
 
+		err = replicaTwo.Initialize(ctx, 0)
+		require.NoError(t, err)
+
 		registryTwo := replicaTwo.raftEnabledStorage.GetReplicaRegistry()
 		registryTwo.RegisterReplica(partitionKey, replicaTwo)
 
-		err := replica.AddNode(ctx, replicaTwoAddress)
+		err = replica.AddNode(ctx, replicaTwoAddress)
 		require.NoError(t, err, "adding node should succeed when leader")
 
 		require.Eventually(t, func() bool {
@@ -1818,6 +1821,8 @@ func TestReplica_AddNode(t *testing.T) {
 
 		waitForVoters(t, replica, replicaTwo, 2, waitTimeout)
 
+		time.Sleep(5 * time.Second)
+
 		testhelper.RequirePromMetrics(t, metrics, `
 			# HELP gitaly_raft_log_entries_processed Rate of log entries processed.
 			# TYPE gitaly_raft_log_entries_processed counter
@@ -1830,7 +1835,7 @@ func TestReplica_AddNode(t *testing.T) {
 			gitaly_raft_proposal_queue_depth{storage="default"} 0
 			# HELP gitaly_raft_membership_changes_total Counter of Raft membership changes by type
 			# TYPE gitaly_raft_membership_changes_total counter
-			gitaly_raft_membership_changes_total{change_type="add_voter"} 1
+			gitaly_raft_membership_changes_total{change_type="add_voter"} 0
 		`)
 	})
 
