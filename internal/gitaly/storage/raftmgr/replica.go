@@ -101,7 +101,8 @@ type ReplicaOptions struct {
 	// This is primarily used in testing to detect deadlocks and performance issues
 	opTimeout time.Duration
 	// entryRecorder stores Raft log entries for testing purposes
-	entryRecorder *ReplicaEntryRecorder
+	entryRecorder   *ReplicaEntryRecorder
+	existingMembers []*gitalypb.ReplicaID
 }
 
 // OptionFunc defines a function type for configuring ReplicaOptions.
@@ -129,6 +130,13 @@ func WithOpTimeout(t time.Duration) OptionFunc {
 func WithEntryRecorder(recorder *ReplicaEntryRecorder) OptionFunc {
 	return func(opt ReplicaOptions) ReplicaOptions {
 		opt.entryRecorder = recorder
+		return opt
+	}
+}
+
+func WithExistingMembers(members []*gitalypb.ReplicaID) OptionFunc {
+	return func(opt ReplicaOptions) ReplicaOptions {
+		opt.existingMembers = members
 		return opt
 	}
 }
@@ -376,9 +384,20 @@ func (replica *Replica) Initialize(ctx context.Context, appliedLSN storage.LSN) 
 
 	switch initStatus {
 	case InitStatusUnbootstrapped:
-		// For first-time bootstrap, initialize with self as the only peer
-		peers := []raft.Peer{{ID: replica.memberID}}
-		replica.node = raft.StartNode(config, peers)
+		if len(replica.options.existingMembers) == 0 {
+			// This is the very first node in the cluster.
+			peers := []raft.Peer{{ID: replica.memberID}}
+			replica.node = raft.StartNode(config, peers)
+		} else {
+			// This is a node joining an existing cluster. In this case, we first need to seed
+			// its RoutingTable with entries for the existing members, and then call raft.RestartNode()
+			// instead of raft.StartNode().
+			rt := replica.raftEnabledStorage.GetRoutingTable()
+			if err := rt.UpsertEntry(RoutingTableEntry{Replicas: replica.options.existingMembers}); err != nil {
+				return fmt.Errorf("seed routing table: %w", err)
+			}
+			replica.node = raft.RestartNode(config)
+		}
 	case InitStatusBootstrapped:
 		// For restarts, set Applied to latest committed LSN
 		// WAL considers entries committed once they are in the Raft log
@@ -426,6 +445,8 @@ func (replica *Replica) run(initStatus InitStatus) {
 	// For bootstrapped clusters, mark ready immediately since state is already established
 	// For new clusters, wait for first config change
 	if initStatus != InitStatusUnbootstrapped {
+		replica.signalReady()
+	} else if len(replica.options.existingMembers) > 0 {
 		replica.signalReady()
 	}
 
