@@ -2,6 +2,8 @@ package raftmgr
 
 import (
 	"context"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/node"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr"
 	"net"
 	"sync"
 	"testing"
@@ -124,6 +126,9 @@ func createRaftReplicaWithConfig(t *testing.T, ctx context.Context, raftCfg conf
 	stateDir := testhelper.TempDir(t)
 	posTracker := log.NewPositionTracker()
 
+	nodeMgr, err := node.NewManager(cfg.Storages, storagemgr.NewFactory(logger, dbMgr, nil, 2, storagemgr.NewMetrics(cfg.Prometheus)))
+	require.NoError(t, err)
+
 	logStore, err := NewReplicaLogStore(storageName, config.PartitionID, raftCfg, db, stagingDir, stateDir, &mockConsumer{}, posTracker, logger, metrics)
 	if err != nil {
 		return nil, err
@@ -141,6 +146,10 @@ func createRaftReplicaWithConfig(t *testing.T, ctx context.Context, raftCfg conf
 	}
 
 	raftFactory := DefaultFactoryWithNode(raftCfg, raftNode, config.Options...)
+
+	s, err := nodeMgr.GetStorage(storageName)
+	require.NoError(t, err)
+	require.NoError(t, raftNode.SetBaseStorage(storageName, s))
 	return raftFactory(config.MemberID, storageName, config.PartitionID, logStore, logger, metrics)
 }
 
