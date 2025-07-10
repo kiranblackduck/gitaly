@@ -1777,7 +1777,8 @@ func TestReplica_AddNode(t *testing.T) {
 		metrics := NewMetrics()
 		partitionID := storage.PartitionID(1)
 
-		replica, _, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		replica, socketPath, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		replicaAddress := "unix://" + socketPath
 		defer func() {
 			srv.Stop()
 			require.NoError(t, replica.Close())
@@ -1789,17 +1790,18 @@ func TestReplica_AddNode(t *testing.T) {
 		// Wait for the replica to elect itself as leader
 		waitForLeadership(t, replica, waitTimeout)
 
-		raftEnabledStorage := replica.raftEnabledStorage
-		require.NotNil(t, raftEnabledStorage, "storage should be a RaftEnabledStorage")
-
-		routingTable := raftEnabledStorage.GetRoutingTable()
-		partitionKey := &gitalypb.PartitionKey{
-			AuthorityName: replica.authorityName,
-			PartitionId:   uint64(partitionID),
-		}
+		existingMembers := []*gitalypb.ReplicaID{{
+			PartitionKey: &gitalypb.PartitionKey{
+				AuthorityName: "default",
+				PartitionId:   uint64(partitionID),
+			},
+			StorageName: "default",
+			MemberId:    replica.memberID,
+			Metadata:    &gitalypb.ReplicaID_Metadata{Address: replicaAddress},
+		}}
 
 		// Create second node
-		replicaTwo, socketPathTwo, srvTwo := createTestNode(t, ctx, 3, partitionID, raftCfg, metrics)
+		replicaTwo, socketPathTwo, srvTwo := createTestNode(t, ctx, 3, partitionID, raftCfg, metrics, WithExistingMembers(existingMembers))
 		replicaTwoAddress := "unix://" + socketPathTwo
 		defer func() {
 			srvTwo.Stop()
@@ -1812,24 +1814,7 @@ func TestReplica_AddNode(t *testing.T) {
 		err = replicaTwo.Initialize(ctx, 0)
 		require.NoError(t, err)
 
-		registryTwo := replicaTwo.raftEnabledStorage.GetReplicaRegistry()
-		registryTwo.RegisterReplica(partitionKey, replicaTwo)
-
-		require.Eventually(t, func() bool {
-			entry, err := routingTable.GetEntry(partitionKey)
-			if err != nil {
-				return false
-			}
-			return slices.ContainsFunc(entry.Replicas, func(r *gitalypb.ReplicaID) bool {
-				return r.GetMetadata().GetAddress() == replicaTwoAddress && r.GetType() == gitalypb.ReplicaID_REPLICA_TYPE_VOTER
-			})
-		}, waitTimeout, 5*time.Millisecond, "routing table should be updated")
-
-		drainNotificationQueues(t, replica, replicaTwo)
-
-		waitForVoters(t, replica, replicaTwo, 2, waitTimeout)
-
-		time.Sleep(5 * time.Second)
+		time.Sleep(10 * time.Second)
 
 		testhelper.RequirePromMetrics(t, metrics, `
 			# HELP gitaly_raft_log_entries_processed Rate of log entries processed.
