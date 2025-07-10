@@ -1726,6 +1726,14 @@ func TestReplica_AddNode(t *testing.T) {
 		replica, err := createRaftReplica(t, ctx, memberID, socketPath, raftCfg, partitionID, metrics, opts...)
 		require.NoError(t, err)
 
+		partitionKey := &gitalypb.PartitionKey{
+			PartitionId:   uint64(partitionID),
+			AuthorityName: cfg.Storages[0].Name,
+		}
+
+		registry.RegisterReplica(partitionKey, replica)
+		transport.registry = registry
+
 		return replica, socketPath, srv
 	}
 
