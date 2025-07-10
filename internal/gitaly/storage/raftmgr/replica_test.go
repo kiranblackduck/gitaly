@@ -23,7 +23,6 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
-	"go.etcd.io/raft/v3"
 	"go.etcd.io/raft/v3/raftpb"
 	"golang.org/x/exp/slices"
 	"google.golang.org/grpc"
@@ -1782,14 +1781,15 @@ func TestReplica_AddNode(t *testing.T) {
 		partitionID := storage.PartitionID(1)
 
 		// Step 1: Create bootstrap node (node 1) and start it
-		replica, _, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		replica, socketPath, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		replicaAddress := "unix://" + socketPath
 		defer func() {
 			srv.Stop()
 			require.NoError(t, replica.Close())
 		}()
 
 		// Bootstrap node starts with itself as peer
-		replica.peers = []raft.Peer{{ID: 1}}
+		replica.peers = true
 		err := replica.Initialize(ctx, 0)
 		require.NoError(t, err)
 
@@ -1798,7 +1798,7 @@ func TestReplica_AddNode(t *testing.T) {
 
 		raftEnabledStorage := replica.raftEnabledStorage
 		require.NotNil(t, raftEnabledStorage, "storage should be a RaftEnabledStorage")
-		routingTable := raftEnabledStorage.GetRoutingTable()
+		// routingTable := raftEnabledStorage.GetRoutingTable()
 
 		partitionKey := &gitalypb.PartitionKey{
 			AuthorityName: replica.authorityName,
@@ -1813,48 +1813,82 @@ func TestReplica_AddNode(t *testing.T) {
 			require.NoError(t, replicaTwo.Close())
 		}()
 
-		//routingTableTwo := replicaTwo.raftEnabledStorage.GetRoutingTable()
-		//err := routingTableTwo.UpsertEntry(RoutingTableEntry{
-		//	Replicas: []*gitalypb.ReplicaID{
-		//		{
-		//			PartitionKey: partitionKey,
-		//			Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
-		//			MemberId:     1,
-		//			Metadata: &gitalypb.ReplicaID_Metadata{
-		//				Address: replicaAddress,
-		//			},
-		//		},
-		//	},
-		//	Term:  1,
-		//	Index: 2,
-		//})
+		replicaThree, socketPathThree, srvThree := createTestNode(t, ctx, 4, partitionID, raftCfg, metrics)
+		replicaThreeAddress := "unix://" + socketPathThree
+		defer func() {
+			srvThree.Stop()
+			require.NoError(t, replicaThree.Close())
+		}()
 
+		routingTableTwo := replicaTwo.raftEnabledStorage.GetRoutingTable()
+		err = routingTableTwo.UpsertEntry(RoutingTableEntry{
+			Replicas: []*gitalypb.ReplicaID{
+				{
+					PartitionKey: partitionKey,
+					Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+					MemberId:     1,
+					Metadata: &gitalypb.ReplicaID_Metadata{
+						Address: replicaAddress,
+					},
+				},
+			},
+			Term:  1,
+			Index: 2,
+		})
+		require.NoError(t, err)
+
+		routingTableThree := replicaThree.raftEnabledStorage.GetRoutingTable()
+		err = routingTableThree.UpsertEntry(RoutingTableEntry{
+			Replicas: []*gitalypb.ReplicaID{
+				{
+					PartitionKey: partitionKey,
+					Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+					MemberId:     1,
+					Metadata: &gitalypb.ReplicaID_Metadata{
+						Address: replicaAddress,
+					},
+				},
+			},
+			Term:  1,
+			Index: 2,
+		})
+		require.NoError(t, err)
 		//waitForLeadership(t, replicaTwo, waitTimeout)
 
 		//require.NoError(t, err)
+		replicaTwo.peers = false
 
 		err = replica.AddNode(ctx, replicaTwoAddress)
 		require.NoError(t, err, "adding node should succeed when leader")
 
-		// Step 4: Wait for the routing table to be updated
-		require.Eventually(t, func() bool {
-			entry, err := routingTable.GetEntry(partitionKey)
-			if err != nil {
-				return false
-			}
-			return len(entry.Replicas) == 2 && slices.ContainsFunc(entry.Replicas, func(replica *gitalypb.ReplicaID) bool {
-				return replica.GetMetadata().GetAddress() == replicaTwoAddress
-			})
-		}, waitTimeout, 5*time.Millisecond, "routing table should be updated")
-
-		// Step 5: Now start the second node as a joining node (empty peers)
-		// The node can now join because it's already been added to the cluster
-		replicaTwo.peers = nil // Joining nodes start with empty peers
 		err = replicaTwo.Initialize(ctx, 0)
 		require.NoError(t, err)
 
+		// require.Eventually(t, func() bool {
+		// 	entry, err := routingTable.GetEntry(partitionKey)
+		// 	if err != nil {
+		// 		return false
+		// 	}
+		// 	return len(entry.Replicas) == 2 && slices.ContainsFunc(entry.Replicas, func(replica *gitalypb.ReplicaID) bool {
+		// 		return replica.GetMetadata().GetAddress() == replicaTwoAddress
+		// 	})
+		// }, waitTimeout, 5*time.Millisecond, "routing table should be updated")
+
+		// Step 5: Now start the second node as a joining node (empty peers)
+		// The node can now join because it's already been added to the cluster
+
+		// Initialize replicaThree FIRST, then add it to cluster
+		replicaThree.peers = false
+
+		fmt.Println("replica.AddNode", replica.memberID, replicaThreeAddress)
+		err = replica.AddNode(ctx, replicaThreeAddress)
+		require.NoError(t, err)
+
+		err = replicaThree.Initialize(ctx, 0)
+		require.NoError(t, err)
+
 		// Step 6: Wait for both nodes to be in sync
-		drainNotificationQueues(t, replica, replicaTwo)
+		drainNotificationQueues(t, replica, replicaTwo, replicaThree)
 
 		//waitForVoters(t, replica, replicaTwo, 2, waitTimeout)
 

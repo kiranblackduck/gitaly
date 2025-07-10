@@ -240,3 +240,7 @@ require (
 // dependency on 'github.com/ProtonMail/go-crypto v1.1.3.'
 // See issue here: https://gitlab.com/gitlab-org/build/cng-security/-/issues/3828
 replace github.com/ProtonMail/go-crypto => github.com/ProtonMail/go-crypto v1.0.0
+
+// replace with my local raft
+
+replace go.etcd.io/raft/v3 => /Users/divyarani/raft

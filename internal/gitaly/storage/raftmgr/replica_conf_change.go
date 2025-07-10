@@ -101,6 +101,28 @@ func (r *ReplicaConfChanges) EventID() EventID {
 	return r.eventID
 }
 
+func (r *ReplicaConfChanges) ToConfChangeV1() (raftpb.ConfChange, error) {
+	if len(r.changes) == 0 {
+		return raftpb.ConfChange{}, fmt.Errorf("no changes available to convert to ConfChangeV1")
+	}
+
+	for _, change := range r.changes {
+		context, err := r.encodeContext()
+		if err != nil {
+			return raftpb.ConfChange{}, fmt.Errorf("encode context: %w", err)
+		}
+		if change.changeType == ConfChangeAddNode {
+			return raftpb.ConfChange{
+				Type:    raftpb.ConfChangeAddNode,
+				NodeID:  change.memberID,
+				Context: context,
+			}, nil
+		}
+	}
+
+	return raftpb.ConfChange{}, fmt.Errorf("no changes available to convert to ConfChangeV1")
+}
+
 // ToConfChangeV2 converts ReplicaConfChanges to a raftpb.ConfChangeV2.
 func (r *ReplicaConfChanges) ToConfChangeV2() (raftpb.ConfChangeV2, error) {
 	if len(r.changes) == 0 {

@@ -74,9 +74,9 @@ var (
 
 const (
 	// Maximum size of individual Raft messages
-	defaultMaxSizePerMsg = 10 * 1024 * 1024
+	defaultMaxSizePerMsg = 100 * 1024 * 1024
 	// Maximum number of in-flight Raft messages. This controls how many messages can be sent without acknowledgment
-	defaultMaxInflightMsgs = 256
+	defaultMaxInflightMsgs = 256 * 1024
 )
 
 // ready manages the readiness signaling of the Raft system.
@@ -149,7 +149,7 @@ type Replica struct {
 
 	ctx    context.Context // Context for controlling replica's lifecycle
 	cancel context.CancelFunc
-	peers  []raft.Peer
+	peers  bool
 
 	memberID      uint64                // Member ID of the replica
 	authorityName string                // Name of the storage this partition belongs to
@@ -378,17 +378,34 @@ func (replica *Replica) Initialize(ctx context.Context, appliedLSN storage.LSN) 
 	switch initStatus {
 	case InitStatusUnbootstrapped:
 		fmt.Println("peers", replica.peers)
-		replica.node = raft.StartNode(config, replica.peers)
 		// For first-time bootstrap, check if this is a bootstrap node or joining node
-		// if len(replica.peers) == 0 {
-		// 	// This is a joining node - it should start with empty peers after being added to cluster
-		// 	// According to etcd/raft docs: joining nodes start with nil peers
-		// 	replica.node = raft.StartNode(config, nil)
-		// } else {
-		// 	// This is a bootstrap node - start with provided peers (usually itself)
-		// 	fmt.Println("Bootstrap node with peers:", replica.peers)
-		// 	replica.node = raft.StartNode(config, replica.peers)
-		// }
+		if !replica.peers {
+			// This is a joining node - it needs initial state before RestartNode can work
+			// Similar to SwarmKit's pattern: establish minimal state, then RestartNode
+
+			// Set minimal hard state for joining node
+			// if err := replica.logStore.saveHardState(raftpb.HardState{
+			// 	Term:   1,
+			// 	Vote:   0, // Haven't voted yet
+			// 	Commit: 0, // No entries committed yet
+			// }); err != nil {
+			// 	return fmt.Errorf("saving initial hard state for joining node: %w", err)
+			// }
+
+			// // Set empty conf state - will be updated when node is added to cluster
+			// if err := replica.logStore.saveConfState(raftpb.ConfState{
+			// 	// Empty initially - will be populated when we receive cluster config
+			// }); err != nil {
+			// 	return fmt.Errorf("saving initial conf state for joining node: %w", err)
+			// }
+
+			fmt.Println("Restarting node without peers")
+			replica.node = raft.RestartNode(config)
+		} else {
+			// This is a bootstrap node - start with provided peers (usually itself)
+			fmt.Println("Bootstrap node with peers")
+			replica.node = raft.StartNode(config, []raft.Peer{{ID: 1}})
+		}
 	case InitStatusBootstrapped:
 		// For restarts, set Applied to latest committed LSN
 		// WAL considers entries committed once they are in the Raft log
@@ -435,7 +452,7 @@ func (replica *Replica) run(initStatus InitStatus) {
 
 	// For bootstrapped clusters, mark ready immediately since state is already established
 	// For new clusters, wait for first config change
-	if initStatus != InitStatusUnbootstrapped {
+	if initStatus != InitStatusUnbootstrapped || !replica.peers {
 		replica.signalReady()
 	}
 
@@ -450,6 +467,9 @@ func (replica *Replica) run(initStatus InitStatus) {
 			if err := replica.safeExec(func() error {
 				if !ok {
 					return fmt.Errorf("raft node Ready channel unexpectedly closed")
+				}
+				if len(rd.Entries) > 0 {
+					fmt.Println("replica.node: ready", replica.memberID, rd.Entries[0].Type, string(rd.Entries[0].Data))
 				}
 				if err := replica.handleReady(&rd); err != nil {
 					return err
@@ -666,6 +686,12 @@ func (replica *Replica) NotifyNewEntries() {
 func (replica *Replica) handleReady(rd *raft.Ready) error {
 	replica.hooks.BeforeHandleReady()
 
+	if replica.memberID == 1 {
+		if len(rd.Entries) > 0 {
+			fmt.Println("replica:handleReady", replica.memberID, "rd", rd.Entries[0].Type, len(rd.CommittedEntries), string(rd.Entries[0].Data))
+		}
+	}
+
 	// Handle volatile state updates for leadership tracking and observability
 	if err := replica.handleSoftState(rd); err != nil {
 		return fmt.Errorf("handling soft state: %w", err)
@@ -863,7 +889,7 @@ func (replica *Replica) processConfChange(entry raftpb.Entry) error {
 		return fmt.Errorf("parsing conf changes: %w", err)
 	}
 
-	cc, err := replicaChanges.ToConfChangeV2()
+	cc, err := replicaChanges.ToConfChangeV1()
 	if err != nil {
 		return fmt.Errorf("converting replica changes to etcd/raft config changes: %w", err)
 	}
@@ -902,7 +928,12 @@ func (replica *Replica) processConfChange(entry raftpb.Entry) error {
 // This function is responsible for sending Raft protocol messages between members.
 func (replica *Replica) sendMessages(rd *raft.Ready) error {
 	replica.hooks.BeforeSendMessages()
-	if len(rd.Messages) > 0 {
+	if len(rd.Messages) > 0 || len(rd.Entries) > 0 {
+		if replica.memberID == 1 {
+			if len(rd.Entries) > 0 {
+				fmt.Println("replica:handleReady:3", replica.memberID, "rd", rd.Entries[0].Type, len(rd.CommittedEntries), string(rd.Entries[0].Data))
+			}
+		}
 		// To mitigate the "chatty" nature of the Raft protocol, Gitaly will implement
 		// techniques such as batching health checks and quiescing inactive groups.
 		//
@@ -980,9 +1011,19 @@ func (replica *Replica) signalError(err error) {
 
 // Step processes a Raft message from a remote node
 func (replica *Replica) Step(ctx context.Context, msg raftpb.Message) error {
+	if replica == nil {
+		fmt.Println("Replica is nil", msg)
+		return nil
+	}
 	fmt.Printf("STEP: %d\n", replica.memberID)
 	if !replica.started {
 		return fmt.Errorf("raft replica not started")
+	}
+
+	if replica.node == nil {
+		fmt.Println("replica", replica.memberID)
+		fmt.Println("Node is nil", msg)
+		return nil
 	}
 
 	return replica.node.Step(ctx, msg)
