@@ -1798,14 +1798,14 @@ func TestReplica_AddNode(t *testing.T) {
 			require.NoError(t, replicaTwo.Close())
 		}()
 
+		err = replica.AddNode(ctx, replicaTwoAddress)
+		require.NoError(t, err, "adding node should succeed when leader")
+
 		err = replicaTwo.Initialize(ctx, 0)
 		require.NoError(t, err)
 
 		registryTwo := replicaTwo.raftEnabledStorage.GetReplicaRegistry()
 		registryTwo.RegisterReplica(partitionKey, replicaTwo)
-
-		err = replica.AddNode(ctx, replicaTwoAddress)
-		require.NoError(t, err, "adding node should succeed when leader")
 
 		require.Eventually(t, func() bool {
 			entry, err := routingTable.GetEntry(partitionKey)
