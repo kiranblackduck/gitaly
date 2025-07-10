@@ -675,6 +675,7 @@ func (replica *Replica) NotifyNewEntries() {
 //
 // See: https://pkg.go.dev/go.etcd.io/raft/v3#section-readme
 func (replica *Replica) handleReady(rd *raft.Ready) error {
+	fmt.Println(replica.node.Status().String())
 	replica.hooks.BeforeHandleReady()
 
 	// Handle volatile state updates for leadership tracking and observability
