@@ -85,15 +85,6 @@ func (r *kvRoutingTable) UpsertEntry(entry RoutingTableEntry) error {
 			}
 		}
 
-		// Only update if new entry has higher term or index
-		if existing != nil {
-			if entry.Term < existing.Term ||
-				(entry.Term == existing.Term && entry.Index <= existing.Index) {
-				return fmt.Errorf("stale entry: current term=%d,index=%d, new term=%d,index=%d",
-					existing.Term, existing.Index, entry.Term, entry.Index)
-			}
-		}
-
 		data, err := json.Marshal(entry)
 		if err != nil {
 			return fmt.Errorf("marshal entry: %w", err)
