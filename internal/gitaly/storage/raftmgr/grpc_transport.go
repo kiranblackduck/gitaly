@@ -180,6 +180,7 @@ func (t *GrpcTransport) sendToNode(ctx context.Context, addr string, reqs []*git
 	}
 
 	for _, req := range reqs {
+		fmt.Printf("SEND: from %d to %d: %s\n", req.Message.From, req.Message.To, req.Message.Type)
 		if err := stream.Send(req); err != nil {
 			return fmt.Errorf("send request to address %s: %w", addr, err)
 		}
@@ -219,6 +220,8 @@ func (t *GrpcTransport) Receive(ctx context.Context, partitionKey *gitalypb.Part
 		}
 		return err
 	}
+
+	fmt.Printf("RECEIVE: from %d to %d: %s\n", raftMsg.From, raftMsg.To, raftMsg.Type)
 
 	for _, entry := range raftMsg.Entries {
 		var msg gitalypb.RaftEntry
