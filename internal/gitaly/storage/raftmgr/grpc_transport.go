@@ -221,20 +221,18 @@ func (t *GrpcTransport) Receive(ctx context.Context, partitionKey *gitalypb.Part
 		return err
 	}
 
-	fmt.Printf("RECEIVE: from %d to %d: %s\n", raftMsg.From, raftMsg.To, raftMsg.Type)
-
-	for _, entry := range raftMsg.Entries {
-		var msg gitalypb.RaftEntry
-		if err := proto.Unmarshal(entry.Data, &msg); err != nil {
-			return status.Errorf(codes.InvalidArgument, "failed to unmarshal message: %v", err)
-		}
-
-		if msg.GetData().GetPacked() != nil {
-			if err := unpackLogData(&msg, replica.GetEntryPath(storage.LSN(entry.Index))); err != nil {
-				return status.Errorf(codes.Internal, "failed to unpack log data: %v", err)
-			}
-		}
-	}
+	//for _, entry := range raftMsg.Entries {
+	//	var msg gitalypb.RaftEntry
+	//	if err := proto.Unmarshal(entry.Data, &msg); err != nil {
+	//		return status.Errorf(codes.InvalidArgument, "failed to unmarshal message: %v", err)
+	//	}
+	//
+	//	if msg.GetData().GetPacked() != nil {
+	//		if err := unpackLogData(&msg, replica.GetEntryPath(storage.LSN(entry.Index))); err != nil {
+	//			return status.Errorf(codes.Internal, "failed to unpack log data: %v", err)
+	//		}
+	//	}
+	//}
 
 	// Step messages per partition with their respective entries
 	if err := replica.Step(ctx, raftMsg); err != nil {
