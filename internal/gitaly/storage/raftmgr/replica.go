@@ -454,6 +454,8 @@ func (replica *Replica) run(initStatus InitStatus) {
 	for {
 		select {
 		case <-ticker.C:
+			status := replica.node.Status()
+			fmt.Printf("STATUS %d: %s\n", replica.memberID, status.String())
 			// Drive the etcd/raft internal clock
 			// Election and timeout depend on tick count
 			replica.node.Tick()
