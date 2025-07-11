@@ -396,6 +396,10 @@ func (s *ReplicaLogStore) TriggerSnapshot(ctx context.Context, appliedLSN storag
 
 // Term returns the term of the entry at a given index.
 func (s *ReplicaLogStore) Term(i uint64) (uint64, error) {
+	if i == 0 {
+		return 0, nil
+	}
+
 	firstLSN := uint64(s.localLog.LowWaterMark())
 	lastLSN := uint64(s.localLog.AppendedLSN())
 	if i > lastLSN {
