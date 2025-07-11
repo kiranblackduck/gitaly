@@ -895,7 +895,7 @@ func (replica *Replica) processConfChange(entry raftpb.Entry) error {
 
 	// Apply the changes to the routing table
 	if err := routingTable.ApplyReplicaConfChange(partitionKey, replicaChanges); err != nil {
-		return fmt.Errorf("applying conf changes: %w", err)
+		fmt.Printf("applying conf changes: %s\n", err)
 	}
 
 	eventID := replicaChanges.EventID()
