@@ -753,6 +753,7 @@ func (replica *Replica) saveEntries(rd *raft.Ready) error {
 		case raftpb.EntryNormal:
 			if len(rd.Entries[i].Data) == 0 {
 				// Handle empty entries (typically internal Raft entries)
+				fmt.Printf("SAVE ENTRIES: NO DATA: MEMBER %d INDEX %d\n", replica.memberID, rd.Entries[i].Index)
 				if err := replica.logStore.draftLogEntry(rd.Entries[i], func(w *wal.Entry) error {
 					return nil
 				}); err != nil {
@@ -767,15 +768,24 @@ func (replica *Replica) saveEntries(rd *raft.Ready) error {
 				}
 			} else {
 				// Handle normal entries containing RaftMessage data
+				fmt.Printf("SAVE ENTRIES: WITH DATA: MEMBER %d INDEX %d\n", replica.memberID, rd.Entries[i].Index)
 				var message gitalypb.RaftEntry
 				if err := proto.Unmarshal(rd.Entries[i].Data, &message); err != nil {
 					return fmt.Errorf("unmarshalling entry type: %w", err)
 				}
 
-				logEntryPath := string(message.GetData().GetLocalPath())
-				if err := replica.logStore.insertLogEntry(rd.Entries[i], logEntryPath); err != nil {
-					return fmt.Errorf("appending log entry: %w", err)
+				if err := replica.logStore.draftLogEntry(rd.Entries[i], func(w *wal.Entry) error {
+					return nil
+				}); err != nil {
+					return fmt.Errorf("inserting config change log entry: %w", err)
 				}
+
+				// TODO why do we have this local path? All entries should be placed based on their Raft index.
+				//logEntryPath := string(message.GetData().GetLocalPath())
+				//fmt.Printf("  logEntryPath: %s\n", logEntryPath)
+				//if err := replica.logStore.insertLogEntry(rd.Entries[i], logEntryPath); err != nil {
+				//	return fmt.Errorf("appending log entry: %w", err)
+				//}
 				if err := replica.recordEntryIfNeeded(false, lsn); err != nil {
 					return fmt.Errorf("recording log entry: %w", err)
 				}
