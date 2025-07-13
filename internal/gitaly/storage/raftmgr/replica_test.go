@@ -1808,13 +1808,44 @@ func TestReplica_AddNode(t *testing.T) {
 			require.NoError(t, replicaTwo.Close())
 		}()
 
+		fmt.Printf("STAGING DIR: MEMBER 1: %s\n", replica.logStore.stagingDir)
+		fmt.Printf("STAGING DIR: MEMBER 3: %s\n", replicaTwo.logStore.stagingDir)
+
 		err = replica.AddNode(ctx, replicaTwoAddress)
 		require.NoError(t, err, "adding node should succeed when leader")
 
 		err = replicaTwo.Initialize(ctx, 0)
 		require.NoError(t, err)
 
-		time.Sleep(10 * time.Second)
+		existingMembers = append(existingMembers, &gitalypb.ReplicaID{
+			PartitionKey: &gitalypb.PartitionKey{
+				AuthorityName: "default",
+				PartitionId:   uint64(partitionID),
+			},
+			StorageName: "default",
+			MemberId:    replicaTwo.memberID,
+			Metadata:    &gitalypb.ReplicaID_Metadata{Address: replicaTwoAddress},
+		})
+
+		time.Sleep(2 * time.Second)
+
+		// Create third node
+		replicaThree, socketPathThree, srvThree := createTestNode(t, ctx, 4, partitionID, raftCfg, metrics, WithExistingMembers(existingMembers))
+		replicaThreeAddress := "unix://" + socketPathThree
+		defer func() {
+			srvThree.Stop()
+			require.NoError(t, replicaThree.Close())
+		}()
+
+		fmt.Printf("STAGING DIR: MEMBER 4: %s\n", replicaThree.logStore.stagingDir)
+
+		err = replica.AddNode(ctx, replicaThreeAddress)
+		require.NoError(t, err, "adding node should succeed when leader")
+
+		err = replicaThree.Initialize(ctx, 0)
+		require.NoError(t, err)
+
+		time.Sleep(5 * time.Second)
 
 		testhelper.RequirePromMetrics(t, metrics, `
 			# HELP gitaly_raft_log_entries_processed Rate of log entries processed.
