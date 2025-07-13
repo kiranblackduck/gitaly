@@ -166,7 +166,7 @@ func TestRepositories_Validate(t *testing.T) {
 			name: "empty",
 		},
 		{
-			name: "valid",
+			name: "valid with zero limits",
 			repositories: Repositories{
 				Count:             1,
 				MaxCgroupsPerRepo: 1,
