@@ -168,6 +168,16 @@ func TestRepositories_Validate(t *testing.T) {
 		{
 			name: "valid",
 			repositories: Repositories{
+				Count:             1,
+				MaxCgroupsPerRepo: 1,
+				MemoryBytes:       0,
+				CPUShares:         0,
+				CPUQuotaUs:        0,
+			},
+		},
+		{
+			name: "valid",
+			repositories: Repositories{
 				Count:             2,
 				MaxCgroupsPerRepo: 2,
 				MemoryBytes:       1024,
