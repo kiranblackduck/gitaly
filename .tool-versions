@@ -1,5 +1,5 @@
 # Versions of Gitaly dependencies managed by asdf.
-golang 1.23.9
+golang 1.24.5
 ruby 3.3.8
 
 # For linting documentation
