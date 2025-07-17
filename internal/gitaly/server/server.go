@@ -15,6 +15,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/grpcstats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/listenmux"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/cache"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/compressionhandler"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/customfieldshandler"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/grpc/middleware/loghandler"
@@ -137,6 +138,7 @@ func (s *GitalyServerFactory) New(external, secure bool, opts ...Option) (*grpc.
 		sentryhandler.StreamLogHandler(),
 		statushandler.Stream, // Should be below LogHandler
 		auth.StreamServerInterceptor(s.cfg.Auth),
+		compressionhandler.StreamInterceptor,
 	}
 	unaryServerInterceptors := []grpc.UnaryServerInterceptor{
 		grpccorrelation.UnaryServerCorrelationInterceptor(), // Must be above the metadata handler
@@ -152,6 +154,7 @@ func (s *GitalyServerFactory) New(external, secure bool, opts ...Option) (*grpc.
 		sentryhandler.UnaryLogHandler(),
 		statushandler.Unary, // Should be below LogHandler
 		auth.UnaryServerInterceptor(s.cfg.Auth),
+		compressionhandler.UnaryInterceptor,
 	}
 	// Should be below auth handler to prevent v2 hmac tokens from timing out while queued
 	for _, limitHandler := range s.limitHandlers {
