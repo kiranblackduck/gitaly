@@ -16,6 +16,7 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"golang.org/x/sync/errgroup"
 )
@@ -333,9 +334,9 @@ func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, sta
 }
 
 func (mgr *Manager) newSnapshot(ctx context.Context, relativePaths []string, readOnly bool) (*snapshot, error) {
-	snapshotFilter := NewDefaultFilter(ctx)
+	snapshotFilter := filter.NewDefaultFilter(ctx)
 	if readOnly && featureflag.SnapshotFilter.IsEnabled(ctx) {
-		snapshotFilter = NewRegexSnapshotFilter()
+		snapshotFilter = filter.NewRegexSnapshotFilter(ctx)
 	}
 
 	return newSnapshot(ctx,

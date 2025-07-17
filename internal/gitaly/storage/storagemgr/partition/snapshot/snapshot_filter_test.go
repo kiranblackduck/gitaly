@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 )
 
@@ -45,7 +46,7 @@ func testSnapshotFilter(t *testing.T, ctx context.Context) {
 			createFsForSnapshotFilterTest(t, storageDir)
 
 			metrics := NewMetrics()
-			mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, metrics.Scope("storage-name"))
+			mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, "deepclone", metrics.Scope("storage-name"))
 			require.NoError(t, err)
 			defer testhelper.MustClose(t, mgr)
 
@@ -77,7 +78,7 @@ func TestSnapshotFilter_WithFeatureFlagFlip(t *testing.T) {
 	createFsForSnapshotFilterTest(t, storageDir)
 
 	metrics := NewMetrics()
-	mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, metrics.Scope("storage-name"))
+	mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, "deepclone", metrics.Scope("storage-name"))
 	require.NoError(t, err)
 	defer testhelper.MustClose(t, mgr)
 
@@ -232,7 +233,7 @@ func getExpectedDirectoryStateAfterSnapshotFilter(ctx context.Context, isExclusi
 		if isExclusiveSnapshot {
 			return mode.Directory
 		}
-		return ModeReadOnlyDirectory
+		return driver.ModeReadOnlyDirectory
 	}
 
 	stateMustStay := testhelper.DirectoryState{
