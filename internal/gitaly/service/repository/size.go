@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
 )
@@ -27,8 +27,8 @@ func (s *server) RepositorySize(ctx context.Context, in *gitalypb.RepositorySize
 		return nil, err
 	}
 
-	filter := snapshot.NewDefaultFilter(ctx)
-	sizeInBytes, err := dirSizeInBytes(path, filter)
+	f := filter.NewDefaultFilter(ctx)
+	sizeInBytes, err := dirSizeInBytes(path, f)
 	if err != nil {
 		return nil, fmt.Errorf("calculating directory size: %w", err)
 	}
@@ -48,7 +48,7 @@ func (s *server) GetObjectDirectorySize(ctx context.Context, in *gitalypb.GetObj
 		return nil, err
 	}
 	// path is the objects directory path, not repo's path
-	sizeInBytes, err := dirSizeInBytes(path, snapshot.NewDefaultFilter(ctx))
+	sizeInBytes, err := dirSizeInBytes(path, filter.NewDefaultFilter(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("calculating directory size: %w", err)
 	}
@@ -56,7 +56,7 @@ func (s *server) GetObjectDirectorySize(ctx context.Context, in *gitalypb.GetObj
 	return &gitalypb.GetObjectDirectorySizeResponse{Size: sizeInBytes / 1024}, nil
 }
 
-func dirSizeInBytes(dirPath string, filter snapshot.Filter) (int64, error) {
+func dirSizeInBytes(dirPath string, filter filter.Filter) (int64, error) {
 	var totalSize int64
 
 	if err := filepath.WalkDir(dirPath, func(path string, d fs.DirEntry, err error) error {

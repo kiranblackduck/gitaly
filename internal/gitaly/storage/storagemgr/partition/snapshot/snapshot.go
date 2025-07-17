@@ -14,6 +14,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode/permission"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 )
 
 // ModeReadOnlyDirectory is the mode given to directories in read-only snapshots.
@@ -102,7 +103,7 @@ func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
 //
 // snapshotRoot must be a subdirectory within storageRoot. The prefix of the snapshot within the root file system
 // can be retrieved by calling Prefix.
-func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string, snapshotFilter Filter, readOnly bool) (_ *snapshot, returnedErr error) {
+func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string, snapshotFilter filter.Filter, readOnly bool) (_ *snapshot, returnedErr error) {
 	began := time.Now()
 
 	snapshotPrefix, err := filepath.Rel(storageRoot, snapshotRoot)
@@ -139,7 +140,7 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 // createRepositorySnapshots creates a snapshot of the partition containing all repositories at the given relative paths
 // and their alternates.
 func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string,
-	snapshotFilter Filter, stats *snapshotStatistics,
+	snapshotFilter filter.Filter, stats *snapshotStatistics,
 ) error {
 	// Create the root directory always to as the storage would also exist always.
 	stats.directoryCount++
@@ -260,7 +261,7 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 // are shared between the snapshot and the repository, they must not be modified. Git doesn't modify
 // existing files but writes new ones so this property is upheld.
 func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, relativePath string,
-	snapshotFilter Filter, stats *snapshotStatistics,
+	snapshotFilter filter.Filter, stats *snapshotStatistics,
 ) error {
 	if err := createDirectorySnapshot(ctx, filepath.Join(storageRoot, relativePath),
 		filepath.Join(snapshotRoot, relativePath),
@@ -274,7 +275,7 @@ func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, re
 // snapshotDirectory and hard links files into the same locations in snapshotDirectory.
 //
 // matcher is needed to track which paths we want to include in the snapshot.
-func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher Filter, stats *snapshotStatistics) error {
+func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter, stats *snapshotStatistics) error {
 	if err := filepath.Walk(originalDirectory, func(oldPath string, info fs.FileInfo, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) && oldPath == originalDirectory {
