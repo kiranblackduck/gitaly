@@ -326,6 +326,8 @@ func ContextWithoutCancel(opts ...ContextOpt) context.Context {
 
 	// Enable snapshot filter
 	ctx = featureflag.ContextWithFeatureFlag(ctx, featureflag.SnapshotFilter, true)
+	// Randomly Enable grpc compression
+	ctx = featureflag.ContextWithFeatureFlag(ctx, featureflag.GRPCCompression, rnd.Int()%2 == 0)
 
 	for _, opt := range opts {
 		ctx = opt(ctx)
