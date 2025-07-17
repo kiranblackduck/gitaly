@@ -16,6 +16,7 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"golang.org/x/sync/errgroup"
@@ -65,6 +66,8 @@ type Manager struct {
 	currentLSN storage.LSN
 	// metrics contains the metrics the manager gathers.
 	metrics ManagerMetrics
+	// driver is the snapshot driver used to create directory snapshots.
+	driver driver.Driver
 
 	// mutex covers access to sharedSnapshots.
 	mutex sync.Mutex
@@ -92,12 +95,17 @@ type Manager struct {
 	deletionWorkers *errgroup.Group
 }
 
-// NewManager returns a new Manager that creates snapshots from storageDir into workingDir.
-func NewManager(logger log.Logger, storageDir, workingDir string, metrics ManagerMetrics) (*Manager, error) {
+// NewManager returns a new Manager that creates snapshots from storageDir into workingDir using the specified driver.
+func NewManager(logger log.Logger, storageDir, workingDir, driverName string, metrics ManagerMetrics) (*Manager, error) {
 	const maxInactiveSharedSnapshots = 25
 	cache, err := lru.New[string, *sharedSnapshot](maxInactiveSharedSnapshots)
 	if err != nil {
 		return nil, fmt.Errorf("new lru: %w", err)
+	}
+
+	driver, err := driver.NewDriver(driverName)
+	if err != nil {
+		return nil, fmt.Errorf("create snapshot driver: %w", err)
 	}
 
 	deletionWorkers := &errgroup.Group{}
@@ -107,6 +115,7 @@ func NewManager(logger log.Logger, storageDir, workingDir string, metrics Manage
 		logger:                     logger.WithField("component", "snapshot_manager"),
 		storageDir:                 storageDir,
 		workingDir:                 workingDir,
+		driver:                     driver,
 		activeSharedSnapshots:      make(map[storage.LSN]map[string]*sharedSnapshot),
 		maxInactiveSharedSnapshots: maxInactiveSharedSnapshots,
 		inactiveSharedSnapshots:    cache,
@@ -320,15 +329,15 @@ func (mgr *Manager) Close() error {
 	return mgr.deletionWorkers.Wait()
 }
 
-func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, stats snapshotStatistics) {
-	mgr.metrics.snapshotCreationDuration.Observe(stats.creationDuration.Seconds())
-	mgr.metrics.snapshotDirectoryEntries.Observe(float64(stats.directoryCount + stats.fileCount))
+func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, stats driver.SnapshotStatistics) {
+	mgr.metrics.snapshotCreationDuration.Observe(stats.CreationDuration.Seconds())
+	mgr.metrics.snapshotDirectoryEntries.Observe(float64(stats.DirectoryCount + stats.FileCount))
 	mgr.logger.WithFields(log.Fields{
 		"snapshot": map[string]any{
 			"exclusive":       exclusive,
-			"duration_ms":     float64(stats.creationDuration) / float64(time.Millisecond),
-			"directory_count": stats.directoryCount,
-			"file_count":      stats.fileCount,
+			"duration_ms":     float64(stats.CreationDuration) / float64(time.Millisecond),
+			"directory_count": stats.DirectoryCount,
+			"file_count":      stats.FileCount,
 		},
 	}).InfoContext(ctx, "created transaction snapshot")
 }
@@ -345,6 +354,7 @@ func (mgr *Manager) newSnapshot(ctx context.Context, relativePaths []string, rea
 		relativePaths,
 		snapshotFilter,
 		readOnly,
+		mgr.driver,
 	)
 }
 

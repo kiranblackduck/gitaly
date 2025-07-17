@@ -2078,7 +2078,7 @@ func (mgr *TransactionManager) initialize(ctx context.Context) error {
 	}
 
 	var err error
-	if mgr.snapshotManager, err = snapshot.NewManager(mgr.logger, mgr.storagePath, mgr.snapshotsDir(), mgr.metrics.snapshot); err != nil {
+	if mgr.snapshotManager, err = snapshot.NewManager(mgr.logger, mgr.storagePath, mgr.snapshotsDir(), "deepclone", mgr.metrics.snapshot); err != nil {
 		return fmt.Errorf("new snapshot manager: %w", err)
 	}
 
