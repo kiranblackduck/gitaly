@@ -169,6 +169,7 @@ func NewGRPCServer(
 			Time: 5 * time.Minute,
 		}),
 		grpc.WaitForHandlers(true),
+		grpc.RPCCompressor(grpc.NewGZIPCompressor()),
 	}...)
 
 	// Accept backchannel connections so that we can proxy sidechannels

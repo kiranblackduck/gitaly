@@ -216,6 +216,7 @@ func (s *GitalyServerFactory) New(external, secure bool, opts ...Option) (*grpc.
 			Time: 5 * time.Minute,
 		}),
 		grpc.WaitForHandlers(true),
+		grpc.RPCCompressor(grpc.NewGZIPCompressor()),
 	}
 
 	return grpc.NewServer(serverOptions...), nil
