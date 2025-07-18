@@ -186,10 +186,13 @@ func TestCalculateChecksum(t *testing.T) {
 
 					headRefIdx := bytes.Index(reftableFileContent, []byte("HEAD"))
 					nope := []byte("NOPE")
-					for i := 0; i < len(nope); i++ {
+					for i := range len(nope) {
 						reftableFileContent[i+headRefIdx] = nope[i]
 					}
 
+					// When the WAL is enabled, files in the canonical repository will have read-only permissions.
+					// We need to first remove the file and re-create it.
+					require.NoError(t, os.Remove(reftableFilePath))
 					require.NoError(t, os.WriteFile(reftableFilePath, reftableFileContent, os.ModePerm))
 				} else {
 					commitID := gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch(git.DefaultBranch))
@@ -200,7 +203,7 @@ func TestCalculateChecksum(t *testing.T) {
 					// repository from a corrupt repository given that both cases return the zero checksum.
 					require.NoError(t, os.WriteFile(
 						filepath.Join(repoPath, "packed-refs"),
-						[]byte(fmt.Sprintf("# pack-refs with: peeled fully-peeled sorted\n%s refs/heads/broken:reference\n", commitID)),
+						fmt.Appendf(nil, "# pack-refs with: peeled fully-peeled sorted\n%s refs/heads/broken:reference\n", commitID),
 						mode.File,
 					))
 				}

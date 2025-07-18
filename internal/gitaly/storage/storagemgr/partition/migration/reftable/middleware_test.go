@@ -40,6 +40,11 @@ func testUnaryInterceptor(t *testing.T, ctx context.Context) {
 	}
 
 	var reftableMigrator *migrator
+	defer func() {
+		if reftableMigrator != nil {
+			reftableMigrator.Close()
+		}
+	}()
 	callback := func(logger log.Logger, node storage.Node, factory localrepo.Factory) ([]grpc.UnaryServerInterceptor, []grpc.StreamServerInterceptor) {
 		reftableMigrator = NewMigrator(logger, NewMetrics(), node, factory)
 		reftableMigrator.Run()
@@ -119,6 +124,11 @@ func testStreamInterceptor(t *testing.T, ctx context.Context) {
 	}
 
 	var reftableMigrator *migrator
+	defer func() {
+		if reftableMigrator != nil {
+			reftableMigrator.Close()
+		}
+	}()
 	callback := func(logger log.Logger, node storage.Node, factory localrepo.Factory) ([]grpc.UnaryServerInterceptor, []grpc.StreamServerInterceptor) {
 		reftableMigrator = NewMigrator(logger, NewMetrics(), node, factory)
 		reftableMigrator.Run()
