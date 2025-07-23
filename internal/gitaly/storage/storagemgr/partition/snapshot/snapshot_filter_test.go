@@ -48,7 +48,7 @@ func testSnapshotFilter(t *testing.T, ctx context.Context) {
 			createFsForSnapshotFilterTest(t, storageDir)
 
 			metrics := NewMetrics()
-			mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, "deepclone", metrics.Scope("storage-name"))
+			mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, testhelper.GetWALDriver(), metrics.Scope("storage-name"))
 			require.NoError(t, err)
 			defer testhelper.MustClose(t, mgr)
 
@@ -82,7 +82,7 @@ func TestSnapshotFilter_WithFeatureFlagFlip(t *testing.T) {
 	createFsForSnapshotFilterTest(t, storageDir)
 
 	metrics := NewMetrics()
-	mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, "deepclone", metrics.Scope("storage-name"))
+	mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, testhelper.GetWALDriver(), metrics.Scope("storage-name"))
 	require.NoError(t, err)
 	defer testhelper.MustClose(t, mgr)
 

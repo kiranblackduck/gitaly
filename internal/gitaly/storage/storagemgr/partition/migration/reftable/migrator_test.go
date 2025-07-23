@@ -216,6 +216,7 @@ func TestMigrator(t *testing.T) {
 		partition.WithRepoFactory(localRepoFactory),
 		partition.WithMetrics(partition.NewMetrics(nil)),
 		partition.WithRaftConfig(cfg.Raft),
+		partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 	}
 
 	partitionFactory := partition.NewFactory(partitionFactoryOptions...)

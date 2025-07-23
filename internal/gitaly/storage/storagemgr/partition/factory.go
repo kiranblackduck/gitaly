@@ -17,6 +17,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/raftmgr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/log"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	logger "gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/offloading"
 )
@@ -30,6 +31,7 @@ type Factory struct {
 	raftCfg          config.Raft
 	raftFactory      raftmgr.RaftReplicaFactory
 	offloadingSink   *offloading.Sink
+	snapshotDriver   string
 }
 
 // New returns a new Partition instance.
@@ -117,9 +119,18 @@ func (f Factory) New(
 		RepositoryFactory: repoFactory,
 		Metrics:           f.partitionMetrics.Scope(storageName),
 		LogManager:        logManager,
+		SnapshotDriver:    f.getSnapshotDriver(),
 	}
 
 	return NewTransactionManager(parameters)
+}
+
+// getSnapshotDriver returns the configured snapshot driver, or the default if none is set.
+func (f Factory) getSnapshotDriver() string {
+	if f.snapshotDriver == "" {
+		return driver.DefaultDriverName
+	}
+	return f.snapshotDriver
 }
 
 // getRaftPartitionPath returns the path where a Raft replica should be stored for a partition.
@@ -183,6 +194,7 @@ func NewFactory(opts ...FactoryOption) Factory {
 		raftCfg:          options.raftCfg,
 		raftFactory:      options.raftFactory,
 		offloadingSink:   options.offloadingSink,
+		snapshotDriver:   options.snapshotDriver,
 	}
 }
 
@@ -197,6 +209,7 @@ type factoryOptions struct {
 	raftCfg          config.Raft
 	raftFactory      raftmgr.RaftReplicaFactory
 	offloadingSink   *offloading.Sink
+	snapshotDriver   string
 }
 
 // WithCmdFactory sets the command factory parameter.
@@ -253,5 +266,13 @@ func WithRaftFactory(rf raftmgr.RaftReplicaFactory) FactoryOption {
 func WithOffloadingSink(s *offloading.Sink) FactoryOption {
 	return func(o *factoryOptions) {
 		o.offloadingSink = s
+	}
+}
+
+// WithSnapshotDriver sets the snapshot driver to use for creating repository snapshots.
+// The snapshot driver is optional and defaults to the default driver if not specified.
+func WithSnapshotDriver(driverName string) FactoryOption {
+	return func(o *factoryOptions) {
+		o.snapshotDriver = driverName
 	}
 }

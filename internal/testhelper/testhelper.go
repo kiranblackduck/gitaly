@@ -102,6 +102,37 @@ func WithOrWithoutWAL[T any](walVal, noWalVal T) T {
 	return DependingOn(IsWALEnabled(), walVal, noWalVal)
 }
 
+// GetWALDriver returns the configured WAL driver for testing. If GITALY_TEST_WAL_DRIVER
+// is set, it returns that value. Otherwise, it returns "deepclone" as the default.
+func GetWALDriver() string {
+	driver, ok := os.LookupEnv("GITALY_TEST_WAL_DRIVER")
+	if ok {
+		return driver
+	}
+	return "deepclone"
+}
+
+// IsWALDriverEnabled returns whether a specific WAL driver is enabled for testing.
+func IsWALDriverEnabled(driver string) bool {
+	return GetWALDriver() == driver
+}
+
+// WithOrWithoutWALDriver returns a value based on the configured WAL driver.
+// If the current driver matches the specified driver, returns driverVal, otherwise defaultVal.
+func WithOrWithoutWALDriver[T any](driver string, driverVal, defaultVal T) T {
+	if IsWALDriverEnabled(driver) {
+		return driverVal
+	}
+	return defaultVal
+}
+
+// SkipWithWALDriver skips the test if the specified WAL driver is enabled in this testing run.
+func SkipWithWALDriver(tb testing.TB, driver, reason string) {
+	if IsWALDriverEnabled(driver) {
+		tb.Skip(reason)
+	}
+}
+
 // IsPraefectEnabled returns whether this testing run is done with Praefect in front of the Gitaly.
 func IsPraefectEnabled() bool {
 	_, enabled := os.LookupEnv("GITALY_TEST_WITH_PRAEFECT")

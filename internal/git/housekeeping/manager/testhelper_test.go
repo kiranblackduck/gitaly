@@ -111,6 +111,7 @@ func testWithAndWithoutTransaction(t *testing.T, ctx context.Context, desc strin
 				partition.WithMetrics(partition.NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))),
 				partition.WithRaftConfig(cfg.Raft),
 				partition.WithRaftFactory(raftFactory),
+				partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 			}
 
 			node, err := nodeimpl.NewManager(

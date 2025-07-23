@@ -246,6 +246,7 @@ func setupNodeForTransaction(t *testing.T, ctx context.Context, cfg gitalycfg.Cf
 		partition.WithRaftConfig(cfg.Raft),
 		partition.WithRaftFactory(raftFactory),
 		partition.WithOffloadingSink(sink),
+		partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 	}
 
 	node, err := nodeimpl.NewManager(

@@ -193,6 +193,7 @@ func TestMigrationManager_Begin(t *testing.T) {
 				partition.WithMetrics(m),
 				partition.WithRaftConfig(cfg.Raft),
 				partition.WithRaftFactory(raftFactory),
+				partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 			}
 			factory := partition.NewFactory(partitionFactoryOptions...)
 			tm := factory.New(logger, testPartitionID, database, storageName, storagePath, stateDir, stagingDir)
