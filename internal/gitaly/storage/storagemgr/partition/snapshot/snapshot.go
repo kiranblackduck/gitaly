@@ -74,6 +74,17 @@ func (s *snapshot) RelativePath(relativePath string) string {
 	return filepath.Join(s.prefix, relativePath)
 }
 
+// PathForStageFile returns the path for a staged file within the snapshot.
+func (s *snapshot) PathForStageFile(path string) string {
+	for snapshotPath := range s.paths {
+		if strings.HasPrefix(path, snapshotPath) {
+			rewrittenPrefix := s.driver.PathForStageFile(snapshotPath)
+			return filepath.Join(rewrittenPrefix, strings.TrimPrefix(path, snapshotPath))
+		}
+	}
+	return path
+}
+
 // Closes removes the snapshot.
 func (s *snapshot) Close() error {
 	// Make the directories writable again so we can remove the snapshot.

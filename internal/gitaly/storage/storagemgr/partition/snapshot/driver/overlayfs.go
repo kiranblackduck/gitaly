@@ -130,6 +130,14 @@ func (d *OverlayFSDriver) Close(snapshotPaths []string) error {
 	return errors.Join(errs...)
 }
 
+// PathForStageFile returns the path for the staging file within the snapshot
+// directory. In overlayfs, it's the upper directory, which contains the
+// copy-on-write files. We cannot use the merged directory here because the of
+// invalid cross-device link errors.
+func (d *OverlayFSDriver) PathForStageFile(snapshotDirectory string) string {
+	return d.getOverlayUpper(snapshotDirectory)
+}
+
 func init() {
 	RegisterDriver("overlayfs", func() Driver { return &OverlayFSDriver{} })
 }

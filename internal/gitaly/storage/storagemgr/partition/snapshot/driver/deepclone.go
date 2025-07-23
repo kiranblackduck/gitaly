@@ -84,6 +84,13 @@ func (d *DeepCloneDriver) CreateDirectorySnapshot(ctx context.Context, originalD
 	return nil
 }
 
+// PathForStageFile returns the path for the staging file within the snapshot
+// directory. Deepclone has no magic regarding staging files, hence it returns
+// the snapshot directory itself.
+func (d *DeepCloneDriver) PathForStageFile(snapshotDirectory string) string {
+	return snapshotDirectory
+}
+
 // Close cleans up the snapshot at the given path.
 func (d *DeepCloneDriver) Close(snapshotPaths []string) error {
 	for _, dir := range snapshotPaths {

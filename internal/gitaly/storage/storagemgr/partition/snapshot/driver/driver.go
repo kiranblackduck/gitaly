@@ -40,6 +40,8 @@ type Driver interface {
 	// Close cleans up the snapshot at the given path. This may involve changing permissions
 	// or performing other cleanup operations before removing the snapshot directory.
 	Close(snapshotPaths []string) error
+	// PathForStageFile returns the path for the staging file within the snapshot directory.
+	PathForStageFile(snapshotDirectory string) string
 }
 
 // driverRegistry holds all registered snapshot drivers.

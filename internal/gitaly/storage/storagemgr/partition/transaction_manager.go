@@ -408,7 +408,7 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 				return nil, fmt.Errorf("create wal files directory: %w", err)
 			}
 
-			txn.walEntry = wal.NewEntry(txn.walFilesPath())
+			txn.walEntry = wal.NewEntry(txn.walFilesPath(), wal.WithRewriter(txn.snapshot.PathForStageFile))
 		}
 
 		txn.fs = fsrecorder.NewFS(txn.snapshot.Root(), txn.walEntry)
