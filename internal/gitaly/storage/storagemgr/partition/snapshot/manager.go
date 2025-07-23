@@ -117,6 +117,10 @@ func NewManager(logger log.Logger, storageDir, workingDir, driverName string, me
 		return nil, fmt.Errorf("new lru: %w", err)
 	}
 
+	if driverName == "" {
+		driverName = driver.DefaultDriverName
+	}
+
 	driver, err := driver.NewDriver(driverName)
 	if err != nil {
 		return nil, fmt.Errorf("create snapshot driver: %w", err)

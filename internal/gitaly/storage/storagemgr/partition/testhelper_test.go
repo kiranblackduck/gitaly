@@ -1247,6 +1247,7 @@ func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCas
 			WithRaftConfig(setup.Config.Raft),
 			WithRaftFactory(raftFactory),
 			WithOffloadingSink(setup.OffloadSink),
+			WithSnapshotDriver(testhelper.GetWALDriver()),
 		)
 
 		// transactionManager is the current TransactionManager instance.

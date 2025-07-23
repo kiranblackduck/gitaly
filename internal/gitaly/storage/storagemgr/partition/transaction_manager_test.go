@@ -2193,6 +2193,7 @@ func BenchmarkTransactionManager(b *testing.B) {
 					WithRepoFactory(repositoryFactory),
 					WithMetrics(m),
 					WithRaftConfig(cfg.Raft),
+					WithSnapshotDriver(testhelper.GetWALDriver()),
 				}
 				factory := NewFactory(partitionFactoryOptions...)
 				// transactionManager is the current TransactionManager instance.

@@ -10,6 +10,9 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 )
 
+// DefaultDriverName is the name of the default snapshot driver.
+const DefaultDriverName = "deepclone"
+
 // ModeReadOnlyDirectory is the mode given to directories in read-only snapshots.
 // It gives the owner read and execute permissions on directories.
 const ModeReadOnlyDirectory fs.FileMode = fs.ModeDir | permission.OwnerRead | permission.OwnerExecute

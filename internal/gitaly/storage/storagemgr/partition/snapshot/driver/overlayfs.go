@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"golang.org/x/sys/unix"
 )
 
