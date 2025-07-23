@@ -77,6 +77,10 @@ func RequireDirectoryState(tb testing.TB, rootDirectory, relativeDirectory strin
 					break
 				}
 			}
+		case entry.Type().IsDir() && strings.HasSuffix(actualName, ".overlay-upper") || strings.HasSuffix(actualName, ".overlay-work"):
+			// TODO: Skip overlay upper and work directories as they are
+			// temporary and not part of the expected state.
+			return filepath.SkipDir
 		case entry.Type()&fs.ModeSymlink != 0:
 			link, err := os.Readlink(path)
 			require.NoError(tb, err)
