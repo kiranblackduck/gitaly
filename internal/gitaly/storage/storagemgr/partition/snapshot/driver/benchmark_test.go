@@ -44,6 +44,7 @@ func BenchmarkDriver_Snapshots(b *testing.B) {
 					}
 				}
 
+				b.ReportAllocs()
 				b.ResetTimer()
 				start := time.Now()
 
@@ -107,6 +108,7 @@ func BenchmarkDriver_FileSize(b *testing.B) {
 					}
 				}
 
+				b.ReportAllocs()
 				b.ResetTimer()
 				start := time.Now()
 
