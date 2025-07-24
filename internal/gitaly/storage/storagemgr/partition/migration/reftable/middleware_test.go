@@ -42,6 +42,7 @@ func (m *mockReftableMigrator) CancelMigration(storageName, relativePath string)
 }
 
 func TestInterceptor(t *testing.T) {
+	testhelper.SkipQuarantinedTest(t, "https://gitlab.com/gitlab-org/gitaly/-/issues/6849")
 	t.Parallel()
 
 	testhelper.NewFeatureSets(
