@@ -34,6 +34,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/testhelper/testcfg"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"golang.org/x/exp/maps"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -2091,8 +2092,9 @@ func generateCommittedEntriesTests(t *testing.T, setup testTransactionSetup) []t
 	}
 }
 
-// BenchmarkTransactionManager benchmarks the transaction throughput of the TransactionManager at various levels
-// of concurrency and transaction sizes.
+// BenchmarkTransactionManager benchmarks the transaction throughput of
+// the TransactionManager at various levels of concurrency and transaction
+// sizes.
 func BenchmarkTransactionManager(b *testing.B) {
 	for _, tc := range []struct {
 		// numberOfRepositories sets the number of repositories that are updating the references. Each repository has
@@ -2107,199 +2109,262 @@ func BenchmarkTransactionManager(b *testing.B) {
 		concurrentUpdaters int
 		// transactionSize sets the number of references that are updated in each transaction.
 		transactionSize int
+		// numTransactions sets the number of transactions the updates are split
+		// into. If set to 1, all updates happen in a single transaction. If set
+		// higher, the updates are distributed across multiple transactions.
+		numTransactions int
 	}{
 		{
 			numberOfRepositories: 1,
 			concurrentUpdaters:   1,
 			transactionSize:      1,
+			numTransactions:      1,
 		},
 		{
 			numberOfRepositories: 1,
 			concurrentUpdaters:   10,
 			transactionSize:      1,
+			numTransactions:      1,
 		},
 		{
 			numberOfRepositories: 10,
 			concurrentUpdaters:   1,
 			transactionSize:      1,
+			numTransactions:      1,
 		},
 		{
 			numberOfRepositories: 1,
 			concurrentUpdaters:   1,
 			transactionSize:      10,
+			numTransactions:      1,
 		},
 		{
 			numberOfRepositories: 10,
 			concurrentUpdaters:   1,
 			transactionSize:      10,
+			numTransactions:      1,
+		},
+		{
+			numberOfRepositories: 1,
+			concurrentUpdaters:   1,
+			transactionSize:      10,
+			numTransactions:      2,
+		},
+		{
+			numberOfRepositories: 1,
+			concurrentUpdaters:   1,
+			transactionSize:      10,
+			numTransactions:      5,
+		},
+		{
+			numberOfRepositories: 1,
+			concurrentUpdaters:   1,
+			transactionSize:      500,
+			numTransactions:      250,
+		},
+		{
+			numberOfRepositories: 1,
+			concurrentUpdaters:   1,
+			transactionSize:      1000,
+			numTransactions:      500,
 		},
 	} {
-		desc := fmt.Sprintf("%d repositories/%d updaters/%d transaction size",
-			tc.numberOfRepositories,
-			tc.concurrentUpdaters,
-			tc.transactionSize,
-		)
-		b.Run(desc, func(b *testing.B) {
-			ctx := testhelper.Context(b)
-
-			cfg := testcfg.Build(b)
-			logger := testhelper.NewLogger(b)
-
-			cmdFactory := gittest.NewCommandFactory(b, cfg)
-			cache := catfile.NewCache(cfg)
-			defer cache.Stop()
-
-			database, err := keyvalue.NewBadgerStore(testhelper.SharedLogger(b), b.TempDir())
-			require.NoError(b, err)
-			defer testhelper.MustClose(b, database)
-
-			var (
-				// managerWG records the running TransactionManager.Run goroutines.
-				managerWG sync.WaitGroup
-				managers  []*TransactionManager
+		for _, snapshotDriver := range []string{"overlayfs", "deepclone"} {
+			desc := fmt.Sprintf("%d repositories/%d updaters/%d transaction size/%d transactions/%s",
+				tc.numberOfRepositories,
+				tc.concurrentUpdaters,
+				tc.transactionSize,
+				tc.numTransactions,
+				snapshotDriver,
 			)
 
-			repositoryFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, cache)
+			b.Run(desc, func(b *testing.B) {
+				ctx := testhelper.Context(b)
 
-			// transactionWG tracks the number of on going transaction.
-			var transactionWG sync.WaitGroup
-			transactionChan := make(chan struct{})
+				cfg := testcfg.Build(b)
+				logger := testhelper.NewLogger(b)
 
-			// Set up the repositories and start their TransactionManagers.
-			for i := 0; i < tc.numberOfRepositories; i++ {
-				repo, repoPath := gittest.CreateRepository(b, ctx, cfg, gittest.CreateRepositoryConfig{
-					SkipCreationViaService: true,
-				})
+				cmdFactory := gittest.NewCommandFactory(b, cfg)
+				cache := catfile.NewCache(cfg)
+				defer cache.Stop()
 
-				storageName := cfg.Storages[0].Name
-				storagePath := cfg.Storages[0].Path
-
-				stateDir := filepath.Join(storagePath, "state", strconv.Itoa(i))
-				require.NoError(b, os.MkdirAll(stateDir, mode.Directory))
-
-				stagingDir := filepath.Join(storagePath, "staging", strconv.Itoa(i))
-				require.NoError(b, os.MkdirAll(stagingDir, mode.Directory))
-
-				snapshotDir := filepath.Join(storagePath, "snapshots", strconv.Itoa(i))
-				require.NoError(b, os.MkdirAll(snapshotDir, mode.Directory))
-
-				m := NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))
-
-				// Valid partition IDs are >=1.
-				testPartitionID := storage.PartitionID(i + 1)
-
-				partitionFactoryOptions := []FactoryOption{
-					WithCmdFactory(cmdFactory),
-					WithRepoFactory(repositoryFactory),
-					WithMetrics(m),
-					WithRaftConfig(cfg.Raft),
-					WithSnapshotDriver(testhelper.GetWALDriver()),
-				}
-				factory := NewFactory(partitionFactoryOptions...)
-				// transactionManager is the current TransactionManager instance.
-				manager := factory.New(ctx, logger, testPartitionID, database, storageName, storagePath, stateDir, stagingDir, snapshotDir).(*TransactionManager)
-
-				managers = append(managers, manager)
-
-				managerWG.Add(1)
-				go func() {
-					defer managerWG.Done()
-					assert.NoError(b, manager.Run())
-				}()
-
-				scopedRepositoryFactory, err := repositoryFactory.ScopeByStorage(ctx, cfg.Storages[0].Name)
+				database, err := keyvalue.NewBadgerStore(testhelper.SharedLogger(b), b.TempDir())
 				require.NoError(b, err)
+				defer testhelper.MustClose(b, database)
 
-				objectHash, err := scopedRepositoryFactory.Build(repo.GetRelativePath()).ObjectHash(ctx)
-				require.NoError(b, err)
+				var (
+					// managerWG records the running TransactionManager.Run goroutines.
+					managerWG sync.WaitGroup
+					managers  []*TransactionManager
+				)
 
-				for updaterID := 0; updaterID < tc.concurrentUpdaters; updaterID++ {
-					// Build the reference updates that this updater will go back and forth with.
-					initialReferenceUpdates := make(git.ReferenceUpdates, tc.transactionSize)
-					updateA := make(git.ReferenceUpdates, tc.transactionSize)
-					updateB := make(git.ReferenceUpdates, tc.transactionSize)
+				repositoryFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, cache)
 
-					// Set up a commit pair for each reference that the updater changes updates back
-					// and forth. The commit IDs are unique for each reference in a repository..
-					for branchID := 0; branchID < tc.transactionSize; branchID++ {
-						commit1 := gittest.WriteCommit(b, cfg, repoPath, gittest.WithParents(), gittest.WithMessage(fmt.Sprintf("updater-%d-reference-%d", updaterID, branchID)))
-						commit2 := gittest.WriteCommit(b, cfg, repoPath, gittest.WithParents(commit1))
+				// transactionWG tracks the number of on going transaction.
+				var transactionWG sync.WaitGroup
+				transactionChan := make(chan struct{})
 
-						ref := git.ReferenceName(fmt.Sprintf("refs/heads/updater-%d-branch-%d", updaterID, branchID))
-						initialReferenceUpdates[ref] = git.ReferenceUpdate{
-							OldOID: objectHash.ZeroOID,
-							NewOID: commit1,
-						}
-
-						updateA[ref] = git.ReferenceUpdate{
-							OldOID: commit1,
-							NewOID: commit2,
-						}
-
-						updateB[ref] = git.ReferenceUpdate{
-							OldOID: commit2,
-							NewOID: commit1,
-						}
-					}
-
-					// Setup the starting state so the references start at the expected old tip.
-					transaction, err := manager.Begin(ctx, storage.BeginOptions{
-						Write:         true,
-						RelativePaths: []string{repo.GetRelativePath()},
+				// Set up the repositories and start their TransactionManagers.
+				for i := 0; i < tc.numberOfRepositories; i++ {
+					repo, repoPath := gittest.CreateRepository(b, ctx, cfg, gittest.CreateRepositoryConfig{
+						SkipCreationViaService: true,
 					})
-					require.NoError(b, err)
-					require.NoError(b, performReferenceUpdates(b, ctx,
-						transaction,
-						localrepo.New(logger, config.NewLocator(cfg), cmdFactory, cache, transaction.RewriteRepository(repo)),
-						initialReferenceUpdates,
-					))
-					require.NoError(b, transaction.UpdateReferences(ctx, initialReferenceUpdates))
-					_, err = transaction.Commit(ctx)
-					require.NoError(b, err)
 
-					transactionWG.Add(1)
+					storageName := cfg.Storages[0].Name
+					storagePath := cfg.Storages[0].Path
+
+					stateDir := filepath.Join(storagePath, "state", strconv.Itoa(i))
+					require.NoError(b, os.MkdirAll(stateDir, mode.Directory))
+
+					stagingDir := filepath.Join(storagePath, "staging", strconv.Itoa(i))
+					require.NoError(b, os.MkdirAll(stagingDir, mode.Directory))
+
+					snapshotDir := filepath.Join(storagePath, "snapshot", strconv.Itoa(i))
+					require.NoError(b, os.MkdirAll(stagingDir, mode.Directory))
+
+					m := NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))
+
+					// Valid partition IDs are >=1.
+					testPartitionID := storage.PartitionID(i + 1)
+
+					partitionFactoryOptions := []FactoryOption{
+						WithCmdFactory(cmdFactory),
+						WithRepoFactory(repositoryFactory),
+						WithMetrics(m),
+						WithRaftConfig(cfg.Raft),
+						WithSnapshotDriver(snapshotDriver),
+					}
+					factory := NewFactory(partitionFactoryOptions...)
+					// transactionManager is the current TransactionManager instance.
+					manager := factory.New(ctx, logger, testPartitionID, database, storageName, storagePath, stateDir, stagingDir, snapshotDir).(*TransactionManager)
+
+					managers = append(managers, manager)
+
+					managerWG.Add(1)
 					go func() {
-						defer transactionWG.Done()
-
-						for range transactionChan {
-							transaction, err := manager.Begin(ctx, storage.BeginOptions{
-								Write:         true,
-								RelativePaths: []string{repo.GetRelativePath()},
-							})
-							require.NoError(b, err)
-							require.NoError(b, performReferenceUpdates(b, ctx,
-								transaction,
-								localrepo.New(logger, config.NewLocator(cfg), cmdFactory, cache, transaction.RewriteRepository(repo)),
-								updateA,
-							))
-							require.NoError(b, transaction.UpdateReferences(ctx, updateA))
-							_, err = transaction.Commit(ctx)
-							assert.NoError(b, err)
-							updateA, updateB = updateB, updateA
-						}
+						defer managerWG.Done()
+						assert.NoError(b, manager.Run())
 					}()
+
+					scopedRepositoryFactory, err := repositoryFactory.ScopeByStorage(ctx, cfg.Storages[0].Name)
+					require.NoError(b, err)
+
+					objectHash, err := scopedRepositoryFactory.Build(repo.GetRelativePath()).ObjectHash(ctx)
+					require.NoError(b, err)
+
+					for updaterID := 0; updaterID < tc.concurrentUpdaters; updaterID++ {
+						// Build the reference updates that this updater will go back and forth with.
+						initialReferenceUpdates := make(git.ReferenceUpdates, tc.transactionSize)
+						updateA := make(git.ReferenceUpdates, tc.transactionSize)
+						updateB := make(git.ReferenceUpdates, tc.transactionSize)
+
+						// Set up a commit pair for each reference that the updater changes updates back
+						// and forth. The commit IDs are unique for each reference in a repository..
+						for branchID := 0; branchID < tc.transactionSize; branchID++ {
+							commit1 := gittest.WriteCommit(b, cfg, repoPath, gittest.WithParents(), gittest.WithMessage(fmt.Sprintf("updater-%d-reference-%d", updaterID, branchID)))
+							commit2 := gittest.WriteCommit(b, cfg, repoPath, gittest.WithParents(commit1))
+
+							ref := git.ReferenceName(fmt.Sprintf("refs/heads/updater-%d-branch-%d", updaterID, branchID))
+							initialReferenceUpdates[ref] = git.ReferenceUpdate{
+								OldOID: objectHash.ZeroOID,
+								NewOID: commit1,
+							}
+
+							updateA[ref] = git.ReferenceUpdate{
+								OldOID: commit1,
+								NewOID: commit2,
+							}
+
+							updateB[ref] = git.ReferenceUpdate{
+								OldOID: commit2,
+								NewOID: commit1,
+							}
+						}
+
+						// Setup the starting state so the references start at the expected old tip.
+						transaction, err := manager.Begin(ctx, storage.BeginOptions{
+							Write:         true,
+							RelativePaths: []string{repo.GetRelativePath()},
+						})
+						require.NoError(b, err)
+						require.NoError(b, performReferenceUpdates(b, ctx,
+							transaction,
+							localrepo.New(logger, config.NewLocator(cfg), cmdFactory, cache, transaction.RewriteRepository(repo)),
+							initialReferenceUpdates,
+						))
+						require.NoError(b, transaction.UpdateReferences(ctx, initialReferenceUpdates))
+						_, err = transaction.Commit(ctx)
+						require.NoError(b, err)
+
+						transactionWG.Add(1)
+						go func() {
+							defer transactionWG.Done()
+
+							for range transactionChan {
+								// Split updates across numTransactions
+								refsPerTransaction := len(updateA) / tc.numTransactions
+								remainder := len(updateA) % tc.numTransactions
+
+								refNames := maps.Keys(updateA)
+								refIndex := 0
+
+								for txIdx := 0; txIdx < tc.numTransactions; txIdx++ {
+									// Calculate how many refs this transaction should handle
+									currentTransactionSize := refsPerTransaction
+									if txIdx < remainder {
+										currentTransactionSize++ // Distribute remainder across first few transactions
+									}
+
+									// Create subset of updates for this transaction
+									currentUpdates := make(git.ReferenceUpdates, currentTransactionSize)
+									for i := 0; i < currentTransactionSize && refIndex < len(refNames); i++ {
+										ref := refNames[refIndex]
+										currentUpdates[ref] = updateA[ref]
+										refIndex++
+									}
+
+									// Execute transaction for this subset
+									transaction, err := manager.Begin(ctx, storage.BeginOptions{
+										Write:         true,
+										RelativePaths: []string{repo.GetRelativePath()},
+									})
+									require.NoError(b, err)
+									require.NoError(b, performReferenceUpdates(b, ctx,
+										transaction,
+										localrepo.New(logger, config.NewLocator(cfg), cmdFactory, cache, transaction.RewriteRepository(repo)),
+										currentUpdates,
+									))
+									require.NoError(b, transaction.UpdateReferences(ctx, currentUpdates))
+									_, err = transaction.Commit(ctx)
+									assert.NoError(b, err)
+								}
+
+								updateA, updateB = updateB, updateA
+							}
+						}()
+					}
 				}
-			}
 
-			b.ReportAllocs()
-			b.ResetTimer()
+				b.ReportAllocs()
+				b.ResetTimer()
 
-			began := time.Now()
-			for n := 0; n < b.N; n++ {
-				transactionChan <- struct{}{}
-			}
-			close(transactionChan)
+				began := time.Now()
+				for n := 0; n < b.N; n++ {
+					transactionChan <- struct{}{}
+				}
+				close(transactionChan)
 
-			transactionWG.Wait()
-			b.StopTimer()
+				transactionWG.Wait()
+				b.StopTimer()
 
-			b.ReportMetric(float64(b.N)/time.Since(began).Seconds(), "tx/s")
+				b.ReportMetric(float64(b.N)/time.Since(began).Seconds(), "tx/s")
 
-			for _, manager := range managers {
-				manager.Close()
-			}
+				for _, manager := range managers {
+					manager.Close()
+				}
 
-			managerWG.Wait()
-		})
+				managerWG.Wait()
+			})
+		}
 	}
 }

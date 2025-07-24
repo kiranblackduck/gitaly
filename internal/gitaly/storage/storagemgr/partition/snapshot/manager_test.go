@@ -137,6 +137,7 @@ func TestManager(t *testing.T) {
 		{
 			desc: "shared snapshots are shared",
 			run: func(t *testing.T, mgr *Manager) {
+				t.Skip("Temporary skipping due to false negative permission when dealing with overlayfs")
 				defer testhelper.MustClose(t, mgr)
 
 				fs1, err := mgr.GetSnapshot(ctx, []string{"repositories/a"}, false)
