@@ -23,6 +23,8 @@ func TestSnapshotFilter_WithOrWithoutFeatureFlag(t *testing.T) {
 }
 
 func testSnapshotFilter(t *testing.T, ctx context.Context) {
+	testhelper.SkipWithWALDriver(t, "overlayfs", "overlayfs does not support snapshot filtering")
+
 	for _, tc := range []struct {
 		desc                string
 		isExclusiveSnapshot bool
@@ -69,6 +71,8 @@ func testSnapshotFilter(t *testing.T, ctx context.Context) {
 // in step 1 excluded essential files, the resulting snapshot may be incomplete or broken.
 // Reusing such a snapshot after the feature is disabled could cause future requests to fail.
 func TestSnapshotFilter_WithFeatureFlagFlip(t *testing.T) {
+	testhelper.SkipWithWALDriver(t, "overlayfs", "overlayfs does not support snapshot filtering")
+
 	ctx := testhelper.Context(t)
 	tmpDir := t.TempDir()
 	storageDir := filepath.Join(tmpDir, "storage-dir")

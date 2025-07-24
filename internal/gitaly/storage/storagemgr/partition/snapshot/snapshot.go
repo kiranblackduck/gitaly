@@ -260,7 +260,7 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 // existing files but writes new ones so this property is upheld.
 func createRepositorySnapshot(ctx context.Context, storageRoot string, s *snapshot, relativePath string) error {
 	snapshotPath := filepath.Join(s.root, relativePath)
-	s.paths[relativePath] = struct{}{}
+	s.paths[snapshotPath] = struct{}{}
 	if err := s.driver.CreateDirectorySnapshot(
 		ctx,
 		filepath.Join(storageRoot, relativePath),
