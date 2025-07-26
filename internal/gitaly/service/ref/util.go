@@ -255,19 +255,18 @@ func NewBranchIterator(
 ) (Iterator, error) {
 	// An extra character is necessary for the delimiter between lines
 	// because there might be \n characters in the commit body.
-	extraDelimiterChar := "\x03"
 	c := &commitIterator{
 		stderr:         bytes.Buffer{},
 		opts:           opts,
 		foundPageToken: !opts.PageTokenError,
-		lineDelimiter:  []byte(extraDelimiterChar + "\n"),
+		lineDelimiter:  []byte("\x00\n"),
 		accumulated:    []byte{},
 		buffer:         make([]byte, 4096),
 	}
 
 	options := []gitcmd.Option{
 		// %00 inserts the null character into the output (see for-each-ref docs)
-		gitcmd.Flag{Name: "--format=" + strings.Join(fullCommitFields, "%00") + extraDelimiterChar},
+		gitcmd.Flag{Name: "--format=" + strings.Join(fullCommitFields, "%00") + "%00"},
 	}
 
 	if opts.sortBy != "" {
