@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
@@ -521,10 +522,15 @@ func (s *Server) userCommitFiles(
 	stream gitalypb.OperationService_UserCommitFilesServer,
 	objectHash git.ObjectHash,
 ) error {
-	quarantineDir, quarantineRepo, err := s.quarantinedRepo(ctx, header.GetRepository())
+	quarantineDir, quarantineRepo, cleanup, err := s.quarantinedRepo(ctx, header.GetRepository())
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err := cleanup(); err != nil {
+			ctxlogrus.Extract(ctx).WithError(err).Error("failed to cleanup quarantine directory")
+		}
+	}()
 
 	repoPath, err := quarantineRepo.Path(ctx)
 	if err != nil {
