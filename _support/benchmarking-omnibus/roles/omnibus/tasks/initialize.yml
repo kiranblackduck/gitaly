@@ -11,5 +11,44 @@
       - acl
     state: present
 
+- name: Create /src directory
+  file:
+    path: /src
+    state: directory
+    mode: "0755"
+    owner: git
+    group: git
+
 - name: Update apt cache
   apt: update_cache=yes
+
+- name: Enable and start SSH service
+  systemd:
+    name: ssh
+    enabled: yes
+    state: started
+
+- name: Install curl package
+  apt:
+    name: curl
+    state: present
+
+- name: Add GitLab package repository
+  shell: |
+    curl "https://packages.gitlab.com/install/repositories/gitlab/gitlab-ee/script.deb.sh" | bash
+
+- name: Install GitLab EE package
+  apt:
+    name: "gitlab-ee={{ omnibus_version }}"
+    state: present
+    update_cache: yes
+  environment:
+    EXTERNAL_URL: "http://{{ inventory_hostname }}"
+
+- name: Display GitLab status
+  command: gitlab-ctl status
+  register: gitlab_status
+
+- name: Show GitLab status
+  debug:
+    var: gitlab_status.stdout_lines
