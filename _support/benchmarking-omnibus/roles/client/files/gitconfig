@@ -1,0 +1,6 @@
+[user]
+  name = Gitaly Bench
+  email = gitaly@gitlab.com
+
+[init]
+  defaultBranch = master

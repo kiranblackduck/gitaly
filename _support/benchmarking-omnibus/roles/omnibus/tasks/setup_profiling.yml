@@ -27,6 +27,14 @@
       - python3-distutils
     state: present
 
+- name: Create /src directory
+  file:
+    path: /src
+    state: directory
+    mode: "0755"
+    owner: git
+    group: git
+
 - name: Clone bcc
   git:
     repo: https://github.com/iovisor/bcc.git

@@ -1,0 +1,41 @@
+---
+- name: Install Git build dependencies
+  ansible.builtin.apt:
+    pkg:
+      - libz-dev
+      - libssl-dev
+      - libcurl4-gnutls-dev
+      - libexpat1-dev
+      - gettext
+      - cmake
+      - gcc
+
+- name: Download Git source
+  ansible.builtin.unarchive:
+    src: https://mirrors.edge.kernel.org/pub/software/scm/git/git-{{ git_version }}.tar.gz
+    dest: /tmp
+    remote_src: yes
+
+- name: Build Git
+  community.general.make:
+    chdir: /tmp/git-{{ git_version }}
+    target: all
+    jobs: "{{ ansible_processor_cores }}"
+    params:
+      prefix: /usr/local
+
+- name: Install Git
+  community.general.make:
+    chdir: /tmp/git-{{ git_version }}
+    target: install
+    params:
+      prefix: /usr/local
+  become: true
+
+- name: Copy .gitconfig
+  copy:
+    src: gitconfig
+    dest: /home/gitaly_bench/.gitconfig
+    mode: "0644"
+    owner: gitaly_bench
+    group: gitaly_bench
