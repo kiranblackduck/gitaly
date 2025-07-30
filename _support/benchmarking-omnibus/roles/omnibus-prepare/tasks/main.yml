@@ -1,0 +1,77 @@
+---
+- name: Install pip
+  ansible.builtin.apt:
+    name: python3-pip
+
+- name: Install dependencies for gitlab_project
+  ansible.builtin.pip:
+    name:
+      - python-gitlab
+      - requests
+
+- name: Extract GitLab root password
+  shell: "awk '/Password: / {print $2}' /etc/gitlab/initial_root_password"
+  register: gitlab_root_password
+  changed_when: false
+
+- name: Display extracted password
+  debug:
+    msg: "GitLab root password: {{ gitlab_root_password.stdout }}"
+
+- name: Get GitLab PAT
+  uri:
+    url: "http://{{ internal }}/oauth/token"
+    method: POST
+    validate_certs: no
+    status_code: 200
+    body_format: json
+    headers:
+      Content-Type: application/json
+    body: >
+      {
+      "grant_type": "password",
+      "username": "root",
+      "password": "{{ gitlab_root_password.stdout }}"
+      }
+  register: gitlab_access_token
+  tags:
+    - always
+
+- name: Show GitLab PAT
+  debug:
+    var: "{{ gitlab_access_token }}"
+
+# - name: "Delete GitLab Group"
+#   community.general.gitlab_group:
+#     api_url: http://{{ internal }}
+#     api_username: root
+#     api_password: "{{ initial_root_password.stdout }}"
+#     name: benchmark
+#     state: absent
+
+# - name: "Create GitLab Group"
+#   community.general.gitlab_group:
+#     api_url: http://{{ internal }}
+#     api_username: root
+#     api_password: "{{ initial_root_password.stdout }}"
+#     name: benchmark
+#     visibility: public
+#     state: present
+
+# - name: Add a user to a GitLab Group
+#   community.general.gitlab_group_members:
+#     api_url: http://{{ internal }}
+#     api_username: root
+#     api_password: "{{ initial_root_password.stdout }}"
+#     gitlab_group: benchmark
+#     gitlab_user: root
+#     access_level: owner
+#     state: present
+
+- name: Create a GitLab Project using a username/password via oauth_token
+  community.general.gitlab_project:
+    api_url: http://{{ internal }}
+    api_oauth_token: "d4a27a4a9e1ce0ba54f2f5476287127694f07c07d52c7777fc0a0c57c42b2ba8"
+    name: gitaly
+    group: benchmark
+    import_url: "https://gitlab.com/gitlab-org/gitaly.git"
