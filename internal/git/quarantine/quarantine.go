@@ -48,7 +48,7 @@ func New(ctx context.Context, repo *gitalypb.Repository, logger log.Logger, loca
 
 	quarantinedRepo, err := Apply(repoPath, repo, quarantineDir.Path())
 	if err != nil {
-		cleanup() // Clean up if we fail after creating the temp directory
+		_ = cleanup() // Clean up if we fail after creating the temp directory
 		return nil, nil, err
 	}
 

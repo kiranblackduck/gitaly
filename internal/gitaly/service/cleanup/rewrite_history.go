@@ -207,12 +207,12 @@ func (s *server) initStagingRepo(ctx context.Context, repo *gitalypb.Repository,
 		Args: []string{stagingRepoDir.Path()},
 	}, gitcmd.WithStderr(&stderr))
 	if err != nil {
-		cleanup() // Clean up on error
+		_ = cleanup() // Clean up on error
 		return nil, "", nil, fmt.Errorf("spawning git-init: %w", err)
 	}
 
 	if err := cmd.Wait(); err != nil {
-		cleanup() // Clean up on error
+		_ = cleanup() // Clean up on error
 		return nil, "", nil, structerr.New("creating repository: %w", err).WithMetadata("stderr", &stderr)
 	}
 
@@ -221,7 +221,7 @@ func (s *server) initStagingRepo(ctx context.Context, repo *gitalypb.Repository,
 	// Ensure HEAD matches the source repository. In practice a mismatch doesn't cause problems,
 	// but out of an abundance of caution let's keep the two repos as similar as possible.
 	if err := stagingRepo.SetDefaultBranch(ctx, s.txManager, defaultBranch); err != nil {
-		cleanup() // Clean up on error
+		_ = cleanup() // Clean up on error
 		return nil, "", nil, fmt.Errorf("setting default branch: %w", err)
 	}
 

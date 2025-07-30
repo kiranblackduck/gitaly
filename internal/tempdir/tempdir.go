@@ -71,7 +71,7 @@ func NewRepository(ctx context.Context, storageName string, logger log.Logger, l
 	newRepo.RelativePath, err = filepath.Rel(storagePath, dir.Path())
 	if err != nil {
 		// Clean up the directory if we fail after creating it
-		cleanup()
+		_ = cleanup()
 		return nil, Dir{}, nil, err
 	}
 

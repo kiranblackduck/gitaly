@@ -213,7 +213,7 @@ func (repo *Repo) createTempBundle(ctx context.Context, reader io.Reader) (bundl
 
 	file, err := os.Create(bundlePath)
 	if err != nil {
-		cleanup() // Clean up if we fail after creating the temp directory
+		_ = cleanup() // Clean up if we fail after creating the temp directory
 		return "", nil, fmt.Errorf("create temp bundle: %w", err)
 	}
 	defer func() {
@@ -223,7 +223,7 @@ func (repo *Repo) createTempBundle(ctx context.Context, reader io.Reader) (bundl
 	}()
 
 	if _, err = io.Copy(file, reader); err != nil {
-		cleanup() // Clean up if we fail after creating the temp directory
+		_ = cleanup() // Clean up if we fail after creating the temp directory
 		return "", nil, fmt.Errorf("create temp bundle: %w", err)
 	}
 
