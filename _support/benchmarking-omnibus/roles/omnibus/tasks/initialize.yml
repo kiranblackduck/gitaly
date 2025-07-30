@@ -40,7 +40,7 @@
     state: present
     update_cache: yes
   environment:
-    EXTERNAL_URL: "http://{{ inventory_hostname }}"
+    EXTERNAL_URL: "http://{{ internal }}"
 
 - name: Display GitLab status
   command: gitlab-ctl status
