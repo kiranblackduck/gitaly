@@ -8,14 +8,16 @@ provider "google" {
 }
 
 resource "google_compute_instance" "omnibus" {
-  name         = format("%s-omnibus", var.gitaly_benchmarking_instance_name)
-  machine_type = local.config.omnibus_machine_type
+  for_each = { for idx, instance in local.config.omnibus_instances : instance.name => instance }
+
+  name         = format("%s-omnibus-%s", var.gitaly_benchmarking_instance_name, each.value.name)
+  machine_type = each.value.machine_type
 
   boot_disk {
     initialize_params {
       image = local.config.os_image
-      size  = local.config.omnibus_disk_size
-      type  = local.config.omnibus_disk_type
+      size  = each.value.disk_size
+      type  = each.value.disk_type
     }
   }
 
@@ -51,12 +53,12 @@ resource "google_compute_instance" "client" {
   }
 }
 
-output "omnibus_internal_ip" {
-  value = google_compute_instance.omnibus.network_interface[0].network_ip
+output "omnibus_internal_ips" {
+  value = { for k, v in google_compute_instance.omnibus : k => v.network_interface[0].network_ip }
 }
 
-output "omnibus_ssh_ip" {
-  value = google_compute_instance.omnibus.network_interface[0].access_config[0].nat_ip
+output "omnibus_ssh_ips" {
+  value = { for k, v in google_compute_instance.omnibus : k => v.network_interface[0].access_config[0].nat_ip }
 }
 
 output "client_internal_ip" {

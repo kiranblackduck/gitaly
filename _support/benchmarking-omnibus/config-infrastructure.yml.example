@@ -6,9 +6,19 @@ os_image: "ubuntu-os-cloud/ubuntu-2204-lts"
 client_machine_type: "n1-standard-1"
 client_disk_size: 20
 
-omnibus_machine_type: "t2d-standard-4"
-omnibus_disk_type: "pd-balanced"
-omnibus_disk_size: 200
+omnibus_instances:
+  - name: "small"
+    machine_type: "t2d-standard-2"
+    disk_type: "pd-balanced"
+    disk_size: 100
+  - name: "medium"
+    machine_type: "t2d-standard-4"
+    disk_type: "pd-balanced"
+    disk_size: 200
+  - name: "large"
+    machine_type: "t2d-standard-8"
+    disk_type: "pd-ssd"
+    disk_size: 400
 
 benchmark_region: "australia-southeast2"
 benchmark_zone: "australia-southeast2-a"
