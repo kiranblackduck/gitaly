@@ -1,0 +1,23 @@
+---
+# needed for Ansible > 4.0 https://github.com/ansible/ansible/issues/74830
+- name: Install acl
+  apt:
+    name:
+      - acl
+    state: present
+
+# TODO install k6 and extensions
+
+- name: Generate SSH key
+  shell: ssh-keygen -q -t ed25519 -f /root/.ssh/id_ed25519 -N ""
+  args:
+    creates: /root/.ssh/id_ed25519
+
+- name: Copy SSH key
+  slurp:
+    src: /root/.ssh/id_ed25519.pub
+  register: client_ssh_key_var
+
+- name: Persist SSH key as fact
+  set_fact:
+    client_ssh_key: "{{ client_ssh_key_var['content'] }}"

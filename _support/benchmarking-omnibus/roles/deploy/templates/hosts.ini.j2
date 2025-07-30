@@ -1,0 +1,5 @@
+[omnibus]
+{{ tfstate.outputs.omnibus_ssh_ip.value }} internal={{ tfstate.outputs.omnibus_internal_ip.value }} ansible_user=gitaly_bench
+
+[client]
+{{ tfstate.outputs.client_ssh_ip.value }} internal={{ tfstate.outputs.client_internal_ip.value }} ansible_user=gitaly_bench

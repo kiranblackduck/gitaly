@@ -1,0 +1,18 @@
+---
+- name: Set run_name
+  set_fact: "run_name=benchmark-{{ omnibus_version }}-{{ lookup('pipe', 'date +%s') }}"
+
+- include_tasks: bench.yml
+
+- name: Archive results
+  archive:
+    path:
+      - "/tmp/{{ run_name }}"
+    dest: "/tmp/{{ run_name }}.tar.gz"
+    owner: git
+
+- name: Fetch results
+  fetch:
+    src: "/tmp/{{ run_name }}.tar.gz"
+    dest: "{{ playbook_dir }}/results/"
+    flat: true

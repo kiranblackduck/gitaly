@@ -1,0 +1,7 @@
+---
+- name: Show gitlab-ee version being used
+  debug:
+    msg: "Installing Omnibus at {{ omnibus_version }}"
+
+- include_tasks: initialize.yml
+- include_tasks: setup_profiling.yml

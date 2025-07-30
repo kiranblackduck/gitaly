@@ -1,0 +1,12 @@
+---
+- name: Client setup
+  hosts: client
+  roles:
+    - client
+  become: true
+
+- name: Omnibus setup
+  hosts: omnibus
+  roles:
+    - omnibus
+  become: true

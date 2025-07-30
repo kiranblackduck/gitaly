@@ -1,0 +1,22 @@
+---
+project: "gitaly-benchmark-0150d6cf"
+
+os_image: "ubuntu-os-cloud/ubuntu-2204-lts"
+
+client_machine_type: "n1-standard-1"
+client_disk_size: 20
+
+omnibus_machine_type: "t2d-standard-4"
+omnibus_disk_type: "pd-balanced"
+omnibus_disk_size: 200
+
+benchmark_region: "australia-southeast2"
+benchmark_zone: "australia-southeast2-a"
+
+# The list of repositories which will be imported into the GitLab instance.
+repositories:
+  - "https://gitlab.com/gitlab-org/git.git"
+  - "https://gitlab.com/gitlab-org/gitlab"
+  - "https://gitlab.com/linux-kernel/linux.git"
+  - "https://github.com/Homebrew/homebrew-core.git"
+  - "https://chromium.googlesource.com/chromium/src"

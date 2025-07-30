@@ -1,0 +1,6 @@
+---
+- hosts: omnibus
+  roles:
+    - benchmark
+  gather_facts: false
+  become: true
