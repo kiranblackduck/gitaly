@@ -161,7 +161,7 @@ GIT_VERSION_PREV ?= e4ef0485fd78fcb05866ea78df35796b904e4a8e
 # GIT_VERSION_x_xx defines versions for each instance of bundled Git we ship. When a new
 # major version is added, be sure to update GIT_PACKED_EXECUTABLES, the *-bundled-git targets,
 # and add new targets under the "# These targets build specific releases of Git." section.
-GIT_VERSION_2_49 ?= v2.49.0.gl2
+GIT_VERSION_2_49 ?= v2.49.1
 GIT_VERSION_2_50 ?= v2.50.1.gl1
 #
 # OVERRIDE_GIT_VERSION allows you to specify a custom semver value to be reported by the
