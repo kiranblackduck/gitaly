@@ -8,5 +8,6 @@
 - name: Omnibus setup
   hosts: omnibus
   roles:
+    - omnibus
     - omnibus-prepare
   become: true

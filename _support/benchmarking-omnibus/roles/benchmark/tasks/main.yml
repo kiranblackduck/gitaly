@@ -36,17 +36,17 @@
   debug:
     var: "{{ gitlab_access_token.json.access_token }}"
   delegate_to: "{{ groups['client'][0] }}"
-# - include_tasks: bench.yml
+- include_tasks: bench.yml
 
-# - name: Archive results
-#   archive:
-#     path:
-#       - "/tmp/{{ run_name }}"
-#     dest: "/tmp/{{ run_name }}.tar.gz"
-#     owner: git
+- name: Archive results
+  archive:
+    path:
+      - "/tmp/{{ run_name }}"
+    dest: "/tmp/{{ run_name }}.tar.gz"
+    owner: git
 
-# - name: Fetch results
-#   fetch:
-#     src: "/tmp/{{ run_name }}.tar.gz"
-#     dest: "{{ playbook_dir }}/results/"
-#     flat: true
+- name: Fetch results
+  fetch:
+    src: "/tmp/{{ run_name }}.tar.gz"
+    dest: "{{ playbook_dir }}/results/"
+    flat: true
