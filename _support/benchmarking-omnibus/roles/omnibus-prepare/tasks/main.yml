@@ -39,17 +39,9 @@
 
 - name: Show GitLab PAT
   debug:
-    var: "{{ gitlab_access_token }}"
+    var: gitlab_access_token
 
-# - name: "Delete GitLab Group"
-#   community.general.gitlab_group:
-#     api_url: http://{{ internal }}
-#     api_username: root
-#     api_password: "{{ initial_root_password.stdout }}"
-#     name: benchmark
-#     state: absent
-
-# - name: "Create GitLab Group"
+# - name: "Create benchmark group"
 #   community.general.gitlab_group:
 #     api_url: http://{{ internal }}
 #     api_username: root
@@ -58,7 +50,7 @@
 #     visibility: public
 #     state: present
 
-# - name: Add a user to a GitLab Group
+# - name: Add root to benchmark group
 #   community.general.gitlab_group_members:
 #     api_url: http://{{ internal }}
 #     api_username: root
@@ -68,10 +60,43 @@
 #     access_level: owner
 #     state: present
 
-- name: Create a GitLab Project using a username/password via oauth_token
+- name: Get GitLab settings
+  ansible.builtin.uri:
+    url: http://{{ internal }}/api/v4/application/settings?access_token={{ gitlab_access_token.json.access_token }}
+    method: GET
+    status_code: 200
+  register: gitlab_settings
+
+- name: Show urlencoded
+  debug:
+    var: "{{ gitlab_settings.json | combine({'import_sources': ['git']}) }}"
+
+# - name: Enable Git import source
+#   ansible.builtin.uri:
+#     url: http://{{ internal }}/api/v4/application/settings?access_token={{ gitlab_access_token.json.access_token }}
+#     method: PUT
+#     body_format: form-urlencoded
+#     body: "{{ gitlab_settings.json | combine({'import_sources': ['git']}) }}"
+#     status_code: 200
+
+- name: Enable Git import source
+  ansible.builtin.uri:
+    url: http://{{ internal }}/api/v4/application/settings?access_token={{ gitlab_access_token.json.access_token }}
+    method: PUT
+    body_format: form-urlencoded
+    src: gitlab_settings
+    status_code: 200
+
+# - name: Enable Git import source
+#   ansible.builtin.uri:
+#     url: http://{{ internal }}/api/v4/application/settings?access_token={{ gitlab_access_token.json.access_token }}
+#     method: PUT
+#     src: gitlab_settings.json
+#     status_code: 200
+
+- name: Import Gitaly into the benchmark group
   community.general.gitlab_project:
     api_url: http://{{ internal }}
-    api_oauth_token: "d4a27a4a9e1ce0ba54f2f5476287127694f07c07d52c7777fc0a0c57c42b2ba8"
-    name: gitaly
-    group: benchmark
+    api_oauth_token: "{{ gitlab_access_token.json.access_token }}"
+    name: gitaly3
     import_url: "https://gitlab.com/gitlab-org/gitaly.git"
