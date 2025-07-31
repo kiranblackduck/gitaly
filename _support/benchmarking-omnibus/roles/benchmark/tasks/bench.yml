@@ -12,8 +12,8 @@
     path: "/tmp/{{ run_name }}"
     state: directory
     mode: "0755"
-    owner: git
-    group: git
+    owner: gitaly_bench
+    group: gitaly_bench
   delegate_to: "{{ groups['client'][0] }}"
 
 # Clear the page cache so all runs start with a cold cache
@@ -21,22 +21,38 @@
   shell: sync && echo 3 > /proc/sys/vm/drop_caches
   when: clear_page_cache | bool
 
+- name: Extract GitLab root password
+  shell: "awk '/Password: / {print $2}' /etc/gitlab/initial_root_password"
+  register: gitlab_root_password
+  changed_when: false
+  delegate_to: "{{ groups['omnibus'][0] }}"
+
 # TODO copy k6 test files
-- name: Copy workload configuration to client node
+- name: Copy k6 test files
   copy:
-    src: "{{ playbook_dir }}/README.md"
-    dest: /opt/benchmark-gitaly/README.md
+    src: script.js
+    dest: /home/gitaly_bench/script.js
     mode: "0644"
-    owner: git
-    group: git
+    owner: gitaly_bench
+    group: gitaly_bench
   delegate_to: "{{ groups['client'][0] }}"
 
 # TODO run k6
-- name: Run Go workload generator
+- name: Run k6 script
   command:
     argv:
-      - ls
-    chdir: /opt/benchmark-gitaly
+      - k6 
+      - run 
+      - script.js
+      - --summary-mode
+      - full 
+      - --summary-export 
+      - /tmp/{{ run_name }}/k6-summary.json
+      - --console-output 
+      - /tmp/{{ run_name }}/k6-console-logs.txt
+    chdir: /home/gitaly_bench
+  environment: 
+    TARGET_GROUP: http://root:{{gitlab_root_password.stdout}}@{{internal}}/root
   async: "{{ workload_wait_duration }}"
   poll: 0
   register: workload_wait
