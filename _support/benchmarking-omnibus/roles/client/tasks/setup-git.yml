@@ -1,4 +1,9 @@
 ---
+- name: Update apt cache
+  apt:
+    update_cache: yes
+    cache_valid_time: 3600
+
 - name: Install Git build dependencies
   ansible.builtin.apt:
     pkg:
@@ -9,6 +14,7 @@
       - gettext
       - cmake
       - gcc
+    state: present
 
 - name: Download Git source
   ansible.builtin.unarchive:
