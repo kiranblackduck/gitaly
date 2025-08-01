@@ -2,7 +2,6 @@ package partition
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +13,7 @@ import (
 	"github.com/dgraph-io/badger/v4"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/keyvalue"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/raftmgr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/safe"
 )
 
@@ -158,7 +158,10 @@ func (m *RaftPartitionMigrator) partitionRestructureMigration() error {
 		}
 		// It matched, third capture group will be partitionID
 		partitionID := matches[3]
-		_, newWalDir := pathForMigratedDir(m.storageName, m.partitionsDir, partitionID)
+		_, newWalDir, err := pathForMigratedDir(m.storageName, m.partitionsDir, partitionID)
+		if err != nil {
+			return err
+		}
 
 		// Add dir to be synced
 		dirsToSync[newWalDir] = struct{}{}
@@ -508,10 +511,14 @@ func cleanupNewPartitionStructure(partitionsDir string) error {
 	return nil
 }
 
-func pathForMigratedDir(storageName, partitionsBase, partitionID string) (relativePath string, absolutePath string) {
-	targetPartitionName := storage.GetRaftPartitionName(storageName, partitionID)
+func pathForMigratedDir(storageName, partitionsBase, partitionIDstr string) (string, string, error) {
+	targetPartitionName := storage.GetRaftPartitionName(storageName, partitionIDstr)
 	// Generate hash for new path
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(targetPartitionName)))
+	partitionID, err := storage.AtoPartitionID(partitionIDstr)
+	if err != nil {
+		return "", "", err
+	}
+	hash := raftmgr.NewPartitionKey(storageName, partitionID).GetValue()
 	hashedPath := fmt.Sprintf("%s/%s/%s", hash[:2], hash[2:4], targetPartitionName)
 
 	// Determine the base of the new path
@@ -520,7 +527,7 @@ func pathForMigratedDir(storageName, partitionsBase, partitionID string) (relati
 			partitionsBase,
 			hashedPath,
 			"wal",
-		)
+		), nil
 }
 
 func (m *RaftPartitionMigrator) updateMigrationInDB() error {
