@@ -38,6 +38,10 @@
   debug:
     msg: "GitLab root password for {{ target_name }}: {{ gitlab_root_password.stdout }}"
 
+- name: Display encoded root password
+  debug:
+    msg: "Encoded GitLab root password: {{ gitlab_root_password.stdout | urlencode | replace('/', '%2F') }}"
+
 - name: Copy k6 test script
   copy:
     src: script.js

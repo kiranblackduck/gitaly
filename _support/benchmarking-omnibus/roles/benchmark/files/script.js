@@ -1,53 +1,65 @@
 import exec from "k6/x/exec";
 import { default as execution } from "k6/execution";
 
-const targetGroup = __ENV.TARGET_GROUP;
-
 export const options = {
   vus: 2,
   duration: "10s",
 };
 
 function prepareGitDirectory(url, vuID, repoName) {
-  const tmpDir = "/tmp" + "/samples" + "/" + vuID + "/" + repoName;
-  exec.command("mkdir", ["-p", tmpDir]);
-  exec.command("git", ["-C", tmpDir, "init"]);
-  exec.command("git", ["-C", tmpDir, "remote", "add", "origin", url]);
+  const repoDir = `/tmp/repos/${vuID}/${repoName}`;
+  exec.command("mkdir", ["-p", repoDir]);
+  exec.command("git", ["-C", repoDir, "init"]);
+  exec.command("git", ["-C", repoDir, "remote", "add", "origin", url]);
 
-  return tmpDir;
+  return repoDir;
 }
 
 export function setup() {
-  const vuContext = {
-    1: {
-      repository: prepareGitDirectory(targetGroup + "/gitaly.git", 1, "gitaly"),
+  const targetGroup = __ENV.TARGET_GROUP;
+
+  // Each repository specified here will be cloned concurrently by each VU.
+  const repositories = [
+    {
+      name: "gitaly",
+      url: `${targetGroup}/gitaly.git`,
     },
-    2: {
-      repository: prepareGitDirectory(targetGroup + "/gitaly.git", 2, "gitaly"),
-    },
-  };
+  ];
+
+  const vuContext = {};
+  for (let i = 1; i <= options.vus; i++) {
+    vuContext[i] = {
+      repositories: repositories.map((repo) =>
+        prepareGitDirectory(repo.url, i, repo.name),
+      ),
+    };
+  }
+
   return vuContext;
 }
 
-export default async (data) => {
-  const execTwo = performAsyncWork("git", [
-    "-C",
-    data[execution.vu.idInTest.toString()].repository,
-    "pull",
-    "origin",
-    "master",
-  ]);
+export default async (context) => {
+  const vuContext = context[execution.vu.idInTest.toString()];
+  const waiters = [];
 
-  await Promise.all([execTwo]);
+  for (let i = 0; i < vuContext.repositories.length; i++) {
+    const repo = vuContext.repositories[i];
+    // TODO: this will be a no-op for subsequent pulls since we're not mutating the repository.
+    waiters.push(
+      performAsyncWork("git", ["-C", repo, "pull", "origin", "master"]),
+    );
+  }
+
+  await Promise.all(waiters);
 };
 
 async function performAsyncWork(cmd, args) {
-  return new Promise((resolve, reject) => {
-    exec.command(cmd, args);
+  return new Promise((resolve) => {
+    console.log(exec.command(cmd, args));
     resolve();
   });
 }
 
 export function teardown() {
-  exec.command("rm", ["-rf", "/tmp/samples"]);
+  exec.command("rm", ["-rf", "/tmp/repos"]);
 }
