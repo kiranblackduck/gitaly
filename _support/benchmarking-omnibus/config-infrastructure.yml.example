@@ -3,30 +3,25 @@ project: "gitaly-benchmark-0150d6cf"
 
 os_image: "ubuntu-os-cloud/ubuntu-2204-lts"
 
-client_machine_type: "n1-standard-1"
-client_disk_size: 20
+client_machine_type: "n2d-standard-4"
+client_disk_size: 40
 
 omnibus_instances:
   - name: "small"
-    machine_type: "t2d-standard-2"
+    machine_type: "n2d-standard-2"
     disk_type: "pd-balanced"
     disk_size: 100
-  - name: "medium"
-    machine_type: "t2d-standard-4"
-    disk_type: "pd-balanced"
-    disk_size: 200
   - name: "large"
-    machine_type: "t2d-standard-8"
-    disk_type: "pd-ssd"
-    disk_size: 400
-
+    machine_type: "n2d-standard-16"
+    disk_type: "pd-balanced"
+    disk_size: 100
 benchmark_region: "australia-southeast2"
 benchmark_zone: "australia-southeast2-a"
 
-# The list of repositories which will be imported into the GitLab instance.
 repositories:
-  - "https://gitlab.com/gitlab-org/git.git"
-  - "https://gitlab.com/gitlab-org/gitlab"
-  - "https://gitlab.com/linux-kernel/linux.git"
-  - "https://github.com/Homebrew/homebrew-core.git"
-  - "https://chromium.googlesource.com/chromium/src"
+  - name: git
+    url: "https://gitlab.com/gitlab-org/git.git"
+  - name: gitlab
+    url: "https://gitlab.com/gitlab-org/gitlab.git"
+  - name: gitaly
+    url: "https://gitlab.com/gitlab-org/gitaly.git"

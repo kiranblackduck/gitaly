@@ -70,10 +70,47 @@
     method: PUT
     status_code: 200
 
-- name: Import Gitaly into the benchmark group
+- name: Load repositories configuration
+  include_vars:
+    file: "{{ playbook_dir }}/config-infrastructure.yml"
+    name: repositories_config
+
+- name: Import repositories into the benchmark group
   community.general.gitlab_project:
     api_url: http://{{ internal }}
     api_oauth_token: "{{ gitlab_access_token.json.access_token }}"
-    name: gitaly3
+    name: "{{ item.name }}"
     group: benchmark
-    import_url: "https://gitlab.com/gitlab-org/gitaly.git"
+    import_url: "{{ item.url }}"
+  loop: "{{ repositories_config.repositories }}"
+  retries: 2 # sometimes the import attempt fails due to a 403, maybe because the changes to the import sources haven't applied yet?
+  register: import_results
+
+- name: Get project details for import status checking
+  ansible.builtin.uri:
+    url: "http://{{ internal }}/api/v4/projects/benchmark%2F{{ item.name }}"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ gitlab_access_token.json.access_token }}"
+    status_code: 200
+  loop: "{{ repositories_config.repositories }}"
+  register: project_details
+
+- name: Wait for all repository imports to complete
+  ansible.builtin.uri:
+    url: "http://{{ internal }}/api/v4/projects/{{ item.json.id }}/import"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ gitlab_access_token.json.access_token }}"
+    status_code: 200
+  loop: "{{ project_details.results }}"
+  register: import_status
+  until: import_status.json.import_status == "finished"
+  retries: 60
+  delay: 10
+  failed_when: import_status.json.import_status == "failed"
+  no_log: true
+
+- name: Display import completion message
+  debug:
+    msg: "All repository imports have completed successfully"

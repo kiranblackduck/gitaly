@@ -1,5 +1,5 @@
 import exec from "k6/x/exec";
-import { default as execution, vu } from "k6/execution";
+import { default as execution } from "k6/execution";
 
 const targetGroup = __ENV.TARGET_GROUP;
 
@@ -20,31 +20,16 @@ function prepareGitDirectory(url, vuID, repoName) {
 export function setup() {
   const vuContext = {
     1: {
-      repository: prepareGitDirectory(
-        targetGroup + "/gitaly3.git",
-        1,
-        "gitaly",
-      ),
+      repository: prepareGitDirectory(targetGroup + "/gitaly.git", 1, "gitaly"),
     },
     2: {
-      repository: prepareGitDirectory(
-        targetGroup + "/gitaly3.git",
-        2,
-        "gitaly",
-      ),
+      repository: prepareGitDirectory(targetGroup + "/gitaly.git", 2, "gitaly"),
     },
   };
   return vuContext;
 }
 
 export default async (data) => {
-  // const execOne = performAsyncWork("git",["fetch","https://github.com/starship/starship"]).then(() => console.log('It fetched!'))
-
-  console.log("*********** ID ***********");
-  console.log(execution.vu.idInTest);
-  console.log(data[execution.vu.idInTest.toString()]);
-  console.log(data);
-
   const execTwo = performAsyncWork("git", [
     "-C",
     data[execution.vu.idInTest.toString()].repository,
@@ -54,7 +39,6 @@ export default async (data) => {
   ]);
 
   await Promise.all([execTwo]);
-  // const res = await Promise.all([execOne, execTwo]);
 };
 
 async function performAsyncWork(cmd, args) {
