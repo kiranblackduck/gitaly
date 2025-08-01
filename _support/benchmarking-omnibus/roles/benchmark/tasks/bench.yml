@@ -41,22 +41,23 @@
 - name: Run k6 script
   command:
     argv:
-      - k6 
-      - run 
+      - k6
+      - run
       - script.js
       - --summary-mode
-      - full 
-      - --summary-export 
+      - full
+      - --summary-export
       - /tmp/{{ run_name }}/k6-summary.json
-      - --console-output 
+      - --console-output
       - /tmp/{{ run_name }}/k6-console-logs.txt
     chdir: /home/gitaly_bench
-  environment: 
-    TARGET_GROUP: http://root:{{gitlab_root_password.stdout}}@{{internal}}/root
+  environment:
+    TARGET_GROUP: http://root:{{gitlab_root_password.stdout}}@{{internal}}/benchmark
   async: "{{ workload_wait_duration }}"
   poll: 0
   register: workload_wait
   delegate_to: "{{ groups['client'][0] }}"
+  remote_user: gitaly_bench
 
 - name: Profile system with perf and libbpf-tools
   command:
@@ -76,6 +77,7 @@
   retries: 100
   delay: 10
   delegate_to: "{{ groups['client'][0] }}"
+  remote_user: gitaly_bench
 
 - name: Copy workload data to Gitaly node
   synchronize:
