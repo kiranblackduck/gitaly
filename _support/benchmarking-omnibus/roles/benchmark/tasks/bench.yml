@@ -60,7 +60,7 @@
       - /tmp/{{ run_name }}/{{ target_name }}/k6-console-logs.txt
     chdir: /home/gitaly_bench
   environment:
-    TARGET_GROUP: http://root:{{gitlab_root_password.stdout}}@{{target_internal_ip}}/benchmark
+    TARGET_GROUP: http://root:{{gitlab_root_password.stdout | urlencode | replace('/', '%2F')}}@{{target_internal_ip}}/benchmark
   async: "{{ workload_wait_duration }}"
   poll: 0
   register: workload_wait
