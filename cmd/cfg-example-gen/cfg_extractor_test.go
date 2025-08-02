@@ -6,6 +6,43 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type Credentials struct {
+	Username string `example:"minimal" toml:"username"`
+	Password string `example:"minimal" toml:"password"`
+}
+
+type SubConfig struct {
+	Enabled  bool `toml:"enabled"`
+	Keywords []string
+}
+
+type Cfg struct {
+	// Primitive types
+	Name    string `example:"minimal" toml:"name"`
+	Debug   bool
+	Port    int     `toml:"cfg_port"`
+	Timeout float64 `toml:"timeout"`
+
+	// Slices and arrays
+	Tags []string `example:"minimal" toml:"tags"`
+	// Pointers to primitives
+	Host *string `toml:"host"`
+
+	RetryDelays [3]int
+
+	// Maps
+	Metadata map[string]string `toml:"metadata"`
+
+	// Struct
+	Creds Credentials `example:"minimal" toml:"credentials"`
+
+	// Pointer to struct
+	Advanced *SubConfig `example:"minimal" toml:"advanced"`
+
+	// Anonymous struct field (embedded)
+	SubConfig
+}
+
 func TestCfgExtractor(t *testing.T) {
 	host := "localhost"
 	testCases := []struct {

@@ -4,10 +4,11 @@ import (
 	"log"
 
 	"github.com/pelletier/go-toml/v2"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/config"
 )
 
 func main() {
-	cfg := getFakeData()
+	cfg := config.Cfg{}
 
 	cfgMap, err := NewCfgExtractor(cfg, false).Run()
 	if err != nil {
