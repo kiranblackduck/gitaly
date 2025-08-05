@@ -113,10 +113,25 @@ func TestMigrationManager_Begin(t *testing.T) {
 			expectedLastID:       3,
 		},
 		{
-			desc:                 "disabled migration",
-			migrations:           []Migration{migrationFn(1), {ID: 2, IsDisabled: disabledFn, Fn: recordingFn(2)}, migrationFn(3)},
-			startingMigration:    &Migration{ID: 0},
-			expectedState:        &migrationState{},
+			desc: "all disabled migrations",
+			migrations: []Migration{
+				{ID: 1, IsDisabled: disabledFn, Fn: recordingFn(1)},
+				{ID: 2, IsDisabled: disabledFn, Fn: recordingFn(2)},
+			},
+			startingMigration: &Migration{ID: 0},
+			// We have disabled migration, so the migrationManager should reset its state.
+			// Thus, we should not see any state by the repo's relative path.
+			expectedState:        nil,
+			expectedMigrationIDs: nil,
+			expectedLastID:       0,
+		},
+		{
+			desc:              "enabled migration followed by disabled ones",
+			migrations:        []Migration{migrationFn(1), {ID: 2, IsDisabled: disabledFn, Fn: recordingFn(2)}, migrationFn(3)},
+			startingMigration: &Migration{ID: 0},
+			// We have disabled migration, so the migrationManager should reset its state.
+			// Thus, we should not see any state by the repo's relative path.
+			expectedState:        nil,
 			expectedMigrationIDs: map[uint64]struct{}{1: {}},
 			expectedLastID:       1,
 		},
@@ -480,6 +495,227 @@ func TestMigrationManager_Context(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, called)
+}
+
+func TestMigrationManager_Disable_Then_Enable_Migrations(t *testing.T) {
+	// The test cases in this test are written in sequence on purpose to mimic the situation when
+	// transaction migration tasks are enabled in sequence.
+
+	ctx := testhelper.Context(t)
+	cfg := testcfg.Build(t)
+
+	disabledFn := func(context.Context) bool { return true }
+	enabledFn := func(context.Context) bool { return false }
+	md := metadata.MD{"foo": []string{"bar"}}
+
+	recordingFn := func(id uint64) func(context.Context, storage.Transaction, string, string) error {
+		return func(ctx context.Context, txn storage.Transaction, _ string, _ string) error {
+			// Ensure that the context is carrying over metadata
+			// from the request's context.
+			actualMD, _ := metadata.FromIncomingContext(ctx)
+			assert.Equal(t, md, actualMD)
+
+			return txn.KV().Set(uint64ToBytes(id), nil)
+		}
+	}
+
+	repo, _ := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
+		SkipCreationViaService: true,
+	})
+	relativePath := repo.GetRelativePath()
+
+	testPartitionID := storage.PartitionID(1)
+	logger := testhelper.NewLogger(t)
+
+	storageName := cfg.Storages[0].Name
+	storagePath := cfg.Storages[0].Path
+
+	dbMgr, err := databasemgr.NewDBManager(ctx, cfg.Storages, keyvalue.NewBadgerStore, helper.NewNullTickerFactory(), logger)
+	require.NoError(t, err)
+	defer dbMgr.Close()
+
+	database, err := dbMgr.GetDB(storageName)
+	require.NoError(t, err)
+	defer testhelper.MustClose(t, database)
+
+	stateDir := filepath.Join(storagePath, "state")
+	require.NoError(t, os.MkdirAll(stateDir, mode.Directory))
+
+	stagingDir := filepath.Join(storagePath, "staging")
+	require.NoError(t, os.Mkdir(stagingDir, mode.Directory))
+
+	cmdFactory := gittest.NewCommandFactory(t, cfg)
+	cache := catfile.NewCache(cfg)
+	defer cache.Stop()
+
+	repositoryFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, cache)
+
+	m := partition.NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))
+	raftNode, err := raftmgr.NewNode(cfg, logger, dbMgr, nil)
+	require.NoError(t, err)
+
+	raftFactory := raftmgr.DefaultFactoryWithNode(cfg.Raft, raftNode)
+
+	partitionFactoryOptions := []partition.FactoryOption{
+		partition.WithCmdFactory(cmdFactory),
+		partition.WithRepoFactory(repositoryFactory),
+		partition.WithMetrics(m),
+		partition.WithRaftConfig(cfg.Raft),
+		partition.WithRaftFactory(raftFactory),
+	}
+	factory := partition.NewFactory(partitionFactoryOptions...)
+	tm := factory.New(logger, testPartitionID, database, storageName, storagePath, stateDir, stagingDir)
+
+	ctx, cancel := context.WithCancel(ctx)
+
+	// loadedMigrations will be point to different migration task group to mimic the task enabling in sequence
+	var loadedMigrations []Migration
+	mm := migrationManager{
+		ctx:             ctx,
+		cancelFn:        cancel,
+		Partition:       tm,
+		logger:          logger,
+		migrations:      &loadedMigrations,
+		metrics:         NewMetrics(),
+		migrationStates: map[string]*migrationState{},
+	}
+
+	managerErr := make(chan error)
+	go func() {
+		managerErr <- tm.Run()
+	}()
+
+	t.Cleanup(func() {
+		tm.Close()
+		require.NoError(t, tm.CloseSnapshots())
+		require.NoError(t, <-managerErr)
+	})
+
+	for _, seqTestCases := range []struct {
+		desc                 string
+		migrations           []Migration
+		expectedState        *migrationState
+		expectedMigrationIDs map[uint64]struct{}
+		expectedErr          error
+		expectedLastID       uint64
+	}{
+		{
+			desc: "step 1 with four disabled migrations",
+			migrations: []Migration{
+				{ID: 1, IsDisabled: disabledFn, Fn: recordingFn(1)},
+				{ID: 2, IsDisabled: disabledFn, Fn: recordingFn(2)},
+				{ID: 3, IsDisabled: disabledFn, Fn: recordingFn(3)},
+				{ID: 4, IsDisabled: disabledFn, Fn: recordingFn(4)},
+			},
+			expectedState:        nil,
+			expectedMigrationIDs: nil,
+			expectedLastID:       0,
+		},
+		{
+			desc: "step 2 with the first migration enabled",
+			migrations: []Migration{
+				{ID: 1, IsDisabled: enabledFn, Fn: recordingFn(1)},
+				{ID: 2, IsDisabled: disabledFn, Fn: recordingFn(2)},
+				{ID: 3, IsDisabled: disabledFn, Fn: recordingFn(3)},
+				{ID: 4, IsDisabled: disabledFn, Fn: recordingFn(4)},
+			},
+			expectedState:        nil,
+			expectedMigrationIDs: map[uint64]struct{}{1: {}},
+			expectedLastID:       1, // first migration is applied, but second is not
+		},
+		{
+			desc: "step 3 with the last migration enabled",
+			migrations: []Migration{
+				{ID: 1, IsDisabled: enabledFn, Fn: recordingFn(1)},
+				{ID: 2, IsDisabled: disabledFn, Fn: recordingFn(2)},
+				{ID: 3, IsDisabled: disabledFn, Fn: recordingFn(3)},
+				{ID: 4, IsDisabled: enabledFn, Fn: recordingFn(4)},
+			},
+			expectedState:        nil,
+			expectedMigrationIDs: map[uint64]struct{}{1: {}},
+			expectedLastID:       1, // first migration is applied, but second is not
+		},
+		{
+			desc: "step 4 with the second migration enabled",
+			migrations: []Migration{
+				{ID: 1, IsDisabled: enabledFn, Fn: recordingFn(1)},
+				{ID: 2, IsDisabled: enabledFn, Fn: recordingFn(2)},
+				{ID: 3, IsDisabled: disabledFn, Fn: recordingFn(3)},
+				{ID: 4, IsDisabled: enabledFn, Fn: recordingFn(4)},
+			},
+			expectedState:        nil,
+			expectedMigrationIDs: map[uint64]struct{}{1: {}, 2: {}},
+			expectedLastID:       2,
+		},
+		{
+			desc: "step 5 with the all migration enabled",
+			migrations: []Migration{
+				{ID: 1, IsDisabled: enabledFn, Fn: recordingFn(1)},
+				{ID: 2, IsDisabled: enabledFn, Fn: recordingFn(2)},
+				{ID: 3, IsDisabled: enabledFn, Fn: recordingFn(3)},
+				{ID: 4, IsDisabled: enabledFn, Fn: recordingFn(4)},
+			},
+			expectedState:        &migrationState{},
+			expectedMigrationIDs: map[uint64]struct{}{1: {}, 2: {}, 3: {}, 4: {}},
+			expectedLastID:       4,
+		},
+	} {
+		t.Run(seqTestCases.desc, func(t *testing.T) {
+			loadedMigrations = seqTestCases.migrations
+			txn, err := tm.Begin(ctx, storage.BeginOptions{
+				Write:         true,
+				RelativePaths: []string{relativePath},
+			})
+			require.NoError(t, err)
+
+			_, err = txn.Commit(ctx)
+			require.NoError(t, err)
+
+			ctx = metadata.NewIncomingContext(ctx, md)
+
+			// Begin and commit transaction through the migration manager to exercise the migration logic.
+			if txn, err := mm.Begin(ctx, storage.BeginOptions{
+				Write:         false,
+				RelativePaths: []string{relativePath},
+			}); err != nil {
+				require.ErrorContains(t, err, seqTestCases.expectedErr.Error())
+			} else {
+				require.NoError(t, err)
+
+				// In this test, each executed migration records its ID in the KV store. Validate
+				// that the expected migrations were performed.
+				for _, m := range seqTestCases.migrations {
+					_, expected := seqTestCases.expectedMigrationIDs[m.ID]
+					if _, err := txn.KV().Get(uint64ToBytes(m.ID)); err != nil {
+						require.ErrorIs(t, err, badger.ErrKeyNotFound)
+						require.False(t, expected)
+					} else {
+						require.NoError(t, err)
+						require.True(t, expected)
+					}
+				}
+
+				_, err := txn.Commit(ctx)
+				require.NoError(t, err)
+			}
+
+			if state, ok := mm.migrationStates[relativePath]; ok {
+				require.NotNil(t, seqTestCases.expectedState)
+				if seqTestCases.expectedState.err != nil {
+					require.ErrorContains(t, state.err, seqTestCases.expectedState.err.Error())
+				} else {
+					require.NoError(t, state.err)
+				}
+			} else {
+				require.Nil(t, seqTestCases.expectedState)
+				require.Empty(t, mm.migrationStates)
+			}
+
+			id, err := mm.getLastMigrationID(ctx, repo.GetRelativePath())
+			require.NoError(t, err)
+			require.Equal(t, seqTestCases.expectedLastID, id)
+		})
+	}
 }
 
 type mockPartition struct {

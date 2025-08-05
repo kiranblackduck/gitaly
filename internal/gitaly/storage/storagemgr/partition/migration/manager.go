@@ -120,7 +120,18 @@ func (m *migrationManager) migrate(ctx context.Context, opts storage.BeginOption
 		mCtx = metadata.NewIncomingContext(mCtx, md)
 	}
 
-	if err := m.performMigrations(mCtx, opts); err != nil {
+	shouldResetState, err := m.performMigrations(mCtx, opts)
+	defer func() {
+		if shouldResetState {
+			// Put state reset logic in a defer block because we want other transaction blocks to
+			// wait while this transaction runs the migration tasks.
+			// Resetting the state too early may cause other transactions to try to run migrations concurrently.
+			m.mu.Lock()
+			delete(m.migrationStates, relativePath)
+			m.mu.Unlock()
+		}
+	}()
+	if err != nil {
 		// Record the error as part of the migration state so concurrent transactions are notified.
 		state.err = err
 		return fmt.Errorf("performing migrations: %w", err)
@@ -130,25 +141,52 @@ func (m *migrationManager) migrate(ctx context.Context, opts storage.BeginOption
 }
 
 // performMigrations performs any missing migrations on a repository.
-func (m *migrationManager) performMigrations(ctx context.Context, opts storage.BeginOptions) (returnedErr error) {
+func (m *migrationManager) performMigrations(ctx context.Context, opts storage.BeginOptions) (shouldResetState bool, returnedErr error) {
 	relativePath := opts.RelativePaths[0]
 
 	id, err := m.getLastMigrationID(ctx, relativePath)
 	if errors.Is(err, storage.ErrRepositoryNotFound) {
 		// If the repository is not found pretend the repository is up-to-date with migrations and
 		// let the downstream transaction set the migration key during repository creation.
-		return nil
+		return shouldResetState, nil
 	} else if err != nil {
-		return fmt.Errorf("getting last migration: %w", err)
+		return shouldResetState, fmt.Errorf("getting last migration: %w", err)
 	}
 
 	// If the repository is already up-to-date, there is no need to start a transaction and perform
 	// migrations.
 	maxID := (*m.migrations)[len(*m.migrations)-1].ID
 	if id == maxID {
-		return nil
+		return shouldResetState, nil
 	} else if id > maxID {
-		return fmt.Errorf("repository has invalid migration key: %d", id)
+		return shouldResetState, fmt.Errorf("repository has invalid migration key: %d", id)
+	}
+
+	// Check which migrations need to run, we do it here to avoid starting transaction too early. Transaction
+	// can be expensive with snapshotting. We can do a pre-check, eliminate disabled migrations. If there is
+	// no migration to run, just return.
+	migrationsToRun := make([]Migration, 0, len(*m.migrations))
+	for _, migration := range *m.migrations {
+		if id >= migration.ID {
+			continue
+		}
+
+		if migration.IsDisabled != nil && migration.IsDisabled(ctx) {
+			// A migration may have configuration allowing it to be disabled. As migrations are
+			// performed in order, if a disabled migration is encountered, the remaining migrations are
+			// also not executed. Since repository migrations are currently only attempted once for a
+			// repository during the partition lifetime, a previously disabled migration may not
+			// immediately be executed in the next transaction. Migration state must first be reset.
+			// To reset migration state, we remove the repo's relative path from state.
+			// Thus, we make the migrations on this repo "retriable" and they will be checked again in the next transaction run.
+			shouldResetState = true
+			break
+		}
+		migrationsToRun = append(migrationsToRun, migration)
+	}
+	if len(migrationsToRun) == 0 {
+		m.logger.Info("no migrations to run")
+		return shouldResetState, nil
 	}
 
 	// Start a single transaction that records all outstanding migrations that get executed.
@@ -158,7 +196,7 @@ func (m *migrationManager) performMigrations(ctx context.Context, opts storage.B
 		SkipPreventingReftableCompaction: true,
 	})
 	if err != nil {
-		return fmt.Errorf("begin migration update: %w", err)
+		return shouldResetState, fmt.Errorf("begin migration update: %w", err)
 	}
 	defer func() {
 		if returnedErr != nil {
@@ -168,40 +206,29 @@ func (m *migrationManager) performMigrations(ctx context.Context, opts storage.B
 		}
 	}()
 
-	for _, migration := range *m.migrations {
+	for _, migration := range migrationsToRun {
 		timer := prometheus.NewTimer(m.metrics.latencyMetric.With(prometheus.Labels{
 			"migration_name": migration.Name,
 		}))
 
-		if id >= migration.ID {
-			continue
-		}
-
 		logger := m.logger.WithFields(log.Fields{
-			"migration_name": migration.Name,
-			"migration_id":   migration.ID,
-			"relative_path":  relativePath,
+			"migration_name":       migration.Name,
+			"migration_id":         migration.ID,
+			"relative_path":        relativePath,
+			"current_migration_id": id,
+			"max_migration_id":     maxID,
 		})
-
-		// A migration may have configuration allowing it to be disabled. As migrations are
-		// performed in order, if a disabled migration is encountered, the remaining migrations are
-		// also not executed. Since repository migrations are currently only attempted once for a
-		// repository during the partition lifetime, a previously disabled migration may not
-		// immediately be executed in the next transaction. Migration state must first be reset.
-		if migration.IsDisabled != nil && migration.IsDisabled(ctx) {
-			break
-		}
 
 		logger.Info("running migration")
 
 		if err := migration.run(ctx, txn, m.storageName, relativePath); err != nil {
-			return fmt.Errorf("run migration: %w", err)
+			return shouldResetState, fmt.Errorf("run migration: %w", err)
 		}
 
 		// If migration operations are successfully recorded, the last run migration ID is also recorded
 		// signifying it has been completed.
 		if err := migration.recordID(txn, relativePath); err != nil {
-			return fmt.Errorf("setting migration key: %w", err)
+			return shouldResetState, fmt.Errorf("setting migration key: %w", err)
 		}
 
 		duration := timer.ObserveDuration()
@@ -210,12 +237,12 @@ func (m *migrationManager) performMigrations(ctx context.Context, opts storage.B
 
 	commitLSN, err := txn.Commit(ctx)
 	if err != nil {
-		return fmt.Errorf("commit migration update: %w", err)
+		return shouldResetState, fmt.Errorf("commit migration update: %w", err)
 	}
 
 	storage.LogTransactionCommit(ctx, m.logger, commitLSN, "migrator")
 
-	return nil
+	return shouldResetState, nil
 }
 
 // getLastMigrationID returns the ID of the last executed migration for a repository.
