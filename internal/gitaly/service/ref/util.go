@@ -203,7 +203,8 @@ type findRefsOpts struct {
 	cmdArgs []gitcmd.Option
 	delim   byte
 	lines.SenderOpts
-	sortBy string
+	sortBy    string
+	PageToken string
 }
 
 // Iterator is an iterator that iterates over a set of references
@@ -272,6 +273,15 @@ func NewBranchIterator(
 
 	if opts.sortBy != "" {
 		options = append(options, gitcmd.Flag{Name: "--sort=" + opts.sortBy})
+	} else if opts.PageToken != "" {
+		gitVersion, err := repo.GitVersion(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("getting git version: %w", err)
+		}
+
+		if gitVersion.GreaterOrEqual(git.NewVersion(2, 51, 0, 0)) {
+			options = append(options, gitcmd.Flag{Name: "--start-after=" + opts.PageToken})
+		}
 	}
 
 	cmd, err := repo.Exec(ctx, gitcmd.Command{
@@ -485,12 +495,15 @@ type paginationOpts struct {
 	// When PageTokenError is true then the response will return an error when
 	// PageToken is not found.
 	PageTokenError bool
+
+	PageToken string
 }
 
 func buildPaginationOpts(ctx context.Context, p *gitalypb.PaginationParameter) *paginationOpts {
 	opts := &paginationOpts{}
 	opts.IsPageToken = func(_ []byte) bool { return true }
 	opts.Limit = math.MaxInt32
+	opts.PageToken = p.GetPageToken()
 
 	if p == nil {
 		return opts
@@ -522,6 +535,7 @@ func buildFindRefsOpts(ctx context.Context, p *gitalypb.PaginationParameter) *fi
 	refsOpts.Limit = opts.Limit
 	refsOpts.IsPageToken = opts.IsPageToken
 	refsOpts.PageTokenError = opts.PageTokenError
+	refsOpts.PageToken = opts.PageToken
 
 	return refsOpts
 }
