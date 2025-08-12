@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/raftmgr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -40,12 +41,26 @@ func (s *Server) JoinCluster(ctx context.Context, req *gitalypb.JoinClusterReque
 		RelativePath: req.GetRelativePath(),
 		Replicas:     req.GetReplicas(),
 		LeaderID:     req.GetLeaderId(),
-		Term:         req.GetTerm(),
-		Index:        req.GetIndex(),
 	}
 
 	if err := routingTable.UpsertEntry(*routingEntry); err != nil {
 		return nil, structerr.NewInternal("failed to update routing table: %w", err)
+	}
+
+	ctx = storage.ContextWithPartitionInfo(ctx, req.GetPartitionKey(), req.GetMemberId(), req.GetRelativePath())
+
+	transport, ok := raftEnabledStorage.GetTransport().(*raftmgr.GrpcTransport)
+	if !ok {
+		return &gitalypb.JoinClusterResponse{}, structerr.NewInternal("raft transport is not a grpc transport")
+	}
+
+	raftReplica, err := transport.CreateReplicaViaTransaction(ctx, req.GetRelativePath(), raftEnabledStorage, req.GetPartitionKey())
+	if err != nil {
+		return &gitalypb.JoinClusterResponse{}, structerr.NewInternal("failed to create replica: %w", err)
+	}
+
+	if !raftReplica.IsStarted() {
+		return &gitalypb.JoinClusterResponse{}, structerr.NewInternal("replica is not started")
 	}
 
 	return nil, nil

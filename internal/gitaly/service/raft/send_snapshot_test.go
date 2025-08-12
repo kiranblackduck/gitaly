@@ -61,7 +61,7 @@ func TestServer_SendSnapshot_Success(t *testing.T) {
 	partitionKey := raftmgr.NewPartitionKey(authorityName, 1)
 	registry.RegisterReplica(partitionKey, replica)
 
-	client := runRaftServer(t, ctx, cfg, mockNode)
+	_, client := runRaftServer(t, ctx, cfg, mockNode)
 
 	// Bypasses transport and directly invokes rpc via client
 	stream, err := client.SendSnapshot(ctx)
@@ -202,7 +202,7 @@ func TestServer_SendSnapshot_Errors(t *testing.T) {
 			partitionKey := raftmgr.NewPartitionKey(authorityName, 1)
 			registry.RegisterReplica(partitionKey, replica)
 
-			client := runRaftServer(t, ctx, cfg, mockNode)
+			_, client := runRaftServer(t, ctx, cfg, mockNode)
 
 			// Bypasses transport and directly invokes rpc via client
 			stream, err := client.SendSnapshot(ctx)

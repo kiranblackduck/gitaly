@@ -32,7 +32,7 @@ func (m *mockRaftReplica) IsStarted() bool {
 	return true
 }
 
-func runRaftServer(t *testing.T, ctx context.Context, cfg config.Cfg, node *raftmgr.Node) gitalypb.RaftServiceClient {
+func runRaftServer(t *testing.T, ctx context.Context, cfg config.Cfg, node *raftmgr.Node) (string, gitalypb.RaftServiceClient) {
 	serverSocketPath := testserver.RunGitalyServer(t, cfg, func(srv *grpc.Server, deps *service.Dependencies) {
 		deps.Cfg = cfg
 		deps.Node = node
@@ -43,5 +43,18 @@ func runRaftServer(t *testing.T, ctx context.Context, cfg config.Cfg, node *raft
 
 	conn := gittest.DialService(t, ctx, cfg)
 
-	return gitalypb.NewRaftServiceClient(conn)
+	return serverSocketPath, gitalypb.NewRaftServiceClient(conn)
+}
+
+func raftConfigsForTest(t *testing.T) config.Raft {
+	// Speed up initial election overhead in the test setup
+	return config.Raft{
+		Enabled:                   true,
+		ClusterID:                 "test-cluster",
+		ElectionTicks:             5,
+		HeartbeatTicks:            2,
+		RTTMilliseconds:           100,
+		ProposalConfChangeTimeout: 1500,
+		SnapshotDir:               testhelper.TempDir(t),
+	}
 }

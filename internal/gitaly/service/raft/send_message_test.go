@@ -60,7 +60,7 @@ func TestServer_SendMessage(t *testing.T) {
 	replicaTwo := &mockRaftReplica{}
 	registryTwo.RegisterReplica(partitionKey, replicaTwo)
 
-	client := runRaftServer(t, ctx, cfg, mockNode)
+	_, client := runRaftServer(t, ctx, cfg, mockNode)
 
 	testCases := []struct {
 		desc            string
