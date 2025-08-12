@@ -367,10 +367,12 @@ func TestServer_GetClusterInfo_LiveStateVsRoutingTable(t *testing.T) {
 	require.NoError(t, err)
 
 	metrics := raftmgr.NewMetrics()
+
 	replica, err := raftmgr.NewReplica(
 		ctx,
-		1, // memberID
+		1,
 		partitionKey,
+		"@hashed/test/repo.git",
 		cfg.Raft,
 		logStore,
 		raftStorage,
