@@ -77,7 +77,7 @@ func (s *mockRaftServer) SendMessage(stream gitalypb.RaftService_SendMessageServ
 
 		partitionKey := req.GetReplicaId().GetPartitionKey()
 
-		if err := s.node.GetTransport().Receive(stream.Context(), partitionKey, *raftMsg); err != nil {
+		if err := s.node.GetTransport().Receive(stream.Context(), "", nil, partitionKey, *raftMsg); err != nil {
 			return status.Errorf(codes.Internal, "receive error: %v", err)
 		}
 	}

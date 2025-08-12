@@ -25,6 +25,8 @@ func (s *Server) SendMessage(stream gitalypb.RaftService_SendMessageServer) erro
 			return err
 		}
 
+		relativePath := req.GetReplicaId().GetMetadata().GetRelativePath()
+
 		storageName := replicaID.GetStorageName()
 		node, ok := s.node.(*raftmgr.Node)
 		if !ok {
@@ -33,7 +35,7 @@ func (s *Server) SendMessage(stream gitalypb.RaftService_SendMessageServer) erro
 
 		storageManager, err := node.GetStorage(storageName)
 		if err != nil {
-			return structerr.NewInternal("get storage manager: %w", err)
+			return structerr.NewInternal("get storage manager: storage name %s, %w", storageName, err)
 		}
 
 		raftStorage, ok := storageManager.(*raftmgr.RaftEnabledStorage)
@@ -46,7 +48,7 @@ func (s *Server) SendMessage(stream gitalypb.RaftService_SendMessageServer) erro
 			return structerr.NewInternal("transport not available")
 		}
 
-		if err := transport.Receive(stream.Context(), partitionKey, *req.GetMessage()); err != nil {
+		if err := transport.Receive(stream.Context(), relativePath, storageManager, partitionKey, *req.GetMessage()); err != nil {
 			return structerr.NewInternal("receive error: %w", err)
 		}
 	}

@@ -33,7 +33,7 @@ type Transport interface {
 	// log entry. The implementation must respect input context's cancellation.
 	Send(ctx context.Context, logReader storage.LogReader, partitionKey *gitalypb.RaftPartitionKey, messages []raftpb.Message) error
 	// Receive receives a Raft message and processes it.
-	Receive(ctx context.Context, partitionKey *gitalypb.RaftPartitionKey, raftMsg raftpb.Message) error
+	Receive(ctx context.Context, relativePath string, storageManager storage.Storage, partitionKey *gitalypb.RaftPartitionKey, raftMsg raftpb.Message) error
 	SendSnapshot(ctx context.Context, partitionKey *gitalypb.RaftPartitionKey, message raftpb.Message, snapshot *ReplicaSnapshot) error
 }
 
@@ -131,27 +131,20 @@ func (t *GrpcTransport) prepareRaftMessageRequests(ctx context.Context, logReade
 				t.mutex.Unlock()
 
 			}
-			replica, err := t.routingTable.Translate(partitionKey, msg.To)
+			replicaID, err := t.routingTable.Translate(partitionKey, msg.To)
 			if err != nil {
 				return fmt.Errorf("translate memberID %d: %w", msg.To, err)
 			}
 
-			addr := replica.GetMetadata().GetAddress()
+			addr := replicaID.GetMetadata().GetAddress()
 
 			messagesByAddressMutex.Lock()
 			// We are not adding address in the request because it will increase the payload size, and
 			// is not needed on the receiver end.
 			messagesByAddress[addr] = append(messagesByAddress[addr], &gitalypb.RaftMessageRequest{
 				ClusterId: t.cfg.Raft.ClusterID,
-				ReplicaId: &gitalypb.ReplicaID{
-					PartitionKey: partitionKey,
-					MemberId:     msg.To,
-					StorageName:  replica.GetStorageName(),
-					Metadata: &gitalypb.ReplicaID_Metadata{
-						Address: replica.GetMetadata().GetAddress(),
-					},
-				},
-				Message: &msg,
+				ReplicaId: replicaID,
+				Message:   &msg,
 			})
 			messagesByAddressMutex.Unlock()
 			return nil
@@ -209,15 +202,31 @@ func (t *GrpcTransport) packLogData(ctx context.Context, lsn storage.LSN, messag
 }
 
 // Receive receives a stream of Raft messages and processes them.
-func (t *GrpcTransport) Receive(ctx context.Context, partitionKey *gitalypb.RaftPartitionKey, raftMsg raftpb.Message) error {
+func (t *GrpcTransport) Receive(ctx context.Context, relativePath string, storageManager storage.Storage, partitionKey *gitalypb.RaftPartitionKey, raftMsg raftpb.Message) error {
 	// Retrieve the replica from the registry, assumption is that all the messages are from the same partition key.
+	var replica RaftReplica
 	replica, err := t.registry.GetReplica(partitionKey)
 	if err != nil {
-		// If the replica is not found, return nil until we add a way to bootstrap the replica - https://gitlab.com/gitlab-org/gitaly/-/issues/6304
-		if errors.Is(err, errNoReplicaFound) {
-			return nil
+		t.logger.WithFields(log.Fields{
+			"raft.partition_key": partitionKey.GetValue(),
+		}).Error("replica has not been created yet")
+		return nil
+	}
+	if raftMsg.Type == raftpb.MsgApp {
+		if !replica.IsStarted() {
+			var err error
+			ctx = storage.ContextWithPartitionInfo(ctx, partitionKey, raftMsg.To, relativePath)
+			replica, err = t.CreateReplicaViaTransaction(ctx, relativePath, storageManager, partitionKey)
+			if err != nil {
+				return status.Errorf(codes.Internal,
+					"failed to create replica for partition %s: %v",
+					partitionKey.GetValue(), err)
+			}
+
+			t.logger.WithFields(log.Fields{
+				"raft.partition_key": partitionKey.GetValue(),
+			}).Info("successfully created replica via transaction")
 		}
-		return err
 	}
 
 	for _, entry := range raftMsg.Entries {
@@ -380,4 +389,32 @@ func formatError(err error, memberID uint64, defaultMsg string) error {
 	default:
 		return fmt.Errorf("%s to node %d: %w", defaultMsg, memberID, err)
 	}
+}
+
+// CreateReplicaViaTransaction creates a replica via a transaction.
+func (t *GrpcTransport) CreateReplicaViaTransaction(ctx context.Context, relativePath string, storageManager storage.Storage, partitionKey *gitalypb.RaftPartitionKey) (RaftReplica, error) {
+	_, err := storageManager.Begin(ctx, storage.TransactionOptions{
+		RelativePath: relativePath,
+		AllowPartitionAssignmentWithoutRepository: true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("begin bootstrap transaction: %w", err)
+	}
+
+	replica, err := t.registry.GetReplica(partitionKey)
+	if err != nil {
+		return nil, fmt.Errorf("replica not found after partition creation: %w", err)
+	}
+
+	started := replica.(*Replica).started
+	if !started {
+		return nil, fmt.Errorf("replica is not started")
+	}
+
+	// commitLSN, err := tx.Commit(ctx)
+	// if err != nil {
+	// 	tx.Rollback(ctx)
+	// 	return nil, fmt.Errorf("fail to commit WAL transaction: commit LSN: %d: %w", commitLSN, err)
+	// }
+	return replica, nil
 }
