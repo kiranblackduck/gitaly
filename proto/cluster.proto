@@ -59,6 +59,9 @@ message ReplicaID {
   message Metadata {
     // address is the network address of the replica.
     string address = 1;
+    // relative_path of the repository
+    string relative_path = 2;
+
   }
   // metadata contains replica information.
   Metadata metadata = 4;
