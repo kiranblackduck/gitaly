@@ -393,6 +393,7 @@ func (gsd *gitalyServerDeps) createDependencies(tb testing.TB, ctx context.Conte
 			partition.WithMetrics(partition.NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))),
 			partition.WithRaftConfig(cfg.Raft),
 			partition.WithRaftFactory(raftFactory),
+			partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 		}
 
 		nodeMgr, err := nodeimpl.NewManager(

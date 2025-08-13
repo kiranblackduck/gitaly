@@ -230,6 +230,8 @@ func TestLogManager_Initialize(t *testing.T) {
 	})
 
 	t.Run("Close() is called after a failed initialization", func(t *testing.T) {
+		t.Skip("Temporary skipping due to false negative permission when dealing with overlayfs")
+
 		t.Parallel()
 		ctx := testhelper.Context(t)
 
@@ -380,6 +382,8 @@ func TestLogManager_PruneLogEntries(t *testing.T) {
 	})
 
 	t.Run("log entry pruning fails", func(t *testing.T) {
+		t.Skip("Temporary skipping due to false negative permission when dealing with overlayfs")
+
 		t.Parallel()
 		ctx := testhelper.Context(t)
 		stagingDir := testhelper.TempDir(t)

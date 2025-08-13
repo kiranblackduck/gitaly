@@ -157,6 +157,7 @@ func TestReftableMigration(t *testing.T) {
 				partition.WithMetrics(partition.NewMetrics(nil)),
 				partition.WithRaftConfig(cfg.Raft),
 				partition.WithRaftFactory(raftFactory),
+				partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 			}
 
 			partitionFactory := partition.NewFactory(partitionFactoryOptions...)

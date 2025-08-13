@@ -1,4 +1,4 @@
-package snapshot
+package filter
 
 import (
 	"context"
@@ -7,6 +7,20 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping"
 )
+
+// Filter is the interface that snapshot filters must implement to determine
+// which files and directories should be included in snapshots.
+type Filter interface {
+	Matches(path string) bool
+}
+
+// FilterFunc is a function that implements the Filter interface.
+type FilterFunc func(path string) bool
+
+// Matches implements the Filter interface for FilterFunc.
+func (f FilterFunc) Matches(path string) bool {
+	return f(path)
+}
 
 var (
 	// regexIncludePatterns contains the include path patterns.
@@ -60,20 +74,8 @@ var (
 	}
 )
 
-// Filter is an interface to determine whether a given path should be included in a snapshot.
-type Filter interface {
-	Matches(path string) bool
-}
-
-// FilterFunc is a function that implements the Filter interface.
-type FilterFunc func(path string) bool
-
-// Matches determines whether the path matches the filter criteria based on the provided function.
-func (f FilterFunc) Matches(path string) bool {
-	return f(path)
-}
-
-// NewDefaultFilter include everything.
+// NewDefaultFilter creates a default filter that retains the old logic of excluding
+// worktrees from the snapshot.
 func NewDefaultFilter(ctx context.Context) FilterFunc {
 	return func(path string) bool {
 		// When running leftover migration, we want to include all files to fully migrate the repository.
@@ -93,7 +95,7 @@ func NewDefaultFilter(ctx context.Context) FilterFunc {
 
 // NewRegexSnapshotFilter creates a regex based filter to determine which files should be included in
 // a repository snapshot based on a set of predefined regex patterns.
-func NewRegexSnapshotFilter() FilterFunc {
+func NewRegexSnapshotFilter(ctx context.Context) FilterFunc {
 	return func(path string) bool {
 		for _, includePattern := range regexIncludePatterns {
 			if includePattern.MatchString(path) {

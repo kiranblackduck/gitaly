@@ -21,6 +21,23 @@ type Entry struct {
 	operations operations
 	// stateDirectory is the directory where the entry's state is stored.
 	stateDirectory string
+	// rewriter is a function that rewrites path of staged files.
+	// This is used to rewrite paths if the snapshot has some path magic.
+	// This is definitely not a good solution, but it is a temporary
+	// workaround until we have a better solution for path magic.
+	rewriter func(string) string
+}
+
+// EntryOption is a function that modifies the Entry. It can be used to set
+// various properties of the Entry, such as the rewriter function that rewrites
+// paths of staged files.
+type EntryOption func(*Entry)
+
+// WithStateDirectory sets the state directory of the Entry.
+func WithRewriter(rewriter func(string) string) EntryOption {
+	return func(e *Entry) {
+		e.rewriter = rewriter
+	}
 }
 
 func newIrregularFileStagedError(mode fs.FileMode) error {
@@ -29,8 +46,12 @@ func newIrregularFileStagedError(mode fs.FileMode) error {
 
 // NewEntry returns a new Entry that can be used to construct a write-ahead
 // log entry.
-func NewEntry(stateDirectory string) *Entry {
-	return &Entry{stateDirectory: stateDirectory}
+func NewEntry(stateDirectory string, options ...EntryOption) *Entry {
+	entry := &Entry{stateDirectory: stateDirectory}
+	for _, opt := range options {
+		opt(entry)
+	}
+	return entry
 }
 
 // Directory returns the absolute path of the directory where the log entry is staging its state.
@@ -76,6 +97,9 @@ func (e *Entry) stageFile(path string) (string, error) {
 	// The file names within the log entry are not important as the manifest records the
 	// actual name the file will be linked as.
 	fileName := strconv.FormatUint(e.fileIDSequence, 36)
+	if e.rewriter != nil {
+		path = e.rewriter(path)
+	}
 	if err := os.Link(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
 		return "", fmt.Errorf("link: %w", err)
 	}

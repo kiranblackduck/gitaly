@@ -16,7 +16,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -37,14 +37,14 @@ func TestRepositoryInfo(t *testing.T) {
 		return path
 	}
 
-	filter := snapshot.NewDefaultFilter(ctx)
+	f := filter.NewDefaultFilter()
 	if testhelper.IsWALEnabled() {
-		filter = snapshot.NewRegexSnapshotFilter()
+		f = filter.NewRegexSnapshotFilter()
 	}
 
 	emptyRepoSize := func() uint64 {
 		_, repoPath := gittest.CreateRepository(t, ctx, cfg)
-		size, err := dirSizeInBytes(repoPath, filter)
+		size, err := dirSizeInBytes(repoPath, f)
 		require.NoError(t, err)
 		return uint64(size)
 	}()
@@ -444,7 +444,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, filter)
+				repoSize, err := dirSizeInBytes(repoPath, f)
 				require.NoError(t, err)
 
 				return setupData{
@@ -492,7 +492,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, filter)
+				repoSize, err := dirSizeInBytes(repoPath, f)
 
 				require.NoError(t, err)
 
@@ -546,7 +546,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, filter)
+				repoSize, err := dirSizeInBytes(repoPath, f)
 
 				require.NoError(t, err)
 
@@ -597,7 +597,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, filter)
+				repoSize, err := dirSizeInBytes(repoPath, f)
 
 				require.NoError(t, err)
 
@@ -645,7 +645,7 @@ func TestRepositoryInfo(t *testing.T) {
 				repoStats, err := stats.RepositoryInfoForRepository(ctx, localrepo.NewTestRepo(t, cfg, repo))
 				require.NoError(t, err)
 
-				repoSize, err := dirSizeInBytes(repoPath, filter)
+				repoSize, err := dirSizeInBytes(repoPath, f)
 
 				require.NoError(t, err)
 
@@ -705,7 +705,7 @@ func TestRepositoryInfo(t *testing.T) {
 					require.NoError(t, err)
 				}
 
-				repoSize, err := dirSizeInBytes(repoPath, filter)
+				repoSize, err := dirSizeInBytes(repoPath, f)
 
 				require.NoError(t, err)
 

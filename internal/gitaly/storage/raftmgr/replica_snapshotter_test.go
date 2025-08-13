@@ -54,6 +54,7 @@ func TestReplicaSnapshotter_materializeSnapshot(t *testing.T) {
 		logger,
 		storagePath,
 		testhelper.TempDir(t),
+		"deepclone",
 		snapshot.NewMetrics().Scope(storageName),
 	)
 	require.NoError(t, err)

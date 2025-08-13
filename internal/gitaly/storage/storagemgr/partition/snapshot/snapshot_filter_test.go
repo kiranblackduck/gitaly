@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 )
 
@@ -23,6 +24,8 @@ func TestSnapshotFilter_WithOrWithoutFeatureFlag(t *testing.T) {
 }
 
 func testSnapshotFilter(t *testing.T, ctx context.Context) {
+	testhelper.SkipWithWALDriver(t, "overlayfs", "overlayfs does not support snapshot filtering")
+
 	for _, tc := range []struct {
 		desc                string
 		isExclusiveSnapshot bool
@@ -45,7 +48,7 @@ func testSnapshotFilter(t *testing.T, ctx context.Context) {
 			createFsForSnapshotFilterTest(t, storageDir)
 
 			metrics := NewMetrics()
-			mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, metrics.Scope("storage-name"))
+			mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, testhelper.GetWALDriver(), metrics.Scope("storage-name"))
 			require.NoError(t, err)
 			defer testhelper.MustClose(t, mgr)
 
@@ -69,6 +72,8 @@ func testSnapshotFilter(t *testing.T, ctx context.Context) {
 // in step 1 excluded essential files, the resulting snapshot may be incomplete or broken.
 // Reusing such a snapshot after the feature is disabled could cause future requests to fail.
 func TestSnapshotFilter_WithFeatureFlagFlip(t *testing.T) {
+	testhelper.SkipWithWALDriver(t, "overlayfs", "overlayfs does not support snapshot filtering")
+
 	ctx := testhelper.Context(t)
 	tmpDir := t.TempDir()
 	storageDir := filepath.Join(tmpDir, "storage-dir")
@@ -77,7 +82,7 @@ func TestSnapshotFilter_WithFeatureFlagFlip(t *testing.T) {
 	createFsForSnapshotFilterTest(t, storageDir)
 
 	metrics := NewMetrics()
-	mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, metrics.Scope("storage-name"))
+	mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, testhelper.GetWALDriver(), metrics.Scope("storage-name"))
 	require.NoError(t, err)
 	defer testhelper.MustClose(t, mgr)
 
@@ -232,7 +237,7 @@ func getExpectedDirectoryStateAfterSnapshotFilter(ctx context.Context, isExclusi
 		if isExclusiveSnapshot {
 			return mode.Directory
 		}
-		return ModeReadOnlyDirectory
+		return driver.ModeReadOnlyDirectory
 	}
 
 	stateMustStay := testhelper.DirectoryState{

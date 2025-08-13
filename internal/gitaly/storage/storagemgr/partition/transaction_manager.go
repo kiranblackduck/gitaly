@@ -407,7 +407,7 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 				return nil, fmt.Errorf("create wal files directory: %w", err)
 			}
 
-			txn.walEntry = wal.NewEntry(txn.walFilesPath())
+			txn.walEntry = wal.NewEntry(txn.walFilesPath(), wal.WithRewriter(txn.snapshot.PathForStageFile))
 		}
 
 		txn.fs = fsrecorder.NewFS(txn.snapshot.Root(), txn.walEntry)
@@ -975,6 +975,8 @@ type TransactionManager struct {
 	snapshotLocks map[storage.LSN]*snapshotLock
 	// snapshotManager is responsible for creation and management of file system snapshots.
 	snapshotManager *snapshot.Manager
+	// snapshotDriver is the name of the driver to use for creating snapshots.
+	snapshotDriver string
 
 	// conflictMgr is responsible for checking concurrent transactions against each other for conflicts.
 	conflictMgr *conflict.Manager
@@ -1026,6 +1028,7 @@ type transactionManagerParameters struct {
 	RepositoryFactory        localrepo.StorageScopedFactory
 	Metrics                  ManagerMetrics
 	LogManager               storage.LogManager
+	SnapshotDriver           string
 }
 
 // NewTransactionManager returns a new TransactionManager for the given repository.
@@ -1052,6 +1055,7 @@ func NewTransactionManager(parameters *transactionManagerParameters) *Transactio
 		completedQueue:      make(chan struct{}, 1),
 		initialized:         make(chan struct{}),
 		snapshotLocks:       make(map[storage.LSN]*snapshotLock),
+		snapshotDriver:      parameters.SnapshotDriver,
 		conflictMgr:         conflict.NewManager(),
 		fsHistory:           fshistory.New(),
 		stagingDirectory:    parameters.StagingDir,
@@ -2078,7 +2082,7 @@ func (mgr *TransactionManager) initialize(ctx context.Context) error {
 	}
 
 	var err error
-	if mgr.snapshotManager, err = snapshot.NewManager(mgr.logger, mgr.storagePath, mgr.snapshotsDir(), mgr.metrics.snapshot); err != nil {
+	if mgr.snapshotManager, err = snapshot.NewManager(mgr.logger, mgr.storagePath, mgr.snapshotsDir(), mgr.snapshotDriver, mgr.metrics.snapshot); err != nil {
 		return fmt.Errorf("new snapshot manager: %w", err)
 	}
 

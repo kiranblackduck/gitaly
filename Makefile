@@ -482,6 +482,12 @@ test-raft: export GITALY_TEST_WAL = YesPlease
 test-raft: export GITALY_TEST_RAFT = YesPlease
 test-raft: test-go
 
+.PHONY: test-overlayfs
+## Run Go tests with write-ahead logging + overlayfs snapshot driver enabled.
+test-overlayfs: export GITALY_TEST_WAL = YesPlease
+test-overlayfs: export GITALY_TEST_WAL_DRIVER = overlayfs
+test-overlayfs: test-go
+
 .PHONY: test-with-praefect-wal
 ## Run Go tests with write-ahead logging and Praefect enabled.
 test-with-praefect-wal: export GITALY_TEST_WAL = YesPlease

@@ -5,30 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode/permission"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 )
-
-// ModeReadOnlyDirectory is the mode given to directories in read-only snapshots.
-// It gives the owner read and execute permissions on directories.
-const ModeReadOnlyDirectory fs.FileMode = fs.ModeDir | permission.OwnerRead | permission.OwnerExecute
-
-// snapshotStatistics contains statistics related to the snapshot.
-type snapshotStatistics struct {
-	// creationDuration is the time taken to create the snapshot.
-	creationDuration time.Duration
-	// directoryCount is the total number of directories created in the snapshot.
-	directoryCount int
-	// fileCount is the total number of files linked in the snapshot.
-	fileCount int
-}
 
 // snapshot is a snapshot of a file system's state.
 type snapshot struct {
@@ -36,10 +25,16 @@ type snapshot struct {
 	root string
 	// prefix is the snapshot root relative to the storage root.
 	prefix string
-	// readOnly indicates whether the snapshot is a read-only snapshot.
+	// filter is the filter used to select which files are included in the snapshot.
+	filter filter.Filter
+	// readOnly indicates whether the snapshot is read-only. If true, the snapshot's directory
 	readOnly bool
+	// driver is the snapshot driver used to create and manage this snapshot.
+	driver driver.Driver
 	// stats contains statistics related to the snapshot.
-	stats snapshotStatistics
+	stats driver.SnapshotStatistics
+	// paths contains created snapshot paths.
+	paths map[string]struct{}
 }
 
 // Root returns the root of the snapshot's file system.
@@ -58,25 +53,32 @@ func (s *snapshot) RelativePath(relativePath string) string {
 	return filepath.Join(s.prefix, relativePath)
 }
 
-// Closes removes the snapshot.
-func (s *snapshot) Close() error {
-	if s.readOnly {
-		// Make the directories writable again so we can remove the snapshot.
-		if err := s.setDirectoryMode(mode.Directory); err != nil {
-			return fmt.Errorf("make writable: %w", err)
+// PathForStageFile returns the path for a staged file within the snapshot.
+func (s *snapshot) PathForStageFile(path string) string {
+	for snapshotPath := range s.paths {
+		if strings.HasPrefix(path, snapshotPath) {
+			rewrittenPrefix := s.driver.PathForStageFile(snapshotPath)
+			return filepath.Join(rewrittenPrefix, strings.TrimPrefix(path, snapshotPath))
 		}
 	}
+	return path
+}
 
+// Closes removes the snapshot.
+func (s *snapshot) Close() error {
+	// Make the directories writable again so we can remove the snapshot.
+	// This is needed when snapshots are created in read-only mode.
+	if err := storage.SetDirectoryMode(s.root, mode.Directory); err != nil {
+		return fmt.Errorf("make writable: %w", err)
+	}
+	// Let the driver close snapshosts first to ensure all resources are released.
+	if err := s.driver.Close(slices.Collect(maps.Keys(s.paths))); err != nil {
+		return fmt.Errorf("close snapshot: %w", err)
+	}
 	if err := os.RemoveAll(s.root); err != nil {
 		return fmt.Errorf("remove all: %w", err)
 	}
-
 	return nil
-}
-
-// setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
-func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
-	return storage.SetDirectoryMode(s.root, mode)
 }
 
 // newSnapshot creates a new file system snapshot of the given root directory. The snapshot is created by copying
@@ -86,7 +88,7 @@ func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
 //
 // snapshotRoot must be a subdirectory within storageRoot. The prefix of the snapshot within the root file system
 // can be retrieved by calling Prefix.
-func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string, snapshotFilter Filter, readOnly bool) (_ *snapshot, returnedErr error) {
+func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string, snapshotFilter filter.Filter, readOnly bool, snapshotDriver driver.Driver) (_ *snapshot, returnedErr error) {
 	began := time.Now()
 
 	snapshotPrefix, err := filepath.Rel(storageRoot, snapshotRoot)
@@ -94,7 +96,14 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 		return nil, fmt.Errorf("rel snapshot prefix: %w", err)
 	}
 
-	s := &snapshot{root: snapshotRoot, prefix: snapshotPrefix, readOnly: readOnly}
+	s := &snapshot{
+		root:     snapshotRoot,
+		prefix:   snapshotPrefix,
+		readOnly: readOnly,
+		driver:   snapshotDriver,
+		filter:   snapshotFilter,
+		paths:    make(map[string]struct{}),
+	}
 
 	defer func() {
 		if returnedErr != nil {
@@ -104,30 +113,28 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 		}
 	}()
 
-	if err := createRepositorySnapshots(ctx, storageRoot, snapshotRoot, relativePaths, snapshotFilter, &s.stats); err != nil {
+	if err := createRepositorySnapshots(ctx, storageRoot, s, relativePaths); err != nil {
 		return nil, fmt.Errorf("create repository snapshots: %w", err)
 	}
 
 	if readOnly {
 		// Now that we've finished creating the snapshot, change the directory permissions to read-only
 		// to prevent writing in the snapshot.
-		if err := s.setDirectoryMode(ModeReadOnlyDirectory); err != nil {
-			return nil, fmt.Errorf("make read-only: %w", err)
+		if err := storage.SetDirectoryMode(snapshotRoot, driver.ModeReadOnlyDirectory); err != nil {
+			return nil, fmt.Errorf("make snapshot read-only: %w", err)
 		}
 	}
 
-	s.stats.creationDuration = time.Since(began)
+	s.stats.CreationDuration = time.Since(began)
 	return s, nil
 }
 
 // createRepositorySnapshots creates a snapshot of the partition containing all repositories at the given relative paths
 // and their alternates.
-func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string,
-	snapshotFilter Filter, stats *snapshotStatistics,
-) error {
+func createRepositorySnapshots(ctx context.Context, storageRoot string, s *snapshot, relativePaths []string) error {
 	// Create the root directory always to as the storage would also exist always.
-	stats.directoryCount++
-	if err := os.Mkdir(snapshotRoot, mode.Directory); err != nil {
+	s.stats.DirectoryCount++
+	if err := os.Mkdir(s.root, mode.Directory); err != nil {
 		return fmt.Errorf("mkdir snapshot root: %w", err)
 	}
 
@@ -137,7 +144,7 @@ func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot st
 			continue
 		}
 
-		if err := createParentDirectories(storageRoot, snapshotRoot, relativePath, stats); err != nil {
+		if err := createParentDirectories(storageRoot, s.root, relativePath, &s.stats); err != nil {
 			return fmt.Errorf("create parent directories: %w", err)
 		}
 
@@ -155,7 +162,7 @@ func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot st
 			return fmt.Errorf("validate git directory: %w", err)
 		}
 
-		if err := createRepositorySnapshot(ctx, storageRoot, snapshotRoot, relativePath, snapshotFilter, stats); err != nil {
+		if err := createRepositorySnapshot(ctx, storageRoot, s, relativePath); err != nil {
 			return fmt.Errorf("create snapshot: %w", err)
 		}
 
@@ -164,7 +171,7 @@ func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot st
 		// Read the repository's 'objects/info/alternates' file to figure out whether it is connected
 		// to an alternate. If so, we need to include the alternate repository in the snapshot along
 		// with the repository itself to ensure the objects from the alternate are also available.
-		if alternate, err := gitstorage.ReadAlternatesFile(filepath.Join(snapshotRoot, relativePath)); err != nil && !errors.Is(err, gitstorage.ErrNoAlternate) {
+		if alternate, err := gitstorage.ReadAlternatesFile(filepath.Join(s.root, relativePath)); err != nil && !errors.Is(err, gitstorage.ErrNoAlternate) {
 			return fmt.Errorf("get alternate path: %w", err)
 		} else if alternate != "" {
 			// The repository had an alternate. The path is a relative from the repository's 'objects' directory
@@ -174,17 +181,15 @@ func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot st
 				continue
 			}
 
-			if err := createParentDirectories(storageRoot, snapshotRoot, alternateRelativePath, stats); err != nil {
+			if err := createParentDirectories(storageRoot, s.root, alternateRelativePath, &s.stats); err != nil {
 				return fmt.Errorf("create parent directories: %w", err)
 			}
 
 			// Include the alternate repository in the snapshot as well.
 			if err := createRepositorySnapshot(ctx,
 				storageRoot,
-				snapshotRoot,
+				s,
 				alternateRelativePath,
-				snapshotFilter,
-				stats,
 			); err != nil {
 				return fmt.Errorf("create alternate snapshot: %w", err)
 			}
@@ -202,7 +207,7 @@ func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot st
 //
 // The repository's directory itself is not yet created as whether it should be created depends on whether the
 // repository exists or not.
-func createParentDirectories(storageRoot, snapshotRoot, relativePath string, stats *snapshotStatistics) error {
+func createParentDirectories(storageRoot, snapshotRoot, relativePath string, stats *driver.SnapshotStatistics) error {
 	var (
 		currentRelativePath string
 		currentSuffix       = filepath.Dir(relativePath)
@@ -232,7 +237,7 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 
 			return fmt.Errorf("create parent directory: %w", err)
 		}
-		stats.directoryCount++
+		stats.DirectoryCount++
 	}
 
 	return nil
@@ -243,64 +248,17 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 // correct locations there. This effectively does a copy-free clone of the repository. Since the files
 // are shared between the snapshot and the repository, they must not be modified. Git doesn't modify
 // existing files but writes new ones so this property is upheld.
-func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, relativePath string,
-	snapshotFilter Filter, stats *snapshotStatistics,
-) error {
-	if err := createDirectorySnapshot(ctx, filepath.Join(storageRoot, relativePath),
-		filepath.Join(snapshotRoot, relativePath),
-		snapshotFilter, stats); err != nil {
+func createRepositorySnapshot(ctx context.Context, storageRoot string, s *snapshot, relativePath string) error {
+	snapshotPath := filepath.Join(s.root, relativePath)
+	s.paths[snapshotPath] = struct{}{}
+	if err := s.driver.CreateDirectorySnapshot(
+		ctx,
+		filepath.Join(storageRoot, relativePath),
+		snapshotPath,
+		s.filter,
+		&s.stats,
+	); err != nil {
 		return fmt.Errorf("create directory snapshot: %w", err)
 	}
-	return nil
-}
-
-// createDirectorySnapshot recursively recreates the directory structure from originalDirectory into
-// snapshotDirectory and hard links files into the same locations in snapshotDirectory.
-//
-// matcher is needed to track which paths we want to include in the snapshot.
-func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher Filter, stats *snapshotStatistics) error {
-	if err := filepath.Walk(originalDirectory, func(oldPath string, info fs.FileInfo, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) && oldPath == originalDirectory {
-				// The directory being snapshotted does not exist. This is fine as the transaction
-				// may be about to create it.
-				return nil
-			}
-
-			return err
-		}
-
-		relativePath, err := filepath.Rel(originalDirectory, oldPath)
-		if err != nil {
-			return fmt.Errorf("rel: %w", err)
-		}
-
-		if !matcher.Matches(relativePath) {
-			if info.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-
-		newPath := filepath.Join(snapshotDirectory, relativePath)
-		if info.IsDir() {
-			stats.directoryCount++
-			if err := os.Mkdir(newPath, info.Mode().Perm()); err != nil {
-				return fmt.Errorf("create dir: %w", err)
-			}
-		} else if info.Mode().IsRegular() {
-			stats.fileCount++
-			if err := os.Link(oldPath, newPath); err != nil {
-				return fmt.Errorf("link file: %w", err)
-			}
-		} else {
-			return fmt.Errorf("unsupported file mode: %q", info.Mode())
-		}
-
-		return nil
-	}); err != nil {
-		return fmt.Errorf("walk: %w", err)
-	}
-
 	return nil
 }
