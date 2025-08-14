@@ -1,65 +1,106 @@
 import exec from "k6/x/exec";
-import { default as execution } from "k6/execution";
+import {default as execution} from "k6/execution";
+
+const cloneVUs = 2
+const pushVUs = 10
+const maxVUs = 30
 
 export const options = {
-  vus: 2,
-  duration: "10s",
+    scenarios: {
+        clone: {
+            executor: 'constant-arrival-rate',
+            duration: '1m',
+            gracefulStop: '0s',
+            timeUnit: '1m',
+            rate: 10,
+            preAllocatedVUs: cloneVUs,
+            maxVUs: maxVUs/2,
+            exec: "clone",
+        },
+        push: {
+            executor: 'constant-arrival-rate',
+            duration: '1m',
+            gracefulStop: '0s',
+            timeUnit: '1s',
+            rate: 1,
+            preAllocatedVUs: pushVUs,
+            maxVUs: maxVUs/2,
+            exec: "push",
+        }
+    },
+    setupTimeout: '10m'
 };
-
-function prepareGitDirectory(url, vuID, repoName) {
-  const repoDir = `/tmp/repos/${vuID}/${repoName}`;
-  exec.command("mkdir", ["-p", repoDir]);
-  exec.command("git", ["-C", repoDir, "init"]);
-  exec.command("git", ["-C", repoDir, "remote", "add", "origin", url]);
-
-  return repoDir;
-}
 
 export function setup() {
-  const targetGroup = __ENV.TARGET_GROUP;
+    const scratchDir = `/tmp/scratch-${Date.now()}`;
+    exec.command("mkdir", ["-p", scratchDir])
 
-  // Each repository specified here will be cloned concurrently by each VU.
-  const repositories = [
-    {
-      name: "gitaly",
-      url: `${targetGroup}/gitaly.git`,
-    },
-  ];
+    const repositoryURL = `${__ENV.TARGET_GROUP}/gitaly.git`
 
-  const vuContext = {};
-  for (let i = 1; i <= options.vus; i++) {
-    vuContext[i] = {
-      repositories: repositories.map((repo) =>
-        prepareGitDirectory(repo.url, i, repo.name),
-      ),
-    };
-  }
+    const pushRepositories = []
+    for (let i = 0; i < maxVUs; i++) {
+        const vuID = i+1
+        pushRepositories.push(`${scratchDir}/push-${vuID}`);
+    }
 
-  return vuContext;
+    pushPrepare(pushRepositories, repositoryURL)
+
+    return {
+        repositoryURL,
+        scratchDir,
+        pushRepositories,
+    }
 }
 
-export default async (context) => {
-  const vuContext = context[execution.vu.idInTest.toString()];
-  const waiters = [];
+export function clone(context) {
+    const vuID = execution.vu.idInTest
+    const targetDir = `${context.scratchDir}/clone-${vuID}-${Date.now()}`;
+    try {
+        exec.command("git", ["clone", context.repositoryURL, targetDir]);
+    } catch (e) {
+        console.log(e)
+    }
 
-  for (let i = 0; i < vuContext.repositories.length; i++) {
-    const repo = vuContext.repositories[i];
-    // TODO: this will be a no-op for subsequent pulls since we're not mutating the repository.
-    waiters.push(
-      performAsyncWork("git", ["-C", repo, "pull", "origin", "master"]),
-    );
-  }
-
-  await Promise.all(waiters);
-};
-
-async function performAsyncWork(cmd, args) {
-  return new Promise((resolve) => {
-    console.log(exec.command(cmd, args));
-    resolve();
-  });
+    // TODO clean up clones
 }
 
-export function teardown() {
-  exec.command("rm", ["-rf", "/tmp/repos"]);
+function pushPrepare(targetDirs, repositoryURL) {
+    for (const dir of targetDirs) {
+        try {
+            exec.command("git", ["clone", "--depth=1", repositoryURL, dir]);
+        } catch (e) {
+            console.log(e)
+        }
+    }
+}
+
+export function push(context) {
+    const vuID = execution.vu.idInTest
+    const myRepo = context.pushRepositories[vuID - 1]
+
+    const myFile = `file-${vuID}-${Date.now()}`
+    exec.command("dd", ["if=/dev/urandom", `of=${myFile}`, "bs=1M", "count=1"], {
+        "dir": myRepo
+    })
+
+    exec.command("git", ["add", "-A"], {
+        "dir": myRepo
+    })
+
+    exec.command("git", ["commit", "-m", `Automated commit by VU ${vuID}`], {
+        "dir": myRepo
+    })
+
+    const myBranch = `branch-${vuID}-${Date.now()}`
+    try {
+        exec.command("git", ["push", "--force", "origin", `master:${myBranch}`], {
+            "dir": myRepo
+        })
+    } catch (e) {
+        console.log(e)
+    }
+}
+
+export function teardown(context) {
+    // exec.command("rm", ["-rf", context.scratchDir]);
 }

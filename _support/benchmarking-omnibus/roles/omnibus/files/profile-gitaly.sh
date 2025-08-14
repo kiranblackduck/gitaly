@@ -43,6 +43,10 @@ profile() {
 	# `git-repositories` will be mounted as `/dev/sdb`.
 	biolatency --disk "${seconds}" 1 > "${out_dir}/biolatency.txt" &
 
+  /src/bcc/tools/offcputime.py -p $( pgrep -x gitaly ) -m 10000 --folded "${seconds}" > "${out_dir}/offcputime.txt" &
+
+  timeout ${seconds} funclatency 'do_unlinkat' > "${out_dir}/funclatency.txt" &
+
 	# Details of processes performing the most block I/O.
 	biotop --noclear --rows 100 "${seconds}" 1 > "${out_dir}/biotop.txt" &
 
@@ -62,6 +66,9 @@ generate_flamegraphs() {
 	perf script --header --input="${all_perf_data}" \
 		| stackcollapse \
 		| flamegraph > "${all_perf_svg}" &
+
+	offcpu_svg="${out_dir}/offcpu.svg"
+	cat "${out_dir}/offcputime.txt" | flamegraph --hash --colors=perl --reverse --inverted > "${offcpu_svg}"
 
 	wait
 }

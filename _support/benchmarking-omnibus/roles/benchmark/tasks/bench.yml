@@ -50,6 +50,10 @@
     owner: gitaly_bench
     group: gitaly_bench
 
+- name: Display TARGET_GROUP env var
+  debug:
+    msg: "http://root:{{gitlab_root_password.stdout | urlencode | replace('/', '%2F')}}@{{target_internal_ip}}/benchmark"
+
 - name: Run k6
   command:
     argv:
@@ -80,48 +84,6 @@
       - "-gbenchmark"
   when: profile | bool
   delegate_to: "{{ target_host }}"
-
-
-- name: Install bpftrace
-  apt:
-    name: bpftrace
-    state: present
-
-- name: Start bpftrace probe (5 s)
-  shell: |
-    timeout 100s bpftrace -e '
-      tracepoint:fs/inode_lock { @start[args->inode] = nsecs; }
-      tracepoint:fs/inode_unlock / @start[args->inode] / {
-        u64 dur   = nsecs - @start[args->inode];
-        @max[args->inode] = max(@max[args->inode], dur);
-        delete(@start[args->inode]);
-      }
-      interval:s:1 {
-        foreach (k in @max) {
-          printf("inode %llu max_lock %.3f ms\n", k, @max[k]/1e6);
-        }
-        clear(@max);
-      }
-    ' > /tmp/probe.out
-  
-  async: "{{ bpftrace_wait_duration }}"
-  poll: 0
-  when: profile | bool
-  delegate_to: "{{ target_host }}"
-  register: bpftrace_wait
-
-- name: Wait for bpftrace to exit
-  async_status:
-    jid: "{{ bpftrace_wait.ansible_job_id }}"
-  register: bpftrace_result
-  until: bpftrace_result.finished
-  retries: 100
-  delay: 10
-  remote_user: gitaly_bench
-
-- name: Show probe output
-  debug:
-    msg: "{{ lookup('file', '/tmp/probe.out') }}"
 
 - name: Wait for k6 to exit
   async_status:
