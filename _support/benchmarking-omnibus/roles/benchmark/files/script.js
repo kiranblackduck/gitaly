@@ -3,28 +3,27 @@ import {default as execution} from "k6/execution";
 
 const cloneVUs = 2
 const pushVUs = 10
-const maxVUs = 30
+const maxVUs = 40
 
 export const options = {
     scenarios: {
-        clone: {
-            executor: 'constant-arrival-rate',
-            duration: '1m',
-            gracefulStop: '0s',
-            timeUnit: '1m',
-            rate: 10,
-            preAllocatedVUs: cloneVUs,
-            maxVUs: maxVUs/2,
-            exec: "clone",
-        },
+        // clone: {
+        //     executor: 'constant-arrival-rate',
+        //     duration: '1m',
+        //     gracefulStop: '0s',
+        //     timeUnit: '1m',
+        //     rate: 10,
+        //     preAllocatedVUs: cloneVUs,
+        //     exec: "clone",
+        // },
         push: {
             executor: 'constant-arrival-rate',
             duration: '1m',
             gracefulStop: '0s',
             timeUnit: '1s',
-            rate: 1,
+            rate: 5,
             preAllocatedVUs: pushVUs,
-            maxVUs: maxVUs/2,
+            maxVUs: 40,
             exec: "push",
         }
     },
