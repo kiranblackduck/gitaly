@@ -50,9 +50,40 @@
     owner: gitaly_bench
     group: gitaly_bench
 
+- name: Copy k6 test script to output directory
+  copy:
+    src: script.js
+    dest: /tmp/{{ run_name }}/script.js
+    mode: "0644"
+    owner: gitaly_bench
+    group: gitaly_bench
+
 - name: Display TARGET_GROUP env var
   debug:
     msg: "http://root:{{gitlab_root_password.stdout | urlencode | replace('/', '%2F')}}@{{target_internal_ip}}/benchmark"
+
+- name: Get GitLab PAT
+  uri:
+    url: "http://{{ target_internal_ip }}/oauth/token"
+    method: POST
+    validate_certs: no
+    status_code: 200
+    body_format: json
+    headers:
+      Content-Type: application/json
+    body: >
+      {
+      "grant_type": "password",
+      "username": "root",
+      "password": "{{ gitlab_root_password.stdout }}"
+      }
+  register: gitlab_access_token
+  tags:
+    - always
+
+- name: Show GitLab PAT
+  debug:
+    var: gitlab_access_token
 
 - name: Run k6
   command:
@@ -69,10 +100,16 @@
     chdir: /home/gitaly_bench
   environment:
     TARGET_GROUP: http://root:{{gitlab_root_password.stdout | urlencode | replace('/', '%2F')}}@{{target_internal_ip}}/benchmark
+    GITLAB_PAT: "{{ gitlab_access_token.json.access_token }}"
+    GITLAB_API_ROOT: http://{{target_internal_ip}}/api/v4
   async: "{{ workload_wait_duration }}"
   poll: 0
   register: workload_wait
   remote_user: gitaly_bench
+
+- name: Wait for k6 setup to (roughly) complete
+  pause:
+    seconds: 60
 
 - name: Profile system with perf and libbpf-tools
   command:

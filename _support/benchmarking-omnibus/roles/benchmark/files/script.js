@@ -1,7 +1,10 @@
 import exec from "k6/x/exec";
 import {default as execution} from "k6/execution";
+import http from 'k6/http';
+import { check } from 'k6';
 
 const cloneVUs = 2
+const apiVUs = 10
 const pushVUs = 10
 const maxVUs = 40
 
@@ -21,10 +24,20 @@ export const options = {
             duration: '1m',
             gracefulStop: '0s',
             timeUnit: '1s',
-            rate: 5,
+            rate: 10,
             preAllocatedVUs: pushVUs,
-            maxVUs: 40,
+            maxVUs: maxVUs * 0.75,
             exec: "push",
+        },
+        listRepositoryTree: {
+            executor: 'constant-arrival-rate',
+            duration: '1m',
+            gracefulStop: '0s',
+            timeUnit: '1s',
+            rate: 10,
+            preAllocatedVUs: apiVUs,
+            maxVUs: maxVUs * 0.25,
+            exec: "listRepositoryTree",
         }
     },
     setupTimeout: '10m'
@@ -34,7 +47,9 @@ export function setup() {
     const scratchDir = `/tmp/scratch-${Date.now()}`;
     exec.command("mkdir", ["-p", scratchDir])
 
+    const gitlabPAT = __ENV.GITLAB_PAT
     const repositoryURL = `${__ENV.TARGET_GROUP}/gitaly.git`
+    const projectName = "benchmark%2Fgitaly"
 
     const pushRepositories = []
     for (let i = 0; i < maxVUs; i++) {
@@ -46,8 +61,10 @@ export function setup() {
 
     return {
         repositoryURL,
+        projectName,
         scratchDir,
         pushRepositories,
+        gitlabPAT
     }
 }
 
@@ -100,6 +117,20 @@ export function push(context) {
     }
 }
 
+export function listRepositoryTree(context) {
+    const apiURL = `${__ENV.GITLAB_API_ROOT}/projects/${context.projectName}/repository/tree`
+
+    const res = http.get(apiURL, {
+        headers: {
+            'Authorization': `Bearer ${context.gitlabPAT}`,
+        },
+    })
+
+    check(res, {
+        'response code was 200': (res) => res.status == 200,
+    });
+}
+
 export function teardown(context) {
-    // exec.command("rm", ["-rf", context.scratchDir]);
+    exec.command("rm", ["-rf", context.scratchDir]);
 }
