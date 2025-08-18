@@ -148,10 +148,10 @@ func TestManager(t *testing.T) {
 				require.Equal(t, fs1.Root(), fs2.Root())
 
 				// Writing into shared snapshots is not allowed.
-				require.ErrorIs(t, os.WriteFile(filepath.Join(fs1.Root(), "some file"), nil, fs.ModePerm), os.ErrPermission)
+				require.ErrorIs(t, os.WriteFile(filepath.Join(fs1.Root(), "repositories", "some file"), nil, fs.ModePerm), os.ErrPermission)
 
 				expectedDirectoryState := testhelper.DirectoryState{
-					"/":                       {Mode: ModeReadOnlyDirectory},
+					"/":                       {Mode: mode.Directory},
 					"/repositories":           {Mode: ModeReadOnlyDirectory},
 					"/repositories/a":         {Mode: ModeReadOnlyDirectory},
 					"/repositories/a/refs":    {Mode: ModeReadOnlyDirectory},
@@ -185,7 +185,7 @@ func TestManager(t *testing.T) {
 				require.Equal(t, fs1.Root(), fs2.Root())
 
 				expectedDirectoryState := testhelper.DirectoryState{
-					"/":                       {Mode: ModeReadOnlyDirectory},
+					"/":                       {Mode: mode.Directory},
 					"/repositories":           {Mode: ModeReadOnlyDirectory},
 					"/repositories/a":         {Mode: ModeReadOnlyDirectory},
 					"/repositories/a/refs":    {Mode: ModeReadOnlyDirectory},
@@ -217,7 +217,7 @@ func TestManager(t *testing.T) {
 				defer testhelper.MustClose(t, fs1)
 
 				testhelper.RequireDirectoryState(t, fs1.Root(), "", testhelper.DirectoryState{
-					"/":                            {Mode: ModeReadOnlyDirectory},
+					"/":                            {Mode: mode.Directory},
 					"/pools":                       {Mode: ModeReadOnlyDirectory},
 					"/pools/b":                     {Mode: ModeReadOnlyDirectory},
 					"/pools/b/refs":                {Mode: ModeReadOnlyDirectory},
