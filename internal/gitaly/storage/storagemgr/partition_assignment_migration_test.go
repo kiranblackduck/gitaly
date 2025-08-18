@@ -206,7 +206,7 @@ func setupRepoWithObjectPool(t *testing.T, ctx context.Context, cfg config.Cfg, 
 
 	repo := localrepo.NewTestRepo(t, cfg, repoProto)
 
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	pool, err := objectpool.Create(

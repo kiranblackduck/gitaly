@@ -30,10 +30,11 @@ func TestRepo(t *testing.T) {
 		})
 
 		gitCmdFactory := gittest.NewCommandFactory(tb, cfg)
-		catfileCache := catfile.NewCache(cfg)
+		locator := config.NewLocator(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		tb.Cleanup(catfileCache.Stop)
 
-		repo := New(testhelper.NewLogger(t), config.NewLocator(cfg), gitCmdFactory, catfileCache, repoProto)
+		repo := New(testhelper.NewLogger(t), locator, gitCmdFactory, catfileCache, repoProto)
 
 		firstParentCommit := gittest.WriteCommit(t, cfg, repoPath, gittest.WithMessage("first parent"))
 		secondParentCommit := gittest.WriteCommit(t, cfg, repoPath, gittest.WithMessage("second parent"))
@@ -60,7 +61,8 @@ func TestRepo_Quarantine(t *testing.T) {
 	t.Parallel()
 
 	cfg := testcfg.Build(t)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	defer catfileCache.Stop()
 
 	ctx := testhelper.Context(t)
@@ -70,7 +72,7 @@ func TestRepo_Quarantine(t *testing.T) {
 
 	unquarantinedRepo := New(
 		testhelper.NewLogger(t),
-		config.NewLocator(cfg),
+		locator,
 		gittest.NewCommandFactory(t, cfg),
 		catfileCache,
 		repoProto,
@@ -135,6 +137,7 @@ func TestRepo_Quarantine_nonExistentRepository(t *testing.T) {
 	cfg := testcfg.Build(t)
 
 	quarantineDir := filepath.Join(cfg.Storages[0].Path, "quarantine")
+	locator := config.NewLocator(cfg)
 
 	for _, tc := range []struct {
 		desc          string
@@ -171,12 +174,12 @@ func TestRepo_Quarantine_nonExistentRepository(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			ctx := testhelper.Context(t)
 
-			catfileCache := catfile.NewCache(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			defer catfileCache.Stop()
 
 			repo := New(
 				testhelper.NewLogger(t),
-				config.NewLocator(cfg),
+				locator,
 				gittest.NewCommandFactory(t, cfg),
 				catfileCache,
 				tc.inputRepo,
@@ -198,7 +201,8 @@ func TestRepo_QuarantineOnly(t *testing.T) {
 	t.Parallel()
 
 	cfg := testcfg.Build(t)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	defer catfileCache.Stop()
 
 	ctx := testhelper.Context(t)
@@ -208,7 +212,7 @@ func TestRepo_QuarantineOnly(t *testing.T) {
 
 	unquarantinedRepo := New(
 		testhelper.NewLogger(t),
-		config.NewLocator(cfg),
+		locator,
 		gittest.NewCommandFactory(t, cfg),
 		catfileCache,
 		repoProto,
@@ -251,9 +255,9 @@ func TestRepo_StorageTempDir(t *testing.T) {
 	cfg := testcfg.Build(t)
 
 	gitCmdFactory := gittest.NewCommandFactory(t, cfg)
-	catfileCache := catfile.NewCache(cfg)
-	t.Cleanup(catfileCache.Stop)
 	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
+	t.Cleanup(catfileCache.Stop)
 
 	repoProto, _ := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,
@@ -276,9 +280,9 @@ func TestRepo_ObjectHash(t *testing.T) {
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
 
-	catfileCache := catfile.NewCache(cfg)
-	t.Cleanup(catfileCache.Stop)
 	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
+	t.Cleanup(catfileCache.Stop)
 
 	repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,
@@ -307,9 +311,9 @@ func TestRepo_IsOffloaded(t *testing.T) {
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
 
-	catfileCache := catfile.NewCache(cfg)
-	t.Cleanup(catfileCache.Stop)
 	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
+	t.Cleanup(catfileCache.Stop)
 	for _, tc := range []struct {
 		desc                string
 		configValues        map[string][]string

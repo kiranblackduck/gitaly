@@ -12,6 +12,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 )
@@ -21,6 +22,7 @@ func TestPipeline_revlist(t *testing.T) {
 
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
+	locator := config.NewLocator(cfg)
 
 	repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,
@@ -232,7 +234,7 @@ func TestPipeline_revlist(t *testing.T) {
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
-			catfileCache := catfile.NewCache(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			defer catfileCache.Stop()
 
 			objectInfoReader, cancel, err := catfileCache.ObjectInfoReader(ctx, repo)
@@ -290,7 +292,7 @@ func TestPipeline_revlist(t *testing.T) {
 		ctx, cancel := context.WithCancel(testhelper.Context(t))
 		defer cancel()
 
-		catfileCache := catfile.NewCache(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		defer catfileCache.Stop()
 
 		objectInfoReader, cancelReader, err := catfileCache.ObjectInfoReader(ctx, repo)
@@ -332,7 +334,7 @@ func TestPipeline_revlist(t *testing.T) {
 	t.Run("interleaving object reads", func(t *testing.T) {
 		ctx := testhelper.Context(t)
 
-		catfileCache := catfile.NewCache(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		defer catfileCache.Stop()
 
 		objectInfoReader, cancel, err := catfileCache.ObjectInfoReader(ctx, repo)
@@ -397,7 +399,8 @@ func TestPipeline_forEachRef(t *testing.T) {
 		Message: "annotated",
 	})
 
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	defer catfileCache.Stop()
 
 	objectInfoReader, cancel, err := catfileCache.ObjectInfoReader(ctx, repo)

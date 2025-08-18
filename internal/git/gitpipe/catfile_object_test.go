@@ -12,6 +12,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/catfile"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 )
@@ -21,6 +22,7 @@ func TestCatfileObject(t *testing.T) {
 
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
+	locator := config.NewLocator(cfg)
 
 	repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,
@@ -87,7 +89,7 @@ func TestCatfileObject(t *testing.T) {
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
-			catfileCache := catfile.NewCache(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			defer catfileCache.Stop()
 
 			objectReader, cancel, err := catfileCache.ObjectReader(ctx, repo)
@@ -135,7 +137,7 @@ func TestCatfileObject(t *testing.T) {
 	t.Run("context cancellation", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(testhelper.Context(t))
 
-		catfileCache := catfile.NewCache(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		defer catfileCache.Stop()
 
 		objectReader, objectReaderCancel, err := catfileCache.ObjectReader(ctx, repo)
@@ -167,7 +169,7 @@ func TestCatfileObject(t *testing.T) {
 	t.Run("context cancellation with cached process", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(testhelper.Context(t))
 
-		catfileCache := catfile.NewCache(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		defer catfileCache.Stop()
 
 		objectReader, objectReaderCancel, err := catfileCache.ObjectReader(ctx, repo)
@@ -216,7 +218,7 @@ func TestCatfileObject(t *testing.T) {
 	t.Run("spawning two pipes fails", func(t *testing.T) {
 		ctx := testhelper.Context(t)
 
-		catfileCache := catfile.NewCache(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		defer catfileCache.Stop()
 
 		objectReader, cancel, err := catfileCache.ObjectReader(ctx, repo)

@@ -177,10 +177,10 @@ func NewTestRepo(tb testing.TB, cfg config.Cfg, repo storage.Repository, factory
 	tb.Cleanup(cleanup)
 	require.NoError(tb, err)
 
-	catfileCache := catfile.NewCache(cfg)
-	tb.Cleanup(catfileCache.Stop)
-
 	locator := config.NewLocator(cfg)
+
+	catfileCache := catfile.NewCache(cfg, locator)
+	tb.Cleanup(catfileCache.Stop)
 
 	return New(logger, locator, gitCmdFactory, catfileCache, repo)
 }

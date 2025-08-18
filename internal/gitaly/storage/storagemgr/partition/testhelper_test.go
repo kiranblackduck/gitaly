@@ -1178,7 +1178,8 @@ func performReferenceUpdates(tb testing.TB, ctx context.Context, tx storage.Tran
 
 func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCase, setup testTransactionSetup) {
 	logger := testhelper.NewLogger(t)
-	catfileCache := catfile.NewCache(setup.Config)
+	locator := config.NewLocator(setup.Config)
+	catfileCache := catfile.NewCache(setup.Config, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	storageName := setup.Config.Storages[0].Name

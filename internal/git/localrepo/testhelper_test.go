@@ -49,7 +49,8 @@ func setupRepo(t *testing.T, opts ...setupRepoOption) (config.Cfg, *Repo, string
 	})
 
 	gitCmdFactory := gittest.NewCommandFactory(t, cfg, commandFactoryOpts...)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
-	return cfg, New(testhelper.NewLogger(t), config.NewLocator(cfg), gitCmdFactory, catfileCache, repoProto), repoPath
+	return cfg, New(testhelper.NewLogger(t), locator, gitCmdFactory, catfileCache, repoProto), repoPath
 }

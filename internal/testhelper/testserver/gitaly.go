@@ -454,7 +454,7 @@ func (gsd *gitalyServerDeps) createDependencies(tb testing.TB, ctx context.Conte
 	}
 
 	if gsd.catfileCache == nil {
-		cache := catfile.NewCache(cfg)
+		cache := catfile.NewCache(cfg, gsd.locator)
 		gsd.catfileCache = cache
 		tb.Cleanup(cache.Stop)
 	}

@@ -289,7 +289,7 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 		_ = conns.Close()
 	}()
 
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	defer catfileCache.Stop()
 	prometheus.MustRegister(catfileCache)
 

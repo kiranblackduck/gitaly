@@ -66,7 +66,7 @@ func TestManager_Create(t *testing.T) {
 
 				storageLocator := config.NewLocator(cfg)
 				gitCmdFactory := gittest.NewCommandFactory(tb, cfg)
-				catfileCache := catfile.NewCache(cfg)
+				catfileCache := catfile.NewCache(cfg, storageLocator)
 				tb.Cleanup(catfileCache.Stop)
 				txManager := transaction.NewTrackingManager()
 				migrationStateManager := migration.NewStateManager(&[]migration.Migration{})
@@ -326,7 +326,7 @@ func TestManager_Create_incremental(t *testing.T) {
 
 				storageLocator := config.NewLocator(cfg)
 				gitCmdFactory := gittest.NewCommandFactory(tb, cfg)
-				catfileCache := catfile.NewCache(cfg)
+				catfileCache := catfile.NewCache(cfg, storageLocator)
 				tb.Cleanup(catfileCache.Stop)
 				txManager := transaction.NewTrackingManager()
 				migrationStateManager := migration.NewStateManager(&[]migration.Migration{})
@@ -470,7 +470,7 @@ func TestManager_Restore_latest(t *testing.T) {
 
 				storageLocator := config.NewLocator(cfg)
 				gitCmdFactory := gittest.NewCommandFactory(tb, cfg)
-				catfileCache := catfile.NewCache(cfg)
+				catfileCache := catfile.NewCache(cfg, storageLocator)
 				tb.Cleanup(catfileCache.Stop)
 				txManager := transaction.NewTrackingManager()
 				migrationStateManager := migration.NewStateManager(&[]migration.Migration{})
@@ -835,7 +835,7 @@ func TestManager_Restore_specific(t *testing.T) {
 
 				storageLocator := config.NewLocator(cfg)
 				gitCmdFactory := gittest.NewCommandFactory(tb, cfg)
-				catfileCache := catfile.NewCache(cfg)
+				catfileCache := catfile.NewCache(cfg, storageLocator)
 				tb.Cleanup(catfileCache.Stop)
 				txManager := transaction.NewTrackingManager()
 				migrationStateManager := migration.NewStateManager(&[]migration.Migration{})

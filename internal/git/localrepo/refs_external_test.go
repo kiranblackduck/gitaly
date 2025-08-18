@@ -42,9 +42,10 @@ func setupRepoWithHooksServer(t *testing.T, ctx context.Context, cfg config.Cfg,
 		SkipCreationViaService: true,
 	})
 	gitCmdFactory := gittest.NewCommandFactory(t, cfg)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
-	repo := localrepo.New(testhelper.NewLogger(t), config.NewLocator(cfg), gitCmdFactory, catfileCache, repoProto)
+	repo := localrepo.New(testhelper.NewLogger(t), locator, gitCmdFactory, catfileCache, repoProto)
 
 	return repoPath, repo
 }

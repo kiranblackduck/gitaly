@@ -44,7 +44,7 @@ func TestTransactionRecoveryMiddleware(t *testing.T) {
 	ctx := testhelper.Context(t)
 
 	cfg := testcfg.Build(t)
-
+	locator := config.NewLocator(cfg)
 	logger := testhelper.SharedLogger(t)
 
 	dbMgr, err := databasemgr.NewDBManager(
@@ -57,7 +57,7 @@ func TestTransactionRecoveryMiddleware(t *testing.T) {
 	require.NoError(t, err)
 	defer dbMgr.Close()
 
-	cache := catfile.NewCache(cfg)
+	cache := catfile.NewCache(cfg, locator)
 	defer cache.Stop()
 
 	ptnMgr, err := node.NewManager(cfg.Storages, NewFactory(

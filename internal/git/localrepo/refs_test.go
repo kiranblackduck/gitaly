@@ -327,12 +327,13 @@ func TestRepo_GetRemoteReferences(t *testing.T) {
 
 	annotatedTagOID := text.ChompBytes(gittest.Exec(t, cfg, "-C", repoPath, "rev-parse", "annotated-tag"))
 
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	defer catfileCache.Stop()
 
 	repo := New(
 		testhelper.NewLogger(t),
-		config.NewLocator(cfg),
+		locator,
 		gitCmdFactory,
 		catfileCache,
 		&gitalypb.Repository{StorageName: "default", RelativePath: filepath.Join(relativePath, ".git")},

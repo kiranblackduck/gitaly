@@ -219,10 +219,11 @@ func getOffloadingStorageSink(t *testing.T, ctx context.Context, localBucketURL 
 func setupNodeForTransaction(t *testing.T, ctx context.Context, cfg gitalycfg.Cfg, sink *offloading.Sink) *nodeimpl.Manager {
 	logger := testhelper.SharedLogger(t)
 	cmdFactory := gittest.NewCommandFactory(t, cfg)
-	catfileCache := catfile.NewCache(cfg)
+	locator := gitalycfg.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
-	localRepoFactory := localrepo.NewFactory(logger, gitalycfg.NewLocator(cfg), cmdFactory, catfileCache)
+	localRepoFactory := localrepo.NewFactory(logger, locator, cmdFactory, catfileCache)
 
 	dbMgr, err := databasemgr.NewDBManager(
 		ctx,

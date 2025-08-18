@@ -194,6 +194,7 @@ func TestMigrator(t *testing.T) {
 	logger := testhelper.NewLogger(t)
 	hook := testhelper.AddLoggerHook(logger)
 	metrics := NewMetrics()
+	locator := config.NewLocator(cfg)
 
 	dbMgr, err := databasemgr.NewDBManager(
 		ctx,
@@ -205,11 +206,11 @@ func TestMigrator(t *testing.T) {
 	require.NoError(t, err)
 	defer dbMgr.Close()
 
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	cmdFactory := gittest.NewCommandFactory(t, cfg)
-	localRepoFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, catfileCache)
+	localRepoFactory := localrepo.NewFactory(logger, locator, cmdFactory, catfileCache)
 
 	partitionFactoryOptions := []partition.FactoryOption{
 		partition.WithCmdFactory(cmdFactory),

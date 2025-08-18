@@ -61,14 +61,15 @@ func setupObjectPoolWithCfg(t *testing.T, ctx context.Context, cfg config.Cfg, o
 
 	gitCommandFactory := gittest.NewCommandFactory(t, cfg, gitcmd.WithSkipHooks())
 
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 	txManager := transaction.NewManager(cfg, setupCfg.logger, backchannel.NewRegistry())
 
 	pool, err := Create(
 		ctx,
 		setupCfg.logger,
-		config.NewLocator(cfg),
+		locator,
 		gitCommandFactory,
 		catfileCache,
 		txManager,

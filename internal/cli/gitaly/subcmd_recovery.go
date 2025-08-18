@@ -147,7 +147,8 @@ func setupRecoveryContext(ctx context.Context, cmd *cli.Command) (rc recoveryCon
 		return nil
 	})
 
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	recoveryContext.cleanupFuncs.PushFront(func() error {
 		catfileCache.Stop()
 		return nil
@@ -155,7 +156,7 @@ func setupRecoveryContext(ctx context.Context, cmd *cli.Command) (rc recoveryCon
 
 	partitionFactoryOptions := []partition.FactoryOption{
 		partition.WithCmdFactory(gitCmdFactory),
-		partition.WithRepoFactory(localrepo.NewFactory(logger, config.NewLocator(cfg), gitCmdFactory, catfileCache)),
+		partition.WithRepoFactory(localrepo.NewFactory(logger, locator, gitCmdFactory, catfileCache)),
 		partition.WithMetrics(partition.NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))),
 		partition.WithRaftConfig(cfg.Raft),
 	}

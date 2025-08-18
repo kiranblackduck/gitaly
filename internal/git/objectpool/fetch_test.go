@@ -416,14 +416,15 @@ func testWithAndWithoutTransaction(t *testing.T, ctx context.Context, testFunc f
 
 		logger := testhelper.SharedLogger(t)
 		cmdFactory := gittest.NewCommandFactory(t, cfg)
-		catfileCache := catfile.NewCache(cfg)
+		locator := config.NewLocator(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		t.Cleanup(catfileCache.Stop)
 
 		dbMgr, err := databasemgr.NewDBManager(ctx, cfg.Storages, keyvalue.NewBadgerStore, helper.NewNullTickerFactory(), logger)
 		require.NoError(t, err)
 		defer dbMgr.Close()
 
-		localRepoFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, catfileCache)
+		localRepoFactory := localrepo.NewFactory(logger, locator, cmdFactory, catfileCache)
 
 		partitionFactoryOptions := []partition.FactoryOption{
 			partition.WithCmdFactory(cmdFactory),

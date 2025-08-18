@@ -22,7 +22,7 @@ func TestFactory(t *testing.T) {
 	locator := config.NewLocator(cfg)
 	cmdFactory := gittest.NewCommandFactory(t, cfg)
 
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	defer catfileCache.Stop()
 
 	factory := NewFactory(testhelper.NewLogger(t), locator, cmdFactory, catfileCache)

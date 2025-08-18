@@ -226,7 +226,8 @@ func TestRepo_CloneBundle(t *testing.T) {
 			ctx := testhelper.Context(t)
 			cfg := testcfg.Build(t)
 			gitCmdFactory := gittest.NewCommandFactory(t, cfg)
-			catfileCache := catfile.NewCache(cfg)
+			locator := config.NewLocator(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			defer catfileCache.Stop()
 
 			repoProto := &gitalypb.Repository{
@@ -235,7 +236,7 @@ func TestRepo_CloneBundle(t *testing.T) {
 			}
 
 			data := tc.setup(t, ctx, cfg)
-			repo := New(testhelper.NewLogger(t), config.NewLocator(cfg), gitCmdFactory, catfileCache, repoProto)
+			repo := New(testhelper.NewLogger(t), locator, gitCmdFactory, catfileCache, repoProto)
 
 			err := repo.CloneBundle(ctx, data.reader)
 			if data.expectedErr != nil {

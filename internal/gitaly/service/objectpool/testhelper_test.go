@@ -83,7 +83,8 @@ func createObjectPool(
 
 	logger := testhelper.SharedLogger(tb)
 	txManager := transaction.NewManager(cfg, logger, nil)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	tb.Cleanup(catfileCache.Stop)
 	// Make sure that the object pool is created as it will be validated locally in FromProto.
 	conn := gittest.DialService(tb, ctx, cfg)
@@ -92,7 +93,7 @@ func createObjectPool(
 	pool, err := objectpool.FromProto(
 		ctx,
 		logger,
-		config.NewLocator(cfg),
+		locator,
 		gittest.NewCommandFactory(tb, cfg),
 		catfileCache,
 		txManager,
