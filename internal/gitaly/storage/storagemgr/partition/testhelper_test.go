@@ -1588,7 +1588,7 @@ func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCas
 
 					if step.CustomHooks != nil {
 						require.NoError(t,
-							repoutil.SetCustomHooks(ctx, logger, config.NewLocator(setup.Config), nil, bytes.NewReader(step.CustomHooks), repo),
+							repoutil.SetCustomHooksWithOptions(ctx, logger, config.NewLocator(setup.Config), nil, bytes.NewReader(step.CustomHooks), repo, false),
 						)
 					}
 
