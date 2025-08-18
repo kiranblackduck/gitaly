@@ -1,9 +1,6 @@
 package partition
 
 import (
-	"path/filepath"
-	"testing"
-
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
@@ -12,6 +9,8 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/conflict/fshistory"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"path/filepath"
+	"testing"
 )
 
 func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []transactionTestCase {

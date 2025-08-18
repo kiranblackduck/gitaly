@@ -149,10 +149,16 @@ func (l *configLocator) GetRepoPath(ctx context.Context, repo storage.Repository
 }
 
 // GetStorageByName will return the path for the storage, which is fetched by
-// its key. An error is return if it cannot be found.
+// its key. If we are in transaction, the file system snapshot's root directory is returned.
+// An error is return if it cannot be found.
 func (l *configLocator) GetStorageByName(ctx context.Context, storageName string) (string, error) {
 	if storageName == "" {
 		return "", structerr.NewInvalidArgument("%w", storage.ErrStorageNotSet)
+	}
+
+	tx := storage.ExtractTransaction(ctx)
+	if tx != nil {
+		return tx.FS().Root(), nil
 	}
 
 	storagePath, ok := l.conf.StoragePath(storageName)
@@ -174,7 +180,12 @@ func (l *configLocator) StateDir(storageName string) (string, error) {
 }
 
 // TempDir returns the path to the temp dir for a storage.
-func (l *configLocator) TempDir(storageName string) (string, error) {
+func (l *configLocator) TempDir(ctx context.Context, storageName string) (string, error) {
+	if ctx != nil {
+		if txn := storage.ExtractTransaction(ctx); txn != nil {
+			return filepath.Join(txn.FS().Root(), tmpRootPrefix), nil
+		}
+	}
 	return l.getPath(storageName, tmpRootPrefix)
 }
 

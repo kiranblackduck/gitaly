@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
@@ -62,7 +63,7 @@ func (s *snapshot) RelativePath(relativePath string) string {
 func (s *snapshot) Close() error {
 	if s.readOnly {
 		// Make the directories writable again so we can remove the snapshot.
-		if err := s.setDirectoryMode(mode.Directory); err != nil {
+		if err := s.setDirectoryMode(mode.Directory, nil); err != nil {
 			return fmt.Errorf("make writable: %w", err)
 		}
 	}
@@ -75,8 +76,35 @@ func (s *snapshot) Close() error {
 }
 
 // setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
-func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
-	return storage.SetDirectoryMode(s.root, mode)
+func (s *snapshot) setDirectoryMode(mode fs.FileMode, paths []string) error {
+	//if len(paths) == 0 {
+	//	return storage.SetDirectoryMode(s.root, mode)
+	//}
+	//for _, path := range paths {
+	//	if err := storage.SetDirectoryMode(filepath.Join(s.root, path), mode); err != nil {
+	//		return err
+	//	}
+	//}
+	//return nil
+
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return err
+	}
+
+	if len(entries) == 0 {
+		return storage.SetDirectoryMode(s.root, mode)
+	}
+
+	for _, entry := range entries {
+		if entry.Name() == config.GitalyDataPrefix {
+			continue
+		}
+		if err := storage.SetDirectoryMode(filepath.Join(s.root, entry.Name()), mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // newSnapshot creates a new file system snapshot of the given root directory. The snapshot is created by copying
@@ -111,7 +139,7 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 	if readOnly {
 		// Now that we've finished creating the snapshot, change the directory permissions to read-only
 		// to prevent writing in the snapshot.
-		if err := s.setDirectoryMode(ModeReadOnlyDirectory); err != nil {
+		if err := s.setDirectoryMode(ModeReadOnlyDirectory, relativePaths); err != nil {
 			return nil, fmt.Errorf("make read-only: %w", err)
 		}
 	}

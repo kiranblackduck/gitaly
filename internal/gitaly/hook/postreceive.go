@@ -227,12 +227,12 @@ func (m *GitLabHookManager) postReceiveHook(ctx context.Context, payload gitcmd.
 		return errors.New("")
 	}
 
-	executor, err := m.newCustomHooksExecutor(ctx, repo, "post-receive")
+	executor, err := m.newCustomHooksExecutor(nil, repo, "post-receive")
 	if err != nil {
 		return structerr.NewInternal("creating custom hooks executor: %w", err)
 	}
 
-	customEnv, err := m.customHooksEnv(ctx, payload, pushOptions, env)
+	customEnv, err := m.customHooksEnv(ctx, payload, pushOptions, env, false)
 	if err != nil {
 		return structerr.NewInternal("constructing custom hook environment: %w", err)
 	}

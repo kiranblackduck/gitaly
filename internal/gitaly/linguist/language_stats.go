@@ -127,7 +127,7 @@ func (c *languageStats) save(ctx context.Context, repo *localrepo.Repo, commitID
 		return fmt.Errorf("languageStats save get repo path: %w", err)
 	}
 
-	tempPath, err := repo.StorageTempDir()
+	tempPath, err := repo.StorageTempDir(ctx)
 	if err != nil {
 		return fmt.Errorf("languageStats locate temp dir: %w", err)
 	}

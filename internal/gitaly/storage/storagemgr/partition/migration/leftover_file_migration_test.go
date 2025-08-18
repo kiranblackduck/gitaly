@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -22,7 +21,6 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testserver"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/transactiontest"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"google.golang.org/grpc"
 )
@@ -35,15 +33,7 @@ func TestNewLeftoverFileMigration_WithOrWithoutFeatureFlag(t *testing.T) {
 }
 
 func testNewLeftoverFileMigration(t *testing.T, ctx context.Context) {
-	var mu sync.RWMutex
 	t.Parallel()
-	cfg := testcfg.Build(t)
-
-	var migrationPtr *[]migration.Migration
-	var migrations []migration.Migration
-	migrationPtr = &migrations
-	repoClient, socket := runGitalyServer(t, cfg, testserver.WithMigrations(migrationPtr))
-	cfg.SocketPath = socket
 
 	for _, tc := range []struct {
 		desc                 string
@@ -60,6 +50,13 @@ func testNewLeftoverFileMigration(t *testing.T, ctx context.Context) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 
+			cfg := testcfg.Build(t)
+
+			var migrationPtr *[]migration.Migration
+			var migrations []migration.Migration
+			migrationPtr = &migrations
+			repoClient, socket := runGitalyServer(t, cfg, testserver.WithMigrations(migrationPtr))
+			cfg.SocketPath = socket
 			poolSetup := createLeftoverMigrationRepo(t, ctx, cfg, true, "")
 			repoSetup := createLeftoverMigrationRepo(t, ctx, cfg, false, poolSetup.repoPath)
 
@@ -93,22 +90,12 @@ func testNewLeftoverFileMigration(t *testing.T, ctx context.Context) {
 			}
 
 			// Avoid racing if other test also change the migration slice.
-			mu.Lock()
 			migrations = []migration.Migration{migration.NewLeftoverFileMigration(config.NewLocator(cfg))}
 
 			_, err = repoClient.RepositorySize(ctx, &gitalypb.RepositorySizeRequest{
 				Repository: repoSetup.repo,
 			})
-			mu.Unlock()
 			require.NoError(t, err)
-
-			// Force WAL sync to ensure migration transaction effects are applied to disk
-			// before checking directory state. Migration commits to WAL but doesn't
-			// guarantee immediate filesystem application.
-			conn, err := client.New(ctx, cfg.SocketPath)
-			require.NoError(t, err)
-			defer testhelper.MustClose(t, conn)
-			transactiontest.ForceWALSync(t, ctx, conn, repoSetup.repo)
 
 			// Verify repo directory
 			testhelper.RequireDirectoryState(t, repoSetup.repoPath, "", repoSetup.expectedRepoDirState)

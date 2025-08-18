@@ -39,6 +39,11 @@ func ContextWithTransaction(ctx context.Context, tx Transaction) context.Context
 // ExtractTransaction extracts the transaction from the context. Nil is returned if there's
 // no transaction in the context.
 func ExtractTransaction(ctx context.Context) Transaction {
+
+	if ctx == nil {
+		return nil
+	}
+
 	value := ctx.Value(keyTransaction{})
 	if value == nil {
 		return nil

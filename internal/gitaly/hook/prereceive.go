@@ -172,7 +172,7 @@ func (m *GitLabHookManager) preReceiveHook(ctx context.Context, payload gitcmd.H
 		return fmt.Errorf("creating custom hooks executor: %w", err)
 	}
 
-	customEnv, err := m.customHooksEnv(ctx, payload, pushOptions, envs)
+	customEnv, err := m.customHooksEnv(ctx, payload, pushOptions, envs, true)
 	if err != nil {
 		return structerr.NewInternal("constructing custom hook environment: %w", err)
 	}

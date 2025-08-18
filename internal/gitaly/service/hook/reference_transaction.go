@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/hook"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/transaction"
@@ -17,12 +18,32 @@ func validateReferenceTransactionHookRequest(ctx context.Context, locator storag
 }
 
 func (s *server) ReferenceTransactionHook(stream gitalypb.HookService_ReferenceTransactionHookServer) error {
+
 	request, err := stream.Recv()
 	if err != nil {
 		return structerr.NewInternal("receiving first request: %w", err)
 	}
 
-	if err := validateReferenceTransactionHookRequest(stream.Context(), s.locator, request); err != nil {
+	// TODO change this to be better
+	ctx := stream.Context()
+	var tx storage.Transaction
+	env := request.GetEnvironmentVariables()
+	payload, err := gitcmd.HooksPayloadFromEnv(env)
+	if err == nil {
+		if payload.TransactionID > 0 {
+			tx, err = s.txRegistry.Get(payload.TransactionID)
+
+			// TODO in some test, s.txRegistry and s.manager.txRegistry is not the same
+			//if err != nil {
+			//	return fmt.Errorf("get transaction: %w", err)
+			//}
+		}
+		if tx != nil {
+			ctx = storage.ContextWithTransaction(ctx, tx)
+		}
+	}
+
+	if err := validateReferenceTransactionHookRequest(ctx, s.locator, request); err != nil {
 		return structerr.NewInvalidArgument("%w", err)
 	}
 

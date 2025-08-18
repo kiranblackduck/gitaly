@@ -66,10 +66,11 @@ func GetReferences(ctx context.Context, repoExecutor RepositoryExecutor, cfg Get
 // GetSymbolicRef reads the symbolic reference.
 func GetSymbolicRef(ctx context.Context, repoExecutor RepositoryExecutor, refname git.ReferenceName) (git.Reference, error) {
 	var stdout strings.Builder
+	var stderr strings.Builder
 	if err := repoExecutor.ExecAndWait(ctx, Command{
 		Name: "symbolic-ref",
 		Args: []string{string(refname)},
-	}, WithDisabledHooks(), WithStdout(&stdout)); err != nil {
+	}, WithDisabledHooks(), WithStdout(&stdout), WithStderr(&stderr)); err != nil {
 		return git.Reference{}, err
 	}
 

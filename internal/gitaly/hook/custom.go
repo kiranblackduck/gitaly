@@ -47,6 +47,7 @@ func (e CustomHookError) Unwrap() error {
 //
 // Any files which are either not executable or have a trailing `~` are ignored.
 func (m *GitLabHookManager) newCustomHooksExecutor(ctx context.Context, repo *gitalypb.Repository, hookName string) (customHooksExecutor, error) {
+
 	repoPath, err := m.locator.GetRepoPath(ctx, repo)
 	if err != nil {
 		return nil, err
@@ -161,8 +162,17 @@ func isValidHook(path string) bool {
 	return true
 }
 
-func (m *GitLabHookManager) customHooksEnv(ctx context.Context, payload gitcmd.HooksPayload, pushOptions []string, envs []string) ([]string, error) {
-	repoPath, err := m.locator.GetRepoPath(ctx, payload.Repo, storage.WithRepositoryVerificationSkipped())
+func (m *GitLabHookManager) customHooksEnv(ctx context.Context, payload gitcmd.HooksPayload, pushOptions []string, envs []string,
+	useCtxToFindRepoPath bool) ([]string, error) {
+
+	var repoPath string
+	var err error
+	if useCtxToFindRepoPath {
+		repoPath, err = m.locator.GetRepoPath(ctx, payload.Repo, storage.WithRepositoryVerificationSkipped())
+	} else {
+		repoPath, err = m.locator.GetRepoPath(nil, payload.Repo, storage.WithRepositoryVerificationSkipped())
+
+	}
 	if err != nil {
 		return nil, err
 	}
