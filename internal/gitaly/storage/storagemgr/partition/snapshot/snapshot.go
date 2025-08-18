@@ -92,7 +92,16 @@ func (s *snapshot) Close() error {
 
 // setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
 func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
-	return storage.SetDirectoryMode(s.root, mode)
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := storage.SetDirectoryMode(filepath.Join(s.root, entry.Name()), mode); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // newSnapshot creates a new file system snapshot of the given root directory. The snapshot is created by copying
