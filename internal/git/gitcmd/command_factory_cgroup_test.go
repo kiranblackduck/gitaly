@@ -9,7 +9,9 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/cgroups"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/fsrecorder"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
@@ -65,10 +67,14 @@ func TestNewCommandAddsToCgroup(t *testing.T) {
 type mockTransaction struct {
 	storage.Transaction
 	originalRepo *gitalypb.Repository
+	fs           storage.FS
 }
 
 func (m *mockTransaction) OriginalRepository(storage.Repository) *gitalypb.Repository {
 	return m.originalRepo
+}
+func (m *mockTransaction) FS() storage.FS {
+	return m.fs
 }
 
 func TestNewCommandCgroupStable(t *testing.T) {
@@ -109,10 +115,14 @@ func TestNewCommandCgroupStable(t *testing.T) {
 		require.NoError(t, err)
 		defer cleanup()
 
-		originalRepo := &gitalypb.Repository{StorageName: "default", RelativePath: "some/relative/path"}
+		//originalRepo := &gitalypb.Repository{StorageName: "default", RelativePath: "some/relative/path"}
 
+		locator := config.NewLocator(cfg)
+		storagePath, err := locator.GetStorageByName(ctx, "default")
+		require.NoError(t, err)
 		ctx = storage.ContextWithTransaction(ctx, &mockTransaction{
-			originalRepo: originalRepo,
+			fs: fsrecorder.NewFS(storagePath, nil),
+			//originalRepo: originalRepo,
 		})
 
 		cmd, err := gitCmdFactory.New(ctx, repo, gitcmd.Command{
@@ -128,6 +138,6 @@ func TestNewCommandCgroupStable(t *testing.T) {
 		require.NotNil(t, customFields)
 
 		logrusFields := customFields.Fields()
-		require.Equal(t, originalRepo.GetStorageName()+"/"+originalRepo.GetRelativePath(), logrusFields["command.cgroup_path"])
+		require.Equal(t, "default/"+repo.GetRelativePath(), logrusFields["command.cgroup_path"])
 	})
 }

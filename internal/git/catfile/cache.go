@@ -241,7 +241,14 @@ func (c *ProcessCache) getOrCreateProcess(
 	span, ctx := tracing.StartSpanIfHasParent(ctx, spanName, nil)
 	defer span.Finish()
 
-	cacheKey, isCacheable := newCacheKey(fmt.Sprintf("%d", roundToNearestFiveMinute(time.Now())), repo)
+	//cacheKey, isCacheable := newCacheKey(fmt.Sprintf("%d", roundToNearestFiveMinute(time.Now())), repo)
+	// TODO make this better, hash the txn.FS().Root()?
+	sessionID := fmt.Sprintf("%d", roundToNearestFiveMinute(time.Now()))
+	txn := storage.ExtractTransaction(ctx)
+	if txn != nil {
+		sessionID = fmt.Sprintf("%d+%s", roundToNearestFiveMinute(time.Now()), txn.FS().Root())
+	}
+	cacheKey, isCacheable := newCacheKey(sessionID, repo)
 
 	if isCacheable {
 		// We only try to look up cached processes in case it is cacheable, which requires a

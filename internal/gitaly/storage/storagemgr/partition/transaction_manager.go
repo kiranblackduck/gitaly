@@ -26,6 +26,7 @@ import (
 	housekeepingcfg "gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/config"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/reftable"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/git/updateref"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/keyvalue"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
@@ -413,20 +414,23 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 		txn.fs = fsrecorder.NewFS(txn.snapshot.Root(), txn.walEntry)
 
 		if txn.repositoryTarget() {
-			txn.repositoryExists, err = mgr.doesRepositoryExist(ctx, txn.snapshot.RelativePath(txn.relativePath))
+			//txn.repositoryExists, err = mgr.doesRepositoryExist(ctx, txn.snapshot.RelativePath(txn.relativePath))
+			txn.repositoryExists, err = mgr.doesRepositoryExist(ctx, txn.relativePath)
 			if err != nil {
 				return nil, fmt.Errorf("does repository exist: %w", err)
 			}
 
-			txn.snapshotRepository = mgr.repositoryFactory.Build(txn.snapshot.RelativePath(txn.relativePath))
+			//txn.snapshotRepository = mgr.repositoryFactory.Build(txn.snapshot.RelativePath(txn.relativePath))
+			txn.snapshotRepository = mgr.repositoryFactory.Build(txn.relativePath)
 			if txn.write {
 				if txn.repositoryExists {
+					ctxWithTxn := storage.ContextWithTransaction(ctx, txn)
 					txn.quarantineDirectory = filepath.Join(txn.stagingDirectory, "quarantine")
 					if err := os.MkdirAll(filepath.Join(txn.quarantineDirectory, "pack"), mode.Directory); err != nil {
 						return nil, fmt.Errorf("create quarantine directory: %w", err)
 					}
 
-					txn.snapshotRepository, err = txn.snapshotRepository.Quarantine(ctx, txn.quarantineDirectory)
+					txn.snapshotRepository, err = txn.snapshotRepository.Quarantine(ctxWithTxn, txn.quarantineDirectory)
 					if err != nil {
 						return nil, fmt.Errorf("quarantine: %w", err)
 					}
@@ -436,13 +440,13 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 						return nil, fmt.Errorf("create reference recorder tmp dir: %w", err)
 					}
 
-					refBackend, err := txn.snapshotRepository.ReferenceBackend(ctx)
+					refBackend, err := txn.snapshotRepository.ReferenceBackend(ctxWithTxn)
 					if err != nil {
 						return nil, fmt.Errorf("reference backend: %w", err)
 					}
 
 					if refBackend == git.ReferenceBackendFiles {
-						objectHash, err := txn.snapshotRepository.ObjectHash(ctx)
+						objectHash, err := txn.snapshotRepository.ObjectHash(ctxWithTxn)
 						if err != nil {
 							return nil, fmt.Errorf("object hash: %w", err)
 						}
@@ -453,7 +457,7 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 					}
 
 					if refBackend == git.ReferenceBackendReftables {
-						snapshotRepositoryPath, err := txn.snapshotRepository.Path(ctx)
+						snapshotRepositoryPath, err := txn.snapshotRepository.Path(ctxWithTxn)
 						if err != nil {
 							return nil, fmt.Errorf("snapshot repository path: %w", err)
 						}
@@ -516,7 +520,8 @@ func (txn *Transaction) PartitionRelativePaths() []string {
 // the repository in the transaction's snapshot.
 func (txn *Transaction) RewriteRepository(repo *gitalypb.Repository) *gitalypb.Repository {
 	rewritten := proto.Clone(repo).(*gitalypb.Repository)
-	rewritten.RelativePath = txn.snapshot.RelativePath(repo.GetRelativePath())
+	//rewritten.RelativePath = txn.snapshot.RelativePath(repo.GetRelativePath())
+	//rewritten.RelativePath = repo.GetRelativePath()
 
 	if repo.GetRelativePath() == txn.relativePath {
 		rewritten.GitObjectDirectory = txn.snapshotRepository.GetGitObjectDirectory()
@@ -1078,6 +1083,7 @@ type resultChannel chan commitResult
 // commit queues the transaction for processing and returns once the result has been determined.
 func (mgr *TransactionManager) commit(ctx context.Context, transaction *Transaction) (storage.LSN, error) {
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.Commit", nil)
+	ctx = storage.ContextWithTransaction(ctx, transaction)
 	defer span.Finish()
 
 	transaction.result = make(resultChannel, 1)
@@ -1229,6 +1235,7 @@ func (txn *Transaction) referenceUpdatesToProto() []*gitalypb.LogEntry_Reference
 // complete state and stages it into the transaction for committing.
 func (mgr *TransactionManager) stageRepositoryCreation(ctx context.Context, transaction *Transaction) error {
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.stageRepositoryCreation", nil)
+	//ctx = storage.ContextWithTransaction(ctx, transaction)
 	defer span.Finish()
 
 	objectHash, err := transaction.snapshotRepository.ObjectHash(ctx)
@@ -1264,23 +1271,29 @@ func (mgr *TransactionManager) stageRepositoryCreation(ctx context.Context, tran
 
 // setupStagingRepository sets up a snapshot that is used for verifying and staging changes. It contains up to
 // date state of the partition. It does not have the quarantine configured.
-func (mgr *TransactionManager) setupStagingRepository(ctx context.Context, transaction *Transaction) (*localrepo.Repo, error) {
+func (mgr *TransactionManager) setupStagingRepository(ctx context.Context, transaction *Transaction) (context.Context, *localrepo.Repo, error) {
 	defer trace.StartRegion(ctx, "setupStagingRepository").End()
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.setupStagingRepository", nil)
 	defer span.Finish()
 
 	if transaction.stagingSnapshot != nil {
-		return nil, errors.New("staging snapshot already setup")
+		return ctx, nil, errors.New("staging snapshot already setup")
 	}
 
 	var err error
 	transaction.stagingSnapshot, err = mgr.snapshotManager.GetSnapshot(ctx, []string{transaction.relativePath}, true)
 	if err != nil {
-		return nil, fmt.Errorf("new snapshot: %w", err)
+		return ctx, nil, fmt.Errorf("new snapshot: %w", err)
 	}
 
-	return mgr.repositoryFactory.Build(transaction.stagingSnapshot.RelativePath(transaction.relativePath)), nil
+	// a wrapped ctx that point to staging root
+	stagingTxn := &Transaction{
+		fs: fsrecorder.NewFS(transaction.stagingSnapshot.Root(), nil),
+	}
+	stagingCtx := storage.ContextWithTransaction(ctx, stagingTxn)
+
+	return stagingCtx, mgr.repositoryFactory.Build(transaction.relativePath), nil
 }
 
 // packPrefixRegexp matches the output of `git index-pack` where it
@@ -1307,7 +1320,7 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 		return nil
 	}
 
-	if _, err := os.Stat(mgr.getAbsolutePath(transaction.snapshotRepository.GetRelativePath())); err != nil {
+	if _, err := os.Stat(mgr.getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath())); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("stat: %w", err)
 		}
@@ -1318,6 +1331,8 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.packObjects", nil)
+	ctx = storage.ContextWithTransaction(ctx, transaction)
+
 	defer span.Finish()
 
 	// We want to only pack the objects that are present in the quarantine as they are potentially
@@ -1494,7 +1509,7 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 // why we don't track 'tables.list' operation here.
 func (mgr *TransactionManager) preparePackRefsReftable(ctx context.Context, transaction *Transaction) error {
 	runPackRefs := transaction.runHousekeeping.packRefs
-	repoPath := mgr.getAbsolutePath(transaction.snapshotRepository.GetRelativePath())
+	repoPath := mgr.getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath())
 
 	if err := allowReftableCompaction(repoPath); err != nil {
 		return fmt.Errorf("allow reftable compaction: %w", err)
@@ -1590,7 +1605,7 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 
 	// First walk to collect the list of loose refs.
 	looseReferences := make(map[git.ReferenceName]struct{})
-	repoPath := mgr.getAbsolutePath(transaction.snapshotRepository.GetRelativePath())
+	repoPath := mgr.getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath())
 	if err := filepath.WalkDir(filepath.Join(repoPath, "refs"), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -1764,7 +1779,7 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 	transaction.result <- func() commitResult {
 		var zeroOID git.ObjectID
 		if transaction.repositoryTarget() {
-			repositoryExists, err := mgr.doesRepositoryExist(ctx, transaction.relativePath)
+			repositoryExists, err := mgr.doesRepositoryExist(nil, transaction.relativePath)
 			if err != nil {
 				return commitResult{error: fmt.Errorf("does repository exist: %w", err)}
 			}
@@ -1801,7 +1816,7 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 				if refBackend == git.ReferenceBackendReftables || transaction.runHousekeeping != nil {
 					if refBackend == git.ReferenceBackendReftables {
 						if err := transaction.reftableRecorder.stageTables(ctx,
-							mgr.getAbsolutePath(transaction.relativePath),
+							mgr.getAbsolutePath(ctx, transaction.relativePath),
 							transaction,
 						); err != nil {
 							return commitResult{error: fmt.Errorf("stage tables: %w", err)}
@@ -1844,6 +1859,7 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 		// Prepare the transaction to conflict check it. We'll commit it later if we
 		// succeed logging the transaction.
 		mgr.mutex.Lock()
+		//conflictMgrCtx := storage.ContextWithTransaction(ctx, transaction)
 		preparedTX, err := mgr.conflictMgr.Prepare(ctx, &conflict.Transaction{
 			ReadLSN:            transaction.SnapshotLSN(),
 			TargetRelativePath: transaction.relativePath,
@@ -1956,6 +1972,18 @@ func (mgr *TransactionManager) verifyFileSystemOperations(ctx context.Context, t
 			}
 
 			if err := fsTX.Remove(path); err != nil {
+				//entries, err := os.ReadDir(path)
+				//var entriesString []string
+				//fmt.Printf("Contents of directory '%s':\n", path)
+				//for _, entry := range entries {
+				//	if entry.IsDir() {
+				//		fmt.Printf("[DIR]  %s\n", entry.Name())
+				//	} else {
+				//		fmt.Printf("[FILE] %s\n", entry.Name())
+				//	}
+				//	entriesString = append(entriesString, entry.Name())
+				//}
+				//return nil, fmt.Errorf("remove: dirs %v, %w", entriesString, err)
 				return nil, fmt.Errorf("remove: %w", err)
 			}
 		}
@@ -2103,7 +2131,7 @@ func (mgr *TransactionManager) initialize(ctx context.Context) error {
 func (mgr *TransactionManager) doesRepositoryExist(ctx context.Context, relativePath string) (bool, error) {
 	defer trace.StartRegion(ctx, "doesRepositoryExist").End()
 
-	stat, err := os.Stat(mgr.getAbsolutePath(relativePath))
+	stat, err := os.Stat(mgr.getAbsolutePath(ctx, relativePath))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
@@ -2119,14 +2147,211 @@ func (mgr *TransactionManager) doesRepositoryExist(ctx context.Context, relative
 	return true, nil
 }
 
-// getAbsolutePath returns the relative path's absolute path in the storage.
-func (mgr *TransactionManager) getAbsolutePath(relativePath ...string) string {
+// getAbsolutePath returns the relative path's absolute path in the storage. when ctx is nil, you get the
+// original repo abs path, otherwise you get snapshot repo abs path
+func (mgr *TransactionManager) getAbsolutePath(ctx context.Context, relativePath ...string) string {
+	if ctx != nil {
+		if txn := storage.ExtractTransaction(ctx); txn != nil {
+			return filepath.Join(append([]string{txn.FS().Root()}, relativePath...)...)
+		}
+	}
+
 	return filepath.Join(append([]string{mgr.storagePath}, relativePath...)...)
 }
 
 // packFilePath returns a log entry's pack file's absolute path in the wal files directory.
 func packFilePath(walFiles string) string {
 	return filepath.Join(walFiles, "transaction.pack")
+}
+
+// verifyReferences verifies that the references in the transaction apply on top of the already accepted
+// reference changes. The old tips in the transaction are verified against the current actual tips.
+// It returns the write-ahead log entry for the reference transactions successfully verified.
+func (mgr *TransactionManager) verifyReferences(ctx context.Context, transaction *Transaction) error {
+	defer trace.StartRegion(ctx, "verifyReferences").End()
+
+	if len(transaction.referenceUpdates) == 0 {
+		return nil
+	}
+
+	span, _ := tracing.StartSpanIfHasParent(ctx, "transaction.verifyReferences", nil)
+	defer span.Finish()
+
+	stagingCtx, stagingRepository, err := mgr.setupStagingRepository(ctx, transaction)
+	if err != nil {
+		return fmt.Errorf("setup staging snapshot: %w", err)
+	}
+
+	// Apply quarantine to the staging repository in order to ensure the new objects are available when we
+	// are verifying references. Without it we'd encounter errors about missing objects as the new objects
+	// are not in the repository.
+	stagingRepositoryWithQuarantine, err := stagingRepository.Quarantine(stagingCtx, transaction.quarantineDirectory)
+	if err != nil {
+		return fmt.Errorf("quarantine: %w", err)
+	}
+
+	if err := mgr.verifyReferencesWithGitForReftables(stagingCtx, transaction.manifest.GetReferenceTransactions(), transaction, stagingRepositoryWithQuarantine); err != nil {
+		return fmt.Errorf("verify references with git: %w", err)
+	}
+
+	return nil
+}
+
+// verifyReferencesWithGitForReftables is responsible for converting the logical reference updates
+// to transaction operations.
+//
+// To ensure that we don't modify existing tables and autocompact, we lock the existing tables
+// before applying the updates. This way the reftable backend will only create new tables
+func (mgr *TransactionManager) verifyReferencesWithGitForReftables(
+	ctx context.Context,
+	referenceTransactions []*gitalypb.LogEntry_ReferenceTransaction,
+	tx *Transaction,
+	repo *localrepo.Repo,
+) error {
+	reftablePath := mgr.getAbsolutePath(ctx, repo.GetRelativePath(), "reftable/")
+	existingTables := make(map[string]struct{})
+	lockedTables := make(map[string]struct{})
+
+	// reftableWalker allows us to walk the reftable directory.
+	reftableWalker := func(handler func(path string) error) fs.WalkDirFunc {
+		return func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+
+			if d.IsDir() {
+				if filepath.Base(path) == "reftable" {
+					return nil
+				}
+
+				return fmt.Errorf("unexpected directory: %s", filepath.Base(path))
+			}
+
+			return handler(path)
+		}
+	}
+
+	// We first track the existing tables in the reftable directory.
+	if err := filepath.WalkDir(
+		reftablePath,
+		reftableWalker(func(path string) error {
+			if filepath.Base(path) == "tables.list" {
+				return nil
+			}
+
+			existingTables[path] = struct{}{}
+
+			return nil
+		}),
+	); err != nil {
+		return fmt.Errorf("finding reftables: %w", err)
+	}
+
+	// We then lock existing tables as to disable the autocompaction.
+	for table := range existingTables {
+		lockedPath := table + ".lock"
+
+		f, err := os.Create(lockedPath)
+		if err != nil {
+			return fmt.Errorf("creating reftable lock: %w", err)
+		}
+		if err = f.Close(); err != nil {
+			return fmt.Errorf("closing reftable lock: %w", err)
+		}
+
+		lockedTables[lockedPath] = struct{}{}
+	}
+
+	// Since autocompaction is now disabled, adding references will
+	// add new tables but not compact them.
+	for _, referenceTransaction := range referenceTransactions {
+		if err := mgr.applyReferenceTransaction(ctx, referenceTransaction.GetChanges(), repo); err != nil {
+			return fmt.Errorf("applying reference: %w", err)
+		}
+	}
+
+	// With this, we can track the new tables added along with the 'tables.list'
+	// as operations on the transaction.
+	if err := filepath.WalkDir(
+		reftablePath,
+		reftableWalker(func(path string) error {
+			if _, ok := lockedTables[path]; ok {
+				return nil
+			}
+
+			if _, ok := existingTables[path]; ok {
+				return nil
+			}
+
+			base := filepath.Base(path)
+
+			if base == "tables.list" {
+				tx.walEntry.RemoveDirectoryEntry(filepath.Join(tx.relativePath, "reftable", base))
+			}
+			return tx.walEntry.CreateFile(path, filepath.Join(tx.relativePath, "reftable", base))
+		}),
+	); err != nil {
+		return fmt.Errorf("finding reftables: %w", err)
+	}
+
+	// Finally release the locked tables.
+	for lockedTable := range lockedTables {
+		if err := os.Remove(lockedTable); err != nil {
+			return fmt.Errorf("deleting locked file: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// applyReferenceTransaction applies a reference transaction with `git update-ref`.
+func (mgr *TransactionManager) applyReferenceTransaction(ctx context.Context, changes []*gitalypb.LogEntry_ReferenceTransaction_Change, repository *localrepo.Repo) (returnedErr error) {
+	defer trace.StartRegion(ctx, "applyReferenceTransaction").End()
+
+	updater, err := updateref.New(ctx, repository, updateref.WithDisabledTransactions(), updateref.WithNoDeref())
+	if err != nil {
+		return fmt.Errorf("new: %w", err)
+	}
+	defer func() {
+		if err := updater.Close(); err != nil {
+			returnedErr = errors.Join(returnedErr, fmt.Errorf("close updater: %w", err))
+		}
+	}()
+
+	if err := updater.Start(); err != nil {
+		return fmt.Errorf("start: %w", err)
+	}
+
+	version, err := repository.GitVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("git version: %w", err)
+	}
+
+	for _, change := range changes {
+		if len(change.GetNewTarget()) > 0 {
+			if err := updater.UpdateSymbolicReference(
+				version,
+				git.ReferenceName(change.GetReferenceName()),
+				git.ReferenceName(change.GetNewTarget()),
+			); err != nil {
+				return fmt.Errorf("update symref %q: %w", change.GetReferenceName(), err)
+			}
+		} else {
+			if err := updater.Update(git.ReferenceName(change.GetReferenceName()), git.ObjectID(change.GetNewOid()), ""); err != nil {
+				return fmt.Errorf("update %q: %w", change.GetReferenceName(), err)
+			}
+		}
+	}
+
+	if err := updater.Prepare(); err != nil {
+		return fmt.Errorf("prepare: %w", err)
+	}
+
+	if err := updater.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+
+	return nil
 }
 
 // appendLogEntry appends a log entry of a transaction to the write-ahead log. After the log entry is appended to WAL,

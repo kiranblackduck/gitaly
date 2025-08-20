@@ -130,6 +130,8 @@ func CreateRepository(tb testing.TB, ctx context.Context, cfg config.Cfg, config
 
 	require.Less(tb, len(configs), 2, "you must either pass no or exactly one option")
 
+	//ffSet := featureflag.FromContext(ctx)
+
 	opts := CreateRepositoryConfig{}
 	if len(configs) == 1 {
 		opts = configs[0]
@@ -205,7 +207,11 @@ func CreateRepository(tb testing.TB, ctx context.Context, cfg config.Cfg, config
 
 		tb.Cleanup(func() {
 			// The ctx parameter would be canceled by now as the tests defer the cancellation.
-			if _, err := client.RemoveRepository(context.TODO(), &gitalypb.RemoveRepositoryRequest{
+			ctx := context.TODO()
+			//for k, v := range ffSet {
+			//	ctx = featureflag.ContextWithFeatureFlag(ctx, k, v)
+			//}
+			if _, err := client.RemoveRepository(ctx, &gitalypb.RemoveRepositoryRequest{
 				Repository: repository,
 			}); err != nil {
 				if st, ok := status.FromError(err); ok && st.Code() == codes.NotFound {

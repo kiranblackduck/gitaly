@@ -122,6 +122,7 @@ func (mgr *TransactionManager) prepareHousekeeping(ctx context.Context, transact
 	}
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.prepareHousekeeping", nil)
+	ctx = storage.ContextWithTransaction(ctx, transaction)
 	defer span.Finish()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("total", "prepare")
@@ -214,8 +215,8 @@ func (mgr *TransactionManager) prepareRepacking(ctx context.Context, transaction
 
 	// Build a working repository pointing to snapshot repository. Housekeeping task can access the repository
 	// without the needs for quarantine.
-	workingRepository := mgr.repositoryFactory.Build(transaction.snapshot.RelativePath(transaction.relativePath))
-	repoPath := mgr.getAbsolutePath(workingRepository.GetRelativePath())
+	workingRepository := mgr.repositoryFactory.Build(transaction.relativePath)
+	repoPath := mgr.getAbsolutePath(ctx, workingRepository.GetRelativePath())
 
 	isFullRepack, err := housekeeping.ValidateRepacking(repack.config)
 	if err != nil {
@@ -422,7 +423,7 @@ func (mgr *TransactionManager) prepareCommitGraphs(ctx context.Context, transact
 	}
 
 	if err := housekeeping.WriteCommitGraph(ctx,
-		mgr.repositoryFactory.Build(transaction.snapshot.RelativePath(transaction.relativePath)),
+		mgr.repositoryFactory.Build(transaction.relativePath),
 		transaction.runHousekeeping.writeCommitGraphs.config,
 	); err != nil {
 		return fmt.Errorf("re-writing commit graph: %w", err)
@@ -471,6 +472,7 @@ func (mgr *TransactionManager) verifyHousekeeping(ctx context.Context, transacti
 	defer trace.StartRegion(ctx, "verifyHousekeeping").End()
 
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.verifyHousekeeping", nil)
+	ctx = storage.ContextWithTransaction(ctx, transaction)
 	defer span.Finish()
 
 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("total", "verify")
@@ -589,7 +591,7 @@ func (mgr *TransactionManager) verifyRepacking(ctx context.Context, transaction 
 
 	// Setup a working repository of the destination repository and all changes of current transactions. All
 	// concurrent changes must land in that repository already.
-	stagingRepository, err := mgr.setupStagingRepository(ctx, transaction)
+	stagingCtx, stagingRepository, err := mgr.setupStagingRepository(ctx, transaction)
 	if err != nil {
 		return fmt.Errorf("setting up new snapshot for verifying repacking: %w", err)
 	}
@@ -626,7 +628,7 @@ func (mgr *TransactionManager) verifyRepacking(ctx context.Context, transaction 
 		return fmt.Errorf("walking committed entries: %w", err)
 	}
 
-	if err := mgr.verifyObjectsExist(ctx, stagingRepository, objectDependencies); err != nil {
+	if err := mgr.verifyObjectsExist(stagingCtx, stagingRepository, objectDependencies); err != nil {
 		var errInvalidObject localrepo.InvalidObjectError
 		if errors.As(err, &errInvalidObject) {
 			return errRepackConflictPrunedObject
@@ -653,13 +655,13 @@ func (mgr *TransactionManager) verifyPackRefsReftable(transaction *Transaction) 
 	// repository before the compaction. However, concurrent writes might have occurred which
 	// wrote new tables to the target repository. We shouldn't loose that data. So we merge
 	// the compacted tables.list with the newer tables from the target repository's tables.list.
-	repoPath := mgr.getAbsolutePath(transaction.relativePath)
+	repoPath := mgr.getAbsolutePath(nil, transaction.relativePath)
 	newTableList, err := reftable.ReadTablesList(repoPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading tables.list: %w", err)
 	}
 
-	snapshotRepoPath := mgr.getAbsolutePath(transaction.snapshotRepository.GetRelativePath())
+	snapshotRepoPath := mgr.getAbsolutePath(storage.ContextWithTransaction(context.Background(), transaction), transaction.snapshotRepository.GetRelativePath())
 
 	// tables.list is hard-linked from the repository to the snapshot, we shouldn't
 	// directly write to it as we'd modify the original. So let's remove the
@@ -726,6 +728,7 @@ func (mgr *TransactionManager) verifyPackRefsReftable(transaction *Transaction) 
 // parsing and regenerating the packed-refs file. So, let's settle down with a conflict error at this point.
 func (mgr *TransactionManager) verifyPackRefsFiles(ctx context.Context, transaction *Transaction, zeroOID git.ObjectID) (*gitalypb.LogEntry_Housekeeping_PackRefs, error) {
 	packRefs := transaction.runHousekeeping.packRefs
+	ctx = storage.ContextWithTransaction(ctx, transaction)
 
 	// Check for any concurrent ref deletion between this transaction's snapshot LSN to the end.
 	if err := mgr.walkCommittedEntries(transaction, func(entry *gitalypb.LogEntry, objectDependencies map[git.ObjectID]struct{}) error {
@@ -788,7 +791,7 @@ func (mgr *TransactionManager) verifyPackRefsFiles(ctx context.Context, transact
 		if isDir {
 			// If this is a directory, we need to ensure it is actually empty before removing
 			// it. Check if we find any directory entries we haven't yet deleted.
-			entries, err := os.ReadDir(mgr.getAbsolutePath(relativePath))
+			entries, err := os.ReadDir(mgr.getAbsolutePath(nil, relativePath))
 			if err != nil {
 				return fmt.Errorf("read dir: %w", err)
 			}
@@ -843,10 +846,10 @@ func (mgr *TransactionManager) prepareOffloading(ctx context.Context, transactio
 	// Loading configurations for offloading
 	cfg := transaction.runHousekeeping.runOffloading.config
 
-	workingRepository := mgr.repositoryFactory.Build(transaction.snapshot.RelativePath(transaction.relativePath))
+	workingRepository := mgr.repositoryFactory.Build(transaction.relativePath)
 	// workingRepoPath is the current repository path which we are performing operations on.
 	// In the context of transaction, workingRepoPath is a snapshot repository.
-	workingRepoPath := mgr.getAbsolutePath(workingRepository.GetRelativePath())
+	workingRepoPath := mgr.getAbsolutePath(ctx, workingRepository.GetRelativePath())
 	// Find the original repository's absolute path. In the context of transaction, originalRepo is the repo
 	// which we are taking a snapshot of.
 	originalRepo := &gitalypb.Repository{
@@ -979,10 +982,10 @@ func (mgr *TransactionManager) prepareRehydrating(ctx context.Context, transacti
 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.prepareRehydrating", nil)
 	defer span.Finish()
 
-	workingRepository := mgr.repositoryFactory.Build(transaction.snapshot.RelativePath(transaction.relativePath))
+	workingRepository := mgr.repositoryFactory.Build(transaction.relativePath)
 	// workingRepoPath is the current repository path which we are performing operations on.
 	// In the context of transaction, workingRepoPath is a snapshot repository.
-	workingRepoPath := mgr.getAbsolutePath(workingRepository.GetRelativePath())
+	workingRepoPath := mgr.getAbsolutePath(ctx, workingRepository.GetRelativePath())
 
 	prefix := transaction.runHousekeeping.runRehydrating.prefix
 	packFilesToDownload, err := mgr.offloadingSink.List(ctx, prefix)

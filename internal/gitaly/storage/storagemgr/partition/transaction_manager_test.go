@@ -372,8 +372,9 @@ func TestTransactionManager(t *testing.T) {
 		"Housekeeping/CommitGraphs":        generateHousekeepingCommitGraphsTests(t, ctx, setup),
 		"Consumer":                         generateConsumerTests(t, setup),
 		"KeyValue":                         generateKeyValueTests(t, setup),
-		"Offloading":                       generateOffloadingTests(t, ctx, testPartitionID, relativePath),
-		"Rehydrating":                      generateRehydratingTests(t, ctx, testPartitionID, relativePath),
+
+		"Offloading":  generateOffloadingTests(t, ctx, testPartitionID, relativePath),
+		"Rehydrating": generateRehydratingTests(t, ctx, testPartitionID, relativePath),
 	}
 
 	for desc, tests := range subTests {
@@ -507,8 +508,8 @@ func generateCommonTests(t *testing.T, ctx context.Context, setup testTransactio
 			desc: "commit returns if transaction processing stops before transaction acceptance",
 			skip: func(t *testing.T) {
 				testhelper.SkipWithRaft(t, `The hook is installed before appending log entry, before
-					recorder is activated. Hence, it's not feasible to differentiate between normal
-					entries and Raft internal entries`)
+							recorder is activated. Hence, it's not feasible to differentiate between normal
+							entries and Raft internal entries`)
 			},
 			steps: steps{
 				StartManager{

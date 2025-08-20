@@ -63,7 +63,7 @@ func (m *GitLabHookManager) updateHook(ctx context.Context, payload gitcmd.Hooks
 		return structerr.NewInternal("%w", err)
 	}
 
-	customEnv, err := m.customHooksEnv(ctx, payload, nil, env)
+	customEnv, err := m.customHooksEnv(ctx, payload, nil, env, true)
 	if err != nil {
 		return structerr.NewInternal("constructing custom hook environment: %w", err)
 	}

@@ -60,6 +60,18 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 
 			path := string(op.GetPath())
 			if err := os.Remove(filepath.Join(storageRoot, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				//entries, err := os.ReadDir(filepath.Join(storageRoot, path))
+				//var entriesString []string
+				//fmt.Printf("Contents of directory '%s':\n", path)
+				//for _, entry := range entries {
+				//	if entry.IsDir() {
+				//		fmt.Printf("[DIR]  %s\n", entry.Name())
+				//	} else {
+				//		fmt.Printf("[FILE] %s\n", entry.Name())
+				//	}
+				//	entriesString = append(entriesString, entry.Name())
+				//}
+				//return fmt.Errorf("remove: dirs %v, %w", entriesString, err)
 				return fmt.Errorf("remove: %w", err)
 			}
 

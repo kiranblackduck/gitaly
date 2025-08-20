@@ -66,7 +66,8 @@ func remove(
 		}
 	}
 
-	tempDir, err := locator.TempDir(repository.GetStorageName())
+	// Need a tmp folder in OriginalStoragePath
+	tempDir, err := locator.TempDir(ctx, repository.GetStorageName())
 	if err != nil {
 		return structerr.NewInternal("temporary directory: %w", err)
 	}
