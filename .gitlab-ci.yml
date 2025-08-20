@@ -216,7 +216,7 @@ build-test-bundle:
   needs: [ ]
   stage: build
   tags:
-    - gitlab-org
+    - bundle-uri
   script:
     - go version
     - echo "Job done!"
