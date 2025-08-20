@@ -548,12 +548,16 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 			}
 			defer nodeMgr.Close()
 
+			reftableRecovery := reftable.NewRecoveryMiddleware(protoregistry.GitalyProtoPreregistered, node, locator, localrepoFactory)
 			recoveryMiddleware := storagemgr.NewTransactionRecoveryMiddleware(protoregistry.GitalyProtoPreregistered, nodeMgr)
+
 			txMiddleware = server.TransactionMiddleware{
 				UnaryInterceptors: []grpc.UnaryServerInterceptor{
+					reftableRecovery.UnaryServerInterceptor(),
 					recoveryMiddleware.UnaryServerInterceptor(),
 				},
 				StreamInterceptors: []grpc.StreamServerInterceptor{
+					reftableRecovery.StreamServerInterceptor(),
 					recoveryMiddleware.StreamServerInterceptor(),
 				},
 			}
