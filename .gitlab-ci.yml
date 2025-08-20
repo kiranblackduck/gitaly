@@ -215,6 +215,8 @@ workflow:
 build-test-bundle:
   needs: [ ]
   stage: build
+  tags:
+    - gitlab-org
   script:
     - go version
     - echo "Job done!"
