@@ -81,10 +81,6 @@
   tags:
     - always
 
-- name: Show GitLab PAT
-  debug:
-    var: gitlab_access_token
-
 - name: Run k6
   command:
     argv:

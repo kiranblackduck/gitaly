@@ -1,16 +1,4 @@
 ---
-# needed for Ansible > 4.0 https://github.com/ansible/ansible/issues/74830
-- name: Install acl
-  apt:
-    name:
-      - acl
-    state: present
-
-- name: Update all packages to their latest version
-  ansible.builtin.apt:
-    name: "*"
-    state: latest
-
 - include_tasks: setup-git.yml
 - include_tasks: setup-go.yml
 
@@ -30,7 +18,7 @@
     PATH: "{{ ansible_env.PATH }}:/usr/local/go/bin:/home/gitaly_bench/go/bin"
     GOPATH: /home/gitaly_bench/go
 
-- name: Move k6 binary to /usr/local/bin
+- name: Install k6
   copy:
     src: /home/gitaly_bench/k6
     dest: /usr/local/bin/k6

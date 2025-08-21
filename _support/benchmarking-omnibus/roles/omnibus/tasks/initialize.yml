@@ -4,21 +4,6 @@
     user: root
     key: "{{ hostvars[groups['client'][0]]['client_ssh_key'] | b64decode }}"
 
-# needed for Ansible > 4.0 https://github.com/ansible/ansible/issues/74830
-- name: Install acl
-  apt:
-    name:
-      - acl
-    state: present
-
-- name: Update all packages to their latest version
-  ansible.builtin.apt:
-    name: "*"
-    state: latest
-
-- name: Update apt cache
-  apt: update_cache=yes
-
 - name: Enable and start SSH service
   systemd:
     name: ssh

@@ -4,9 +4,7 @@ import http from 'k6/http';
 import { check } from 'k6';
 
 const cloneVUs = 2
-const apiVUs = 10
-const pushVUs = 10
-const maxVUs = 40
+const maxVUs = 10
 
 export const options = {
     scenarios: {
@@ -21,22 +19,20 @@ export const options = {
         // },
         push: {
             executor: 'constant-arrival-rate',
-            duration: '1m',
+            duration: '30s',
             gracefulStop: '0s',
             timeUnit: '1s',
             rate: 10,
-            preAllocatedVUs: pushVUs,
-            maxVUs: maxVUs * 0.75,
+            preAllocatedVUs: Math.floor(maxVUs * 0.75),
             exec: "push",
         },
         listRepositoryTree: {
             executor: 'constant-arrival-rate',
-            duration: '1m',
+            duration: '30s',
             gracefulStop: '0s',
             timeUnit: '1s',
             rate: 10,
-            preAllocatedVUs: apiVUs,
-            maxVUs: maxVUs * 0.25,
+            preAllocatedVUs: Math.floor(maxVUs * 0.25),
             exec: "listRepositoryTree",
         }
     },

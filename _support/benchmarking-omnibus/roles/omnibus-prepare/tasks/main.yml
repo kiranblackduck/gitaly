@@ -1,26 +1,24 @@
 ---
-- name: Add universe repository
-  command: add-apt-repository universe -y
-  become: true
-
 - name: Install pip
   ansible.builtin.apt:
     name: python3-pip
 
-- name: Install dependencies for gitlab_project
+- name: Install dependencies for gitlab modules
   ansible.builtin.pip:
     name:
       - python-gitlab
       - requests
 
+- name: Persist GitLab root password
+  copy:
+    src: /etc/gitlab/initial_root_password
+    dest: /etc/gitlab/initial_root_password.bak
+    remote_src: yes
+
 - name: Extract GitLab root password
-  shell: "awk '/Password: / {print $2}' /etc/gitlab/initial_root_password"
+  shell: "awk '/Password: / {print $2}' /etc/gitlab/initial_root_password.bak"
   register: gitlab_root_password
   changed_when: false
-
-- name: Display extracted password
-  debug:
-    msg: "GitLab root password: {{ gitlab_root_password.stdout }}"
 
 - name: Get GitLab PAT
   uri:
@@ -38,14 +36,8 @@
       "password": "{{ gitlab_root_password.stdout }}"
       }
   register: gitlab_access_token
-  tags:
-    - always
 
-- name: Show GitLab PAT
-  debug:
-    var: gitlab_access_token
-
-- name: "Create benchmark group"
+- name: Create benchmark group
   community.general.gitlab_group:
     api_url: http://{{ internal }}
     api_username: root

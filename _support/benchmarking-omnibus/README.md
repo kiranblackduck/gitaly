@@ -2,9 +2,7 @@
 
 ## What is this?
 
-An Ansible script for running RPC-level benchmarks against Gitaly.
-
-**Note**: You must be a member of the `gitaly-benchmark-0150d6cf` GCP group.
+An Ansible script for running arbitrary benchmarks against Gitaly running via Omnibus GitLab.
 
 ## Steps for use
 
@@ -15,8 +13,8 @@ An Ansible script for running RPC-level benchmarks against Gitaly.
 1. Create a new Python virtualenv: `python3 -m venv env`
 1. Activate the virtualenv: `source env/bin/activate`
 1. Install Ansible: `python3 -m pip install -r requirements.txt`
-1. **Optional**: `cp config-infrastructure.yml.example config-infrastructure.yml` to customize the machine type uses for benchmarking
-1. **Optional**: `cp config-workload.yml.example config-workload.yml` to customize the benchmark workloads that will be executed
+1. Make a copy of the config file to set your GCP project ID. You can also customise the machine types and
+   test repositories: `cp config-infrastructure.yml.example config-infrastructure.yml`
 
 ### 2. Create instance
 
@@ -24,9 +22,9 @@ An Ansible script for running RPC-level benchmarks against Gitaly.
 ./create-benchmark-instance
 ```
 
-This will create a Gitaly node and a small client node to send requests to
-Gitaly over gRPC. This will prompt for the Gitaly revision to be built,
-instance name, and public SSH key to use for connections.
+This will create an Omnibus node and a small client node to send requests to
+GitLab. This will prompt for the GitLab version to be installed, instance name,
+and public SSH key to use for connections.
 
 Use the `gitaly_bench` user to SSH into the instance if desired:
 
@@ -40,9 +38,12 @@ ssh gitaly_bench@<INSTANCE_ADDRESS>
 ./configure-benchmark-instance
 ```
 
-Build and install Gitaly from source with from desired reference and install
-profiling tools like `perf` and `libbpf-tools`. A disk image containing the
-test repositories will be mounted to `/mnt/git-repositories` on the Gitaly node.
+Install GitLab via the Omnibus package, install profiling tools, and seed the
+GitLab instance with the list of repositories configured in `config-infrastructure.yml`.
+
+Note that repositories are added via the GitLab Import API from a Git remote, so
+be aware when choosing particularly large repositories as they can be time-consuming
+to import.
 
 ### 4. Run benchmarks
 
@@ -50,43 +51,23 @@ test repositories will be mounted to `/mnt/git-repositories` on the Gitaly node.
 ./run-benchmarks
 ```
 
-Run the benchmarks specified in `group_vars/all.yml`. By default Gitaly is
-profiled with `perf` and `libbpf-tools` for flamegraphs and other metrics, which
-may add ~10% overhead. Set the `profile` variable to `false` to disable profiling:
+Run the k6 scenarios specified in `roles/benchmark/files/script.js`. Gitaly will
+be profiled by executing the `roles/omnibus/files/profile-gitaly.sh` script.
+
+The benchmarks can be customised by editing `script.js` and re-running
+`./run-benchmarks` to copy the script and execute the scenarios.
+
+The profiling can be customised by editing `profile-gitaly.sh` and re-running
+`./configure-benchmark-instance` to propagate the script to all target instances.
 
 ```shell
 ./run-benchmarks --extra-vars "profile=false"
 ```
 
 On completion a tarball of the benchmark output will be written to
-`results/benchmark-<GITALY_REVISION>-<BENCH_TIMESTAMP>.tar.gz`. This will
-have a directory for each repository tested against each RPC containing:
-
-- `ghz.json` - Output in JSON format from [ghz](https://ghz.sh) for the run.
-- `gitaly.log` - The main Gitaly log file.
-
-To retrieve the 99th percentile duration in milliseconds from `ghz.json` use:
-
-```shell
-jq '.latencyDistribution[] | select(.percentage==99) | .latency / 1000000' ghz.json
-```
-
-When profiling is enabled, the following are also present:
-
-- `all-perf.svg` - Flamegraph built from a system-wide `perf` capture. This uses
-  `--call-graph=dwarf` and will provide accurate stack traces for Git but
-  Gitaly's will be invalid.
-- `biolatency.txt` - Histogram of block I/O latency, separated by disk.
-  `/mnt/git-repositories` will be disk `/dev/sdb`.
-- `biotop.txt` - List of the processes performing the most block I/O.
-- `cpu-dist-off.txt` - Histogram of duration programs spent unscheduled by the
-  kernel.
-- `cpu-dist-on.txt` - Histogram of duration programs spent running.
-- `gitaly-execs.txt` - List of all processes forked by Gitaly and their command
-  line arguments.
-- `gitaly-perf.svg` - Flamegraph built from running `perf` against Gitaly only.
-  This uses `--call-graph=fp` for accurate stack traces for Golang.
-- `page-cachestat.txt` - Kernel page cache hit rate.
+`results/benchmark-<GITLAB_VERSION>-<BENCH_TIMESTAMP>.tar.gz`. This will
+have a directory for each host being benchmarked (named after what was specified
+in `config-infrastructure.yml`) containing logs and profiling output.
 
 ### 5. Destroy instance
 
