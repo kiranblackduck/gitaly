@@ -11,10 +11,14 @@ omnibus_instances:
     machine_type: "n2d-standard-2"
     disk_type: "pd-balanced"
     disk_size: 100
+    gitaly:
+      transactions: true
   - name: "large"
     machine_type: "n2d-standard-16"
     disk_type: "pd-balanced"
     disk_size: 100
+    gitaly:
+      transactions: true
 benchmark_region: "australia-southeast2"
 benchmark_zone: "australia-southeast2-a"
 

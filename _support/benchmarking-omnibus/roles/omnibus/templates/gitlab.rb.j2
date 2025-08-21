@@ -1,0 +1,7 @@
+gitaly['configuration'] = {
+    transactions: {
+    {% if target_instance['gitaly']['transactions'] %}
+        enabled: true
+    {% endif %}
+    }
+}

@@ -1,4 +1,17 @@
 ---
+- name: Load infrastructure configuration
+  include_vars:
+    file: "{{ playbook_dir }}/config-infrastructure.yml"
+    name: config_infrastructure
+
+- name: Get current instance configuration
+  set_fact:
+    target_instance: "{{ config_infrastructure['omnibus_instances'] | selectattr('name', 'equalto', omnibus_name) | first }}"
+
+- name: Show config
+  debug:
+    var: target_instance
+
 - name: Install client SSH pubkey
   authorized_key:
     user: root
@@ -26,6 +39,17 @@
     update_cache: yes
   environment:
     EXTERNAL_URL: "http://{{ internal }}"
+
+- name: Install GitLab config
+  template:
+    src: gitlab.rb.j2
+    dest: /var/opt/gitlab/gitlab.rb
+    owner: git
+    group: git
+    mode: '0600'
+
+- name: Reconfigure GitLab
+  shell: gitlab-ctl reconfigure && gitlab-ctl restart
 
 - name: Display GitLab status
   command: gitlab-ctl status

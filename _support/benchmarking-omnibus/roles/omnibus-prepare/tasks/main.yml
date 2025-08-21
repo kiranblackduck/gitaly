@@ -62,10 +62,10 @@
     method: PUT
     status_code: 200
 
-- name: Load repositories configuration
+- name: Load infrastructure configuration
   include_vars:
     file: "{{ playbook_dir }}/config-infrastructure.yml"
-    name: repositories_config
+    name: config_infrastructure
 
 - name: Import repositories into the benchmark group
   community.general.gitlab_project:
@@ -74,7 +74,7 @@
     name: "{{ item.name }}"
     group: benchmark
     import_url: "{{ item.url }}"
-  loop: "{{ repositories_config.repositories }}"
+  loop: "{{ config_infrastructure.repositories }}"
   retries: 2 # sometimes the import attempt fails due to a 403, maybe because the changes to the import sources haven't applied yet?
   register: import_results
 
@@ -85,7 +85,7 @@
     headers:
       Authorization: "Bearer {{ gitlab_access_token.json.access_token }}"
     status_code: 200
-  loop: "{{ repositories_config.repositories }}"
+  loop: "{{ config_infrastructure.repositories }}"
   register: project_details
 
 - name: Wait for all repository imports to complete
