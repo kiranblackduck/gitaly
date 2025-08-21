@@ -3,6 +3,7 @@ import {default as execution} from "k6/execution";
 import http from 'k6/http';
 import { check } from 'k6';
 
+const runName = __ENV.RUN_NAME
 const cloneVUs = 2
 const maxVUs = 10
 
@@ -40,7 +41,7 @@ export const options = {
 };
 
 export function setup() {
-    const scratchDir = `/tmp/scratch-${Date.now()}`;
+    const scratchDir = `/tmp/scratch-${runName}`;
     exec.command("mkdir", ["-p", scratchDir])
 
     const gitlabPAT = __ENV.GITLAB_PAT
@@ -54,6 +55,9 @@ export function setup() {
     }
 
     pushPrepare(pushRepositories, repositoryURL)
+
+    // Signal to Ansible that setup is complete, in a very hacky way.
+    exec.command("touch", [`${scratchDir}/setup-complete`])
 
     return {
         repositoryURL,

@@ -34,14 +34,6 @@
   changed_when: false
   delegate_to: "{{ target_host }}"
 
-- name: Display GitLab root password
-  debug:
-    msg: "GitLab root password for {{ target_name }}: {{ gitlab_root_password.stdout }}"
-
-- name: Display encoded root password
-  debug:
-    msg: "Encoded GitLab root password: {{ gitlab_root_password.stdout | urlencode | replace('/', '%2F') }}"
-
 - name: Copy k6 test script
   copy:
     src: script.js
@@ -95,6 +87,7 @@
       - /tmp/{{ run_name }}/{{ target_name }}/k6-console-logs.txt
     chdir: /home/gitaly_bench
   environment:
+    RUN_NAME: "{{ run_name }}"
     TARGET_GROUP: http://root:{{gitlab_root_password.stdout | urlencode | replace('/', '%2F')}}@{{target_internal_ip}}/benchmark
     GITLAB_PAT: "{{ gitlab_access_token.json.access_token }}"
     GITLAB_API_ROOT: http://{{target_internal_ip}}/api/v4
@@ -103,9 +96,11 @@
   register: workload_wait
   remote_user: gitaly_bench
 
-- name: Wait for k6 setup to (roughly) complete
-  pause:
-    seconds: 60
+# The setup-complete file is created by the k6 setup() function as a hacky way to
+# synchronise this.
+- name: Wait until k6 setup completes
+  ansible.builtin.wait_for:
+    path: "/tmp/scratch-{{ run_name }}/setup-complete"
 
 - name: Profile system with perf and libbpf-tools
   command:
