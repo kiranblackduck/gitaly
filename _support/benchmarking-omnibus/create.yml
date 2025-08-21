@@ -5,7 +5,7 @@
   vars_prompt:
     - name: omnibus_version
       prompt: "Enter gitlab-ee version to install"
-      default: 18.2.1-ee.0
+      default: 18.2.4-ee.0
       private: false
 
     - name: gitaly_benchmarking_instance_name
