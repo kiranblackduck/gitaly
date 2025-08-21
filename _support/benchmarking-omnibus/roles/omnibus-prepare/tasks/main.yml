@@ -35,6 +35,9 @@
       "username": "root",
       "password": "{{ gitlab_root_password.stdout }}"
       }
+  until: gitlab_access_token.status == 200
+  retries: 10
+  delay: 5
   register: gitlab_access_token
 
 - name: Create benchmark group
