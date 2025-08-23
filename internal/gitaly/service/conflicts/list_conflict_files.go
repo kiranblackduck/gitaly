@@ -8,6 +8,7 @@ import (
 	"io"
 	"unicode/utf8"
 
+	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
@@ -23,10 +24,15 @@ func (s *server) ListConflictFiles(request *gitalypb.ListConflictFilesRequest, s
 		return structerr.NewInvalidArgument("%w", err)
 	}
 
-	_, quarantineRepo, err := s.quarantinedRepo(ctx, request.GetRepository())
+	_, quarantineRepo, cleanup, err := s.quarantinedRepo(ctx, request.GetRepository())
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err := cleanup(); err != nil {
+			ctxlogrus.Extract(ctx).WithError(err).Error("failed to cleanup quarantine directory")
+		}
+	}()
 
 	ours, err := quarantineRepo.ResolveRevision(ctx, git.Revision(request.GetOurCommitOid()+"^{commit}"))
 	if err != nil {

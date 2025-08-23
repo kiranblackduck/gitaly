@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grpc-ecosystem/go-grpc-middleware/logging/logrus/ctxlogrus"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
@@ -76,11 +77,11 @@ func (s *server) fetchRemoteAtomic(ctx context.Context, req *gitalypb.FetchRemot
 		return false, false, err
 	}
 
-	sshCommand, cleanup, err := gitcmd.BuildSSHInvocation(ctx, s.logger, req.GetSshKey(), req.GetKnownHosts())
+	sshCommand, sshCleanup, err := gitcmd.BuildSSHInvocation(ctx, s.logger, req.GetSshKey(), req.GetKnownHosts())
 	if err != nil {
 		return false, false, err
 	}
-	defer cleanup()
+	defer sshCleanup()
 
 	opts.Env = append(opts.Env, "GIT_SSH_COMMAND="+sshCommand)
 
@@ -88,10 +89,15 @@ func (s *server) fetchRemoteAtomic(ctx context.Context, req *gitalypb.FetchRemot
 	// to be updated, unreachable objects could be left in the repository that would need to be
 	// garbage collected. To be more atomic, a quarantine directory is set up where objects will be
 	// fetched prior to being migrated to the main repository when reference updates are committed.
-	quarantineDir, err := quarantine.New(ctx, req.GetRepository(), s.logger, s.locator)
+	quarantineDir, quarantineCleanup, err := quarantine.New(ctx, req.GetRepository(), s.logger, s.locator)
 	if err != nil {
 		return false, false, fmt.Errorf("creating quarantine directory: %w", err)
 	}
+	defer func() {
+		if cleanupErr := quarantineCleanup(); cleanupErr != nil {
+			ctxlogrus.Extract(ctx).WithError(cleanupErr).Error("failed to cleanup quarantine directory")
+		}
+	}()
 
 	quarantineRepo := s.localRepoFactory.Build(quarantineDir.QuarantinedRepo())
 	if err := quarantineRepo.FetchRemote(ctx, "inmemory", opts); err != nil {
