@@ -26,6 +26,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testserver"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb/testproto"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -1232,9 +1233,19 @@ func testSuccessfulUserCommitFilesRequest(t *testing.T, ctx context.Context) {
 					repoPath:       repoPath,
 					branchName:     "preexisting",
 					expectedOldOID: gittest.DefaultObjectHash.ZeroOID,
-					expectedError: testhelper.WithInterceptedMetadataItems(structerr.NewFailedPrecondition("reference update: reference already exists"),
-						structerr.MetadataItem{Key: "reference", Value: "refs/heads/preexisting"},
-					),
+					expectedError: structerr.NewFailedPrecondition("reference update failed: reference update: reference already exists").
+						WithDetail(&testproto.ErrorMetadata{
+							Key:   []byte("reference"),
+							Value: []byte("refs/heads/preexisting"),
+						}).
+						WithDetail(&gitalypb.UserCommitFilesError{
+							Error: &gitalypb.UserCommitFilesError_ReferenceUpdate{
+								ReferenceUpdate: &gitalypb.ReferenceUpdateError{
+									ReferenceName: []byte("refs/heads/preexisting"),
+									OldOid:        gittest.DefaultObjectHash.ZeroOID.String(),
+								},
+							},
+						}),
 				}
 			},
 		},
@@ -1265,11 +1276,27 @@ func testSuccessfulUserCommitFilesRequest(t *testing.T, ctx context.Context) {
 					repoPath:       repoPath,
 					branchName:     "preexisting",
 					expectedOldOID: expectedCommitID,
-					expectedError: testhelper.WithInterceptedMetadataItems(structerr.NewFailedPrecondition("reference update: reference does not point to expected object"),
-						structerr.MetadataItem{Key: "actual_object_id", Value: actualCommitID.String()},
-						structerr.MetadataItem{Key: "expected_object_id", Value: expectedCommitID.String()},
-						structerr.MetadataItem{Key: "reference", Value: "refs/heads/preexisting"},
-					),
+					expectedError: structerr.NewFailedPrecondition("reference update failed: reference update: reference does not point to expected object").
+						WithDetail(&testproto.ErrorMetadata{
+							Key:   []byte("actual_object_id"),
+							Value: []byte(actualCommitID.String()),
+						}).
+						WithDetail(&testproto.ErrorMetadata{
+							Key:   []byte("expected_object_id"),
+							Value: []byte(expectedCommitID.String()),
+						}).
+						WithDetail(&testproto.ErrorMetadata{
+							Key:   []byte("reference"),
+							Value: []byte("refs/heads/preexisting"),
+						}).
+						WithDetail(&gitalypb.UserCommitFilesError{
+							Error: &gitalypb.UserCommitFilesError_ReferenceUpdate{
+								ReferenceUpdate: &gitalypb.ReferenceUpdateError{
+									ReferenceName: []byte("refs/heads/preexisting"),
+									OldOid:        expectedCommitID.String(),
+								},
+							},
+						}),
 				}
 			},
 		},

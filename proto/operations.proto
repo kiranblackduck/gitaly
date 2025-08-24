@@ -902,11 +902,16 @@ message UserCommitFilesRequest {
 message UserCommitFilesResponse {
   // branch_update contains the details of the commit and the branch update.
   OperationBranchUpdate branch_update = 1;
-  // index_error is set to the error message when an invalid action was attempted, such as
-  // trying to create a file that already existed.
-  string index_error = 2;
-  // pre_receive_error is set when the pre-receive hook errored.
-  string pre_receive_error = 3;
+
+  // index_error had previously been set when an invalid action was attempted. Instead, Gitaly
+  // returns a structured error with the `index_update` field set.
+  reserved "index_error";
+  reserved 2;
+
+  // pre_receive_error had previously been set when the pre-receive hook errored. Instead, Gitaly
+  // returns a structured error with the `custom_hook` field set.
+  reserved "pre_receive_error";
+  reserved 3;
 }
 
 // UserCommitFilesError is an error returned by the UserCommitFiles RPC in some specific well
@@ -921,6 +926,9 @@ message UserCommitFilesError {
     // custom_hook is set if any custom hook which has running as part of this RPC call has returned
     // a non-zero exit code.
     CustomHookError custom_hook = 3;
+    // reference_update is set if the RPC failed because updating the reference to the new
+    // object ID has failed.
+    ReferenceUpdateError reference_update = 4;
   }
 }
 

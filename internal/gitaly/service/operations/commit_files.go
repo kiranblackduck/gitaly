@@ -732,8 +732,18 @@ func (s *Server) userCommitFiles(
 	}
 
 	if err := s.updateReferenceWithHooks(ctx, header.GetRepository(), header.GetUser(), quarantineDir, targetBranchName, commitID, oldRevision); err != nil {
-		if errors.As(err, &updateref.Error{}) {
-			return structerr.NewFailedPrecondition("%w", err)
+		var updateRefErr updateref.Error
+		if errors.As(err, &updateRefErr) {
+			return structerr.NewFailedPrecondition("reference update failed: %w", updateRefErr).WithDetail(
+				&gitalypb.UserCommitFilesError{
+					Error: &gitalypb.UserCommitFilesError_ReferenceUpdate{
+						ReferenceUpdate: &gitalypb.ReferenceUpdateError{
+							ReferenceName: []byte(updateRefErr.Reference.String()),
+							OldOid:        updateRefErr.OldOID.String(),
+						},
+					},
+				},
+			)
 		}
 
 		return fmt.Errorf("update reference: %w", err)
