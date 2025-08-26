@@ -35,33 +35,6 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 		return fmt.Errorf("detecting object format: %w", err)
 	}
 
-	cmd := gitcmd.Command{
-		Name: "diff",
-		Flags: []gitcmd.Option{
-			gitcmd.Flag{Name: "--patch"},
-			gitcmd.Flag{Name: "--raw"},
-			gitcmd.Flag{Name: fmt.Sprintf("--abbrev=%d", objectHash.EncodedLen())},
-			gitcmd.Flag{Name: "--full-index"},
-			gitcmd.Flag{Name: "--find-renames=30%"},
-		},
-		Args: []string{leftSha, rightSha},
-	}
-
-	if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE_ALL {
-		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--ignore-all-space"})
-	} else if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE {
-		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--ignore-space-change"})
-	}
-
-	if in.GetDiffMode() == gitalypb.CommitDiffRequest_WORDDIFF {
-		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--word-diff=porcelain"})
-	}
-	if len(paths) > 0 {
-		for _, path := range paths {
-			cmd.PostSepArgs = append(cmd.PostSepArgs, string(path))
-		}
-	}
-
 	var limits diff.Limits
 	if in.GetEnforceLimits() {
 		limits.EnforceLimits = true
@@ -84,7 +57,7 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 	limits.SafeMaxLines = int(in.GetSafeMaxLines())
 	limits.SafeMaxBytes = int(in.GetSafeMaxBytes())
 
-	return s.eachDiff(ctx, repo, objectHash, cmd, limits, func(diff *diff.Diff) error {
+	cb := func(diff *diff.Diff) error {
 		response := &gitalypb.CommitDiffResponse{
 			FromPath:       diff.FromPath,
 			ToPath:         diff.ToPath,
@@ -128,5 +101,33 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 		}
 
 		return nil
-	})
+	}
+
+	cmd := gitcmd.Command{
+		Name: "diff",
+		Flags: []gitcmd.Option{
+			gitcmd.Flag{Name: "--patch"},
+			gitcmd.Flag{Name: "--raw"},
+			gitcmd.Flag{Name: fmt.Sprintf("--abbrev=%d", objectHash.EncodedLen())},
+			gitcmd.Flag{Name: "--full-index"},
+			gitcmd.Flag{Name: "--find-renames=30%"},
+		},
+		Args: []string{leftSha, rightSha},
+	}
+
+	if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE_ALL {
+		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--ignore-all-space"})
+	} else if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE {
+		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--ignore-space-change"})
+	}
+
+	if in.GetDiffMode() == gitalypb.CommitDiffRequest_WORDDIFF {
+		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--word-diff=porcelain"})
+	}
+	if len(paths) > 0 {
+		for _, path := range paths {
+			cmd.PostSepArgs = append(cmd.PostSepArgs, string(path))
+		}
+	}
+	return s.eachDiff(ctx, repo, objectHash, cmd, limits, cb)
 }
