@@ -3,6 +3,7 @@ package diff
 import (
 	"context"
 	"errors"
+	"io"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
@@ -28,6 +29,22 @@ func validateRequest(ctx context.Context, locator storage.Locator, in requestWit
 	}
 	if in.GetRightCommitId() == "" {
 		return errors.New("empty RightCommitId")
+	}
+
+	return nil
+}
+
+func (s *server) eachDiffWithPatchParser(objectHash git.ObjectHash, patchReader io.Reader, limits diff.Limits, rawInfo []diff.Raw, callback func(*diff.Diff) error) error {
+	patchParser := diff.NewPatchParser(patchReader, rawInfo, int32(limits.MaxPatchBytes), objectHash)
+
+	for patchParser.Parse() {
+		if err := callback(patchParser.Diff()); err != nil {
+			return err
+		}
+	}
+
+	if err := patchParser.Err(); err != nil {
+		return structerr.NewInternal("parse failure: %w", err)
 	}
 
 	return nil
