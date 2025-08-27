@@ -23,10 +23,13 @@ func (s *server) ListConflictFiles(request *gitalypb.ListConflictFilesRequest, s
 		return structerr.NewInvalidArgument("%w", err)
 	}
 
-	_, quarantineRepo, err := s.quarantinedRepo(ctx, request.GetRepository())
+	_, quarantineRepo, cleanup, err := s.quarantinedRepo(ctx, request.GetRepository())
 	if err != nil {
 		return err
 	}
+	defer func() {
+		_ = cleanup() // Errors are logged by the tempdir package
+	}()
 
 	ours, err := quarantineRepo.ResolveRevision(ctx, git.Revision(request.GetOurCommitOid()+"^{commit}"))
 	if err != nil {
