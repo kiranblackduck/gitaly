@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 )
@@ -151,4 +152,110 @@ func (r Raw) ToBytes() []byte {
 	raw.WriteByte(0x00)
 
 	return raw.Bytes()
+}
+
+// RawFromBytes parses raw diff format lines provided in b, returning a slice of
+// parsed entries. It is expected that raw lines are produced with the "-z" option,
+// that is, NUL characters (0x00) are used to delimit within each line and between lines.
+// https://git-scm.com/docs/diff-format
+func RawFromBytes(lines []byte) (parsed []Raw, err error) {
+	if len(lines) == 0 {
+		return parsed, nil
+	}
+
+	// parseInt32 interprets b as a string, and converts it into an int32 of the specified base.
+	parseInt32 := func(b []byte, base int) (int32, error) {
+		out, err := strconv.ParseUint(string(b), base, 32)
+		return int32(out), err
+	}
+
+	// advance iterates through b beginning at start until the current byte
+	// matches delim, at which point the matching index is returned.
+	advance := func(b []byte, start int, delim byte) int {
+		for i := start; i < len(b); i++ {
+			if b[i] == delim {
+				return i
+			}
+		}
+
+		return start
+	}
+
+	// parseLine parses a raw format line by maintaining a sliding window bounded
+	// by [start:end] through the line. The window starts at the end of the previous
+	// window, up to the next expected delimiter as defined in the raw format
+	// documentation.
+	//
+	// The index of the next expected line is returned. The caller should check whether
+	// there are more lines to parse.
+	parseLine := func(start int) (next int, r Raw, err error) {
+		start++ // skip colon
+
+		end := advance(lines, start, ' ')
+		r.SrcMode, err = parseInt32(lines[start:end], 8)
+		if err != nil {
+			return next, r, fmt.Errorf("parse src mode at %d: %w", start, err)
+		}
+		start = end + 1
+
+		end = advance(lines, start, ' ')
+		r.DstMode, err = parseInt32(lines[start:end], 8)
+		if err != nil {
+			return next, r, fmt.Errorf("parse dst mode at %d: %w", start, err)
+		}
+		start = end + 1
+
+		end = advance(lines, start, ' ')
+		r.SrcOID = string(lines[start:end])
+		start = end + 1
+
+		end = advance(lines, start, ' ')
+		r.DstOID = string(lines[start:end])
+		start = end + 1
+
+		end = advance(lines, start, 0x00)
+		r.Status = lines[start]
+		if end > start+1 {
+			// has score
+			r.Score, err = parseInt32(lines[start+1:end], 10)
+			if err != nil {
+				return next, r, fmt.Errorf("parse score at %d: %w", start, err)
+			}
+		}
+		start = end + 1
+
+		end = advance(lines, start, 0x00)
+		r.SrcPath = lines[start:end]
+		start = end + 1
+
+		if r.Status == 'R' || r.Status == 'C' {
+			end = advance(lines, start, 0x00)
+			r.DstPath = lines[start:end]
+			start = end + 1
+		}
+
+		return start, r, nil
+	}
+
+	start := 0
+	for {
+		if lines[start] != ':' {
+			return nil, fmt.Errorf("expected line starting at index %d but input appears malformed: %s", start, lines)
+		}
+
+		end, raw, err := parseLine(start)
+		if err != nil {
+			return nil, fmt.Errorf("parse raw line: %w", err)
+		}
+
+		parsed = append(parsed, raw)
+
+		if end >= len(lines) {
+			break
+		}
+
+		start = end
+	}
+
+	return parsed, nil
 }

@@ -272,3 +272,173 @@ func TestRaw_ToBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestRawFromLines(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		desc          string
+		rawLines      []byte
+		expected      []Raw
+		expectedError string
+	}{
+		{
+			desc:     "multiple modified files",
+			rawLines: []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 M\x00internal/gitaly/service/diff/commit_delta.go\x00:100644 100644 6038af70cd3a7e5fece0f3e48962653e8275b6f6 5bff1713a955d0aaf46e4c12128812ac03503c28 M\x00internal/gitaly/service/diff/commit_diff.go\x00:100644 100644 b92087af5fe304892fc56735fc85904d17755dbf d7bcb940b018da013e43fc53e674c30940c2a63d M\x00internal/gitaly/service/diff/utils.go\x00"),
+			expected: []Raw{
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "2f8d8678a7ab8a78cb7ac330437a144f3660043f",
+					DstOID:  "73bcf150bc30b0a3ee21a45a10e97f5cccc07c49",
+					Status:  'M',
+					SrcPath: []byte("internal/gitaly/service/diff/commit_delta.go"),
+				},
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "6038af70cd3a7e5fece0f3e48962653e8275b6f6",
+					DstOID:  "5bff1713a955d0aaf46e4c12128812ac03503c28",
+					Status:  'M',
+					SrcPath: []byte("internal/gitaly/service/diff/commit_diff.go"),
+				},
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "b92087af5fe304892fc56735fc85904d17755dbf",
+					DstOID:  "d7bcb940b018da013e43fc53e674c30940c2a63d",
+					Status:  'M',
+					SrcPath: []byte("internal/gitaly/service/diff/utils.go"),
+				},
+			},
+		},
+		{
+			desc:     "modified, copied, and renamed files",
+			rawLines: []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 M\x00internal/gitaly/service/diff/commit_delta.go\x00:100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 C100\x00old_file\x00new_file\x00:100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 R92\x00old_file\x00new_file\x00"),
+			expected: []Raw{
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "2f8d8678a7ab8a78cb7ac330437a144f3660043f",
+					DstOID:  "73bcf150bc30b0a3ee21a45a10e97f5cccc07c49",
+					Status:  'M',
+					SrcPath: []byte("internal/gitaly/service/diff/commit_delta.go"),
+				},
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "2f8d8678a7ab8a78cb7ac330437a144f3660043f",
+					DstOID:  "73bcf150bc30b0a3ee21a45a10e97f5cccc07c49",
+					Status:  'C',
+					Score:   100,
+					SrcPath: []byte("old_file"),
+					DstPath: []byte("new_file"),
+				},
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "2f8d8678a7ab8a78cb7ac330437a144f3660043f",
+					DstOID:  "73bcf150bc30b0a3ee21a45a10e97f5cccc07c49",
+					Status:  'R',
+					Score:   92,
+					SrcPath: []byte("old_file"),
+					DstPath: []byte("new_file"),
+				},
+			},
+		},
+		{
+			desc:     "renamed file - two digit similarity score",
+			rawLines: []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 R92\x00old_file\x00new_file\x00"),
+			expected: []Raw{
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "2f8d8678a7ab8a78cb7ac330437a144f3660043f",
+					DstOID:  "73bcf150bc30b0a3ee21a45a10e97f5cccc07c49",
+					Status:  'R',
+					Score:   92,
+					SrcPath: []byte("old_file"),
+					DstPath: []byte("new_file"),
+				},
+			},
+		},
+		{
+			desc:     "renamed file - one digit similarity score",
+			rawLines: []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 R8\x00old_file\x00new_file\x00"),
+			expected: []Raw{
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "2f8d8678a7ab8a78cb7ac330437a144f3660043f",
+					DstOID:  "73bcf150bc30b0a3ee21a45a10e97f5cccc07c49",
+					Status:  'R',
+					Score:   8,
+					SrcPath: []byte("old_file"),
+					DstPath: []byte("new_file"),
+				},
+			},
+		},
+		{
+			desc:     "copied file - three digit similarity score",
+			rawLines: []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 C100\x00old_file\x00new_file\x00"),
+			expected: []Raw{
+				{
+					SrcMode: 0o100644,
+					DstMode: 0o100644,
+					SrcOID:  "2f8d8678a7ab8a78cb7ac330437a144f3660043f",
+					DstOID:  "73bcf150bc30b0a3ee21a45a10e97f5cccc07c49",
+					Status:  'C',
+					Score:   100,
+					SrcPath: []byte("old_file"),
+					DstPath: []byte("new_file"),
+				},
+			},
+		},
+		{
+			desc:          "malformed - second line starts without colon",
+			rawLines:      []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 C100\x00old_file\x00new_file\x00100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 C100\x00old_file\x00new_file"),
+			expectedError: "expected line starting at index 120 but input appears malformed",
+		},
+		{
+			desc:          "malformed - modes are not numeric",
+			rawLines:      []byte(":foo bar 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 C100\x00old_file\x00new_file\x00"),
+			expectedError: "parse raw line: parse src mode at 1",
+		},
+		{
+			desc:          "malformed - truncated line",
+			rawLines:      []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144"),
+			expectedError: "expected line starting at index 19 but input appears malformed",
+		},
+		{
+			desc:          "malformed - similarity score",
+			rawLines:      []byte(":100644 100644 2f8d8678a7ab8a78cb7ac330437a144f3660043f 73bcf150bc30b0a3ee21a45a10e97f5cccc07c49 C-100\x00old_file\x00new_file\x00"),
+			expectedError: "parse raw line: parse score at 97",
+		},
+		{
+			desc:          "malformed - only delimiters after colon",
+			rawLines:      []byte(":\x00\x00\x00"),
+			expectedError: "parse raw line: parse src mode at 1",
+		},
+		{
+			desc:          "malformed - empty line after colon",
+			rawLines:      []byte(":"),
+			expectedError: "parse raw line: parse src mode at 1",
+		},
+		{
+			desc:          "malformed - only delimiters",
+			rawLines:      []byte(" \x00 \x00\x00  "),
+			expectedError: "expected line starting at index 0 but input appears malformed",
+		},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			actual, err := RawFromBytes(tc.rawLines)
+			if tc.expectedError == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.expectedError)
+			}
+
+			require.Equal(t, tc.expected, actual)
+		})
+	}
+}
