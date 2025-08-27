@@ -283,7 +283,13 @@ func TestRaw_ToBytes(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, tc.expected, tc.raw.ToBytes())
+			toBytes := tc.raw.ToBytes()
+			require.Equal(t, tc.expected, toBytes)
+
+			// We might as well test the inverse too.
+			rawFromLines, err := RawFromBytes(tc.expected)
+			require.NoError(t, err)
+			require.Equal(t, []Raw{tc.raw}, rawFromLines)
 		})
 	}
 }
