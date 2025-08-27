@@ -29,10 +29,13 @@ func (s *Server) UserMergeBranch(stream gitalypb.OperationService_UserMergeBranc
 		return structerr.NewInvalidArgument("%w", err)
 	}
 
-	quarantineDir, quarantineRepo, err := s.quarantinedRepo(ctx, firstRequest.GetRepository())
+	quarantineDir, quarantineRepo, cleanup, err := s.quarantinedRepo(ctx, firstRequest.GetRepository())
 	if err != nil {
 		return err
 	}
+	defer func() {
+		_ = cleanup() // Errors are logged by the tempdir package
+	}()
 
 	objectHash, err := quarantineRepo.ObjectHash(ctx)
 	if err != nil {

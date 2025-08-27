@@ -521,10 +521,13 @@ func (s *Server) userCommitFiles(
 	stream gitalypb.OperationService_UserCommitFilesServer,
 	objectHash git.ObjectHash,
 ) error {
-	quarantineDir, quarantineRepo, err := s.quarantinedRepo(ctx, header.GetRepository())
+	quarantineDir, quarantineRepo, cleanup, err := s.quarantinedRepo(ctx, header.GetRepository())
 	if err != nil {
 		return err
 	}
+	defer func() {
+		_ = cleanup() // Errors are logged by the tempdir package
+	}()
 
 	repoPath, err := quarantineRepo.Path(ctx)
 	if err != nil {

@@ -104,15 +104,14 @@ func Create(
 		return fmt.Errorf("pre-lock stat: %w", err)
 	}
 
-	newRepoProto, newRepoDir, err := tempdir.NewRepository(ctx, repository.GetStorageName(), logger, locator)
+	newRepoProto, newRepoDir, cleanup, err := tempdir.NewRepository(ctx, repository.GetStorageName(), logger, locator)
 	if err != nil {
 		return fmt.Errorf("creating temporary repository: %w", err)
 	}
 	defer func() {
-		// We don't really care about whether this succeeds or not. It will either get
-		// cleaned up after the context is done, or eventually by the tempdir walker when
-		// it's old enough.
-		_ = os.RemoveAll(newRepoDir.Path())
+		// We don't really care about whether this succeeds or not. It will eventually get
+		// cleaned by the tempdir walker of the OS when it's old enough.
+		_ = cleanup()
 	}()
 
 	// Note that we do not create the repository directly in its target location, but
