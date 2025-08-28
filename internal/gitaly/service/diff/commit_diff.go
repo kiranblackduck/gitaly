@@ -1,7 +1,9 @@
 package diff
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/diff"
@@ -35,33 +37,6 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 		return fmt.Errorf("detecting object format: %w", err)
 	}
 
-	cmd := gitcmd.Command{
-		Name: "diff",
-		Flags: []gitcmd.Option{
-			gitcmd.Flag{Name: "--patch"},
-			gitcmd.Flag{Name: "--raw"},
-			gitcmd.Flag{Name: fmt.Sprintf("--abbrev=%d", objectHash.EncodedLen())},
-			gitcmd.Flag{Name: "--full-index"},
-			gitcmd.Flag{Name: "--find-renames=30%"},
-		},
-		Args: []string{leftSha, rightSha},
-	}
-
-	if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE_ALL {
-		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--ignore-all-space"})
-	} else if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE {
-		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--ignore-space-change"})
-	}
-
-	if in.GetDiffMode() == gitalypb.CommitDiffRequest_WORDDIFF {
-		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--word-diff=porcelain"})
-	}
-	if len(paths) > 0 {
-		for _, path := range paths {
-			cmd.PostSepArgs = append(cmd.PostSepArgs, string(path))
-		}
-	}
-
 	var limits diff.Limits
 	if in.GetEnforceLimits() {
 		limits.EnforceLimits = true
@@ -84,7 +59,7 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 	limits.SafeMaxLines = int(in.GetSafeMaxLines())
 	limits.SafeMaxBytes = int(in.GetSafeMaxBytes())
 
-	return s.eachDiff(ctx, repo, cmd, limits, func(diff *diff.Diff) error {
+	cb := func(diff *diff.Diff) error {
 		response := &gitalypb.CommitDiffResponse{
 			FromPath:       diff.FromPath,
 			ToPath:         diff.ToPath,
@@ -128,5 +103,104 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 		}
 
 		return nil
-	})
+	}
+
+	commonFlags := []gitcmd.Option{
+		gitcmd.Flag{Name: "--find-renames=30%"},
+		gitcmd.Flag{Name: fmt.Sprintf("--abbrev=%d", objectHash.EncodedLen())},
+		gitcmd.Flag{Name: "--full-index"},
+	}
+	if in.GetDiffMode() == gitalypb.CommitDiffRequest_WORDDIFF {
+		commonFlags = append(commonFlags, gitcmd.Flag{Name: "--word-diff=porcelain"})
+	}
+
+	var commonPostSepArgs []string
+	if len(paths) > 0 {
+		for _, path := range paths {
+			commonPostSepArgs = append(commonPostSepArgs, string(path))
+		}
+	}
+
+	if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_UNSPECIFIED {
+		cmd := gitcmd.Command{
+			Name: "diff",
+			Flags: []gitcmd.Option{
+				gitcmd.Flag{Name: "--patch"},
+				gitcmd.Flag{Name: "--raw"},
+			},
+			Args: []string{leftSha, rightSha},
+		}
+		cmd.Flags = append(cmd.Flags, commonFlags...)
+		cmd.PostSepArgs = append(cmd.PostSepArgs, commonPostSepArgs...)
+
+		return s.eachDiff(ctx, repo, objectHash, cmd, limits, cb)
+	}
+
+	// git-diff-tree(1) gives us the raw format output. We purposely don't apply any
+	// whitespace ignoring flags here.
+	diffTree := gitcmd.Command{
+		Name: "diff-tree",
+		Flags: []gitcmd.Option{
+			gitcmd.Flag{Name: "-r"},
+			gitcmd.Flag{Name: "-z"},
+		},
+		Args: []string{leftSha, rightSha},
+	}
+	diffTree.Flags = append(diffTree.Flags, commonFlags...)
+	diffTree.PostSepArgs = append(diffTree.PostSepArgs, commonPostSepArgs...)
+
+	diffTreeExec, err := repo.Exec(ctx, diffTree,
+		gitcmd.WithSetupStdout())
+	if err != nil {
+		return structerr.NewInternal("diff-tree: %w", err)
+	}
+
+	// We need to consume the raw format output here in order to transform it into a slice of
+	// diff.Raw structs that diff.PatchParser expects. We also need to pass the raw output directly
+	// to git-diff-pairs. Because we need to fully-consume the output first, we can't simply use
+	// an io.TeeReader to split the stream.
+	rawLines, err := io.ReadAll(diffTreeExec)
+	if err != nil {
+		return structerr.NewInternal("diff-tree: read raw lines: %w", err)
+	}
+
+	// git-diff-pairs(1) consumes the raw format output to return the actual patch bodies.
+	diffPairs := gitcmd.Command{
+		Name: "diff-pairs",
+		Flags: []gitcmd.Option{
+			gitcmd.Flag{Name: "-z"},
+		},
+	}
+	if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE_ALL {
+		diffPairs.Flags = append(diffPairs.Flags, gitcmd.Flag{Name: "--ignore-all-space"})
+	} else if whitespaceChanges == gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE {
+		diffPairs.Flags = append(diffPairs.Flags, gitcmd.Flag{Name: "--ignore-space-change"})
+	}
+	diffPairs.Flags = append(diffPairs.Flags, commonFlags...)
+
+	diffPairsExec, err := repo.Exec(ctx, diffPairs,
+		gitcmd.WithConfig(gitcmd.ConfigPair{Key: "diff.noprefix", Value: "false"}),
+		gitcmd.WithStdin(bytes.NewReader(rawLines)),
+		gitcmd.WithSetupStdout())
+	if err != nil {
+		return structerr.NewInternal("diff-pairs: %w", err)
+	}
+
+	parsedRawLines, err := diff.RawFromBytes(rawLines)
+	if err != nil {
+		return structerr.NewInternal("parse raw format output: %w", err)
+	}
+
+	// Now we combine the two and call diff.PatchParser to assemble the results. This will
+	// give us diffs with empty patch bodies if whitespace is ignored, and the diff only
+	// contains whitespace.
+	if err := s.eachDiffWithPatchParser(objectHash, diffPairsExec, limits, parsedRawLines, cb); err != nil {
+		return structerr.NewInternal("parse patches: %w", err)
+	}
+
+	if err := diffPairsExec.Wait(); err != nil {
+		return structerr.NewInternal("wait diff-pairs: %w", err)
+	}
+
+	return nil
 }
