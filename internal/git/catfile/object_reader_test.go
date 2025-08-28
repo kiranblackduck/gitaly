@@ -722,7 +722,7 @@ func TestObjectReader_logging(t *testing.T) {
 
 		quarantineDir, cleanup, err := quarantine.New(ctx, repoProto, logger, locator)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = cleanup() })
+		t.Cleanup(cleanup)
 
 		reader, err := newObjectReader(ctx, newRepoExecutor(t, cfg, quarantineDir.QuarantinedRepo()), nil)
 		require.NoError(t, err)

@@ -34,7 +34,7 @@ type Dir struct {
 
 // New creates a new quarantine directory and returns the directory and a cleanup function.
 // The cleanup function must be called to remove the quarantine directory.
-func New(ctx context.Context, repo *gitalypb.Repository, logger log.Logger, locator storage.Locator) (*Dir, func() error, error) {
+func New(ctx context.Context, repo *gitalypb.Repository, logger log.Logger, locator storage.Locator) (*Dir, func(), error) {
 	repoPath, err := locator.GetRepoPath(ctx, repo, storage.WithRepositoryVerificationSkipped())
 	if err != nil {
 		return nil, nil, structerr.NewInternal("getting repo path: %w", err)
@@ -48,7 +48,7 @@ func New(ctx context.Context, repo *gitalypb.Repository, logger log.Logger, loca
 
 	quarantinedRepo, err := Apply(repoPath, repo, quarantineDir.Path())
 	if err != nil {
-		_ = cleanup() // Clean up if we fail after creating the temp directory
+		cleanup() // Clean up if we fail after creating the temp directory
 		return nil, nil, err
 	}
 

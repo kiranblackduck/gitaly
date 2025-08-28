@@ -30,7 +30,7 @@ func (s *Server) UserUpdateSubmodule(ctx context.Context, req *gitalypb.UserUpda
 		return nil, err
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	objectHash, err := quarantineRepo.ObjectHash(ctx)

@@ -115,7 +115,7 @@ func (s *server) rewriteHistory(
 		return fmt.Errorf("setting up staging repo: %w", err)
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	// Check state of source repository prior to running filter-repo.
@@ -189,7 +189,7 @@ func (s *server) rewriteHistory(
 
 // initStagingRepo creates a new bare repository to write the rewritten history into
 // with default branch is set to match the source repo. Returns the repo, path, and cleanup function.
-func (s *server) initStagingRepo(ctx context.Context, repo *gitalypb.Repository, defaultBranch git.ReferenceName) (*localrepo.Repo, string, func() error, error) {
+func (s *server) initStagingRepo(ctx context.Context, repo *gitalypb.Repository, defaultBranch git.ReferenceName) (*localrepo.Repo, string, func(), error) {
 	stagingRepoProto, stagingRepoDir, cleanup, err := tempdir.NewRepository(ctx, repo.GetStorageName(), s.logger, s.locator)
 	if err != nil {
 		return nil, "", nil, err
@@ -205,12 +205,12 @@ func (s *server) initStagingRepo(ctx context.Context, repo *gitalypb.Repository,
 		Args: []string{stagingRepoDir.Path()},
 	}, gitcmd.WithStderr(&stderr))
 	if err != nil {
-		_ = cleanup()
+		cleanup()
 		return nil, "", nil, fmt.Errorf("spawning git-init: %w", err)
 	}
 
 	if err := cmd.Wait(); err != nil {
-		_ = cleanup()
+		cleanup()
 		return nil, "", nil, structerr.New("creating repository: %w", err).WithMetadata("stderr", &stderr)
 	}
 
@@ -219,7 +219,7 @@ func (s *server) initStagingRepo(ctx context.Context, repo *gitalypb.Repository,
 	// Ensure HEAD matches the source repository. In practice a mismatch doesn't cause problems,
 	// but out of an abundance of caution let's keep the two repos as similar as possible.
 	if err := stagingRepo.SetDefaultBranch(ctx, s.txManager, defaultBranch); err != nil {
-		_ = cleanup()
+		cleanup()
 		return nil, "", nil, fmt.Errorf("setting default branch: %w", err)
 	}
 
@@ -238,7 +238,7 @@ func (s *server) runFilterRepo(
 		return fmt.Errorf("create tempdir: %w", err)
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	flags := make([]gitcmd.Option, 0, 2)

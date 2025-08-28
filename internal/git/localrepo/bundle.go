@@ -82,7 +82,7 @@ func (repo *Repo) CloneBundle(ctx context.Context, reader io.Reader) error {
 		return err
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	repoPath, err := repo.locator.GetRepoPath(ctx, repo, storage.WithRepositoryVerificationSkipped())
@@ -164,7 +164,7 @@ func (repo *Repo) FetchBundle(ctx context.Context, txManager transaction.Manager
 		return fmt.Errorf("fetch bundle: %w", err)
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	fetchConfig := []gitcmd.ConfigPair{
@@ -199,7 +199,7 @@ func (repo *Repo) FetchBundle(ctx context.Context, txManager transaction.Manager
 // createTempBundle copies reader onto the filesystem so that a path can be
 // passed to git. git-fetch does not support streaming a bundle over a pipe.
 // The caller is responsible for calling the returned cleanup function.
-func (repo *Repo) createTempBundle(ctx context.Context, reader io.Reader) (bundlPath string, cleanup func() error, returnErr error) {
+func (repo *Repo) createTempBundle(ctx context.Context, reader io.Reader) (bundlPath string, cleanup func(), returnErr error) {
 	tmpDir, cleanup, err := tempdir.New(ctx, repo.GetStorageName(), repo.logger, repo.locator)
 	if err != nil {
 		return "", nil, fmt.Errorf("create temp bundle: %w", err)
@@ -209,7 +209,7 @@ func (repo *Repo) createTempBundle(ctx context.Context, reader io.Reader) (bundl
 
 	file, err := os.Create(bundlePath)
 	if err != nil {
-		_ = cleanup() // Clean up if we fail after creating the temp directory
+		cleanup() // Clean up if we fail after creating the temp directory
 		return "", nil, fmt.Errorf("create temp bundle: %w", err)
 	}
 	defer func() {
@@ -219,7 +219,7 @@ func (repo *Repo) createTempBundle(ctx context.Context, reader io.Reader) (bundl
 	}()
 
 	if _, err = io.Copy(file, reader); err != nil {
-		_ = cleanup() // Clean up if we fail after creating the temp directory
+		cleanup() // Clean up if we fail after creating the temp directory
 		return "", nil, fmt.Errorf("create temp bundle: %w", err)
 	}
 

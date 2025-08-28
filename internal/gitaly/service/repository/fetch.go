@@ -35,7 +35,7 @@ func (s *server) FetchSourceBranch(ctx context.Context, req *gitalypb.FetchSourc
 		return nil, err
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	sourceRepo, err := remoterepo.New(ctx, req.GetSourceRepository(), s.conns)

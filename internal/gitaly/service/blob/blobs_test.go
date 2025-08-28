@@ -333,7 +333,7 @@ func TestListAllBlobs(t *testing.T) {
 
 	quarantine, cleanup, err := quarantine.New(ctx, gittest.RewrittenRepository(t, ctx, cfg, repo), testhelper.NewLogger(t), config.NewLocator(cfg))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = cleanup() })
+	t.Cleanup(cleanup)
 
 	// quarantine.New in Gitaly would receive an already rewritten repository. Gitaly would then calculate
 	// the quarantine directories based on the rewritten relative path. That quarantine would then be looped

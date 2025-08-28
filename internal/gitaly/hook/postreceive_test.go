@@ -429,7 +429,7 @@ func TestPostReceive_quarantine(t *testing.T) {
 
 	quarantine, cleanup, err := quarantine.New(ctx, repoProto, testhelper.SharedLogger(t), config.NewLocator(cfg))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = cleanup() })
+	t.Cleanup(cleanup)
 
 	quarantinedRepo := localrepo.NewTestRepo(t, cfg, quarantine.QuarantinedRepo())
 	blobID, err := quarantinedRepo.WriteBlob(ctx, strings.NewReader("allyourbasearebelongtous"), localrepo.WriteBlobConfig{})

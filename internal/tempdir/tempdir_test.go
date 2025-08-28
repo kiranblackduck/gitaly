@@ -34,7 +34,7 @@ func TestNewRepositorySuccess(t *testing.T) {
 	require.DirExists(t, tempDir.Path())
 
 	// Directory should be removed after cleanup
-	require.NoError(t, cleanup())
+	cleanup()
 	require.NoDirExists(t, tempDir.Path())
 }
 
@@ -45,7 +45,7 @@ func TestNewWithPrefix(t *testing.T) {
 
 	dir, cleanup, err := NewWithPrefix(ctx, cfg.Storages[0].Name, "foobar-", testhelper.NewLogger(t), locator)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = cleanup() })
+	t.Cleanup(cleanup)
 
 	require.Contains(t, dir.Path(), "/foobar-")
 }

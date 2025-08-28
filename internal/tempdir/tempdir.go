@@ -26,24 +26,23 @@ func (d Dir) Path() string {
 
 // New returns the path of a new temporary directory for the given storage and a cleanup function
 // that must be called to remove the directory.
-func New(ctx context.Context, storageName string, logger log.Logger, locator storage.Locator) (Dir, func() error, error) {
+func New(ctx context.Context, storageName string, logger log.Logger, locator storage.Locator) (Dir, func(), error) {
 	return NewWithPrefix(ctx, storageName, "repo", logger, locator)
 }
 
 // NewWithPrefix returns the path of a new temporary directory for the given storage with a specific
 // prefix used to create the temporary directory's name, and a cleanup function that must be called
 // to remove the directory.
-func NewWithPrefix(ctx context.Context, storageName, prefix string, logger log.Logger, locator storage.Locator) (Dir, func() error, error) {
+func NewWithPrefix(ctx context.Context, storageName, prefix string, logger log.Logger, locator storage.Locator) (Dir, func(), error) {
 	dir, err := newDirectory(ctx, storageName, prefix, logger, locator)
 	if err != nil {
 		return Dir{}, nil, err
 	}
 
-	cleanup := func() error {
+	cleanup := func() {
 		if err := os.RemoveAll(dir.path); err != nil {
 			logger.WithError(err).WithField("temporary_directory", dir.path).Error("failed to cleanup temp dir")
 		}
-		return nil
 	}
 
 	return dir, cleanup, nil
@@ -58,7 +57,7 @@ func NewWithoutContext(storageName string, logger log.Logger, locator storage.Lo
 
 // NewRepository is the same as New, but it returns a *gitalypb.Repository for the created directory
 // as well as the bare path as a string, and a cleanup function that must be called to remove the directory.
-func NewRepository(ctx context.Context, storageName string, logger log.Logger, locator storage.Locator) (*gitalypb.Repository, Dir, func() error, error) {
+func NewRepository(ctx context.Context, storageName string, logger log.Logger, locator storage.Locator) (*gitalypb.Repository, Dir, func(), error) {
 	storagePath, err := locator.GetStorageByName(ctx, storageName)
 	if err != nil {
 		return nil, Dir{}, nil, err
@@ -73,7 +72,7 @@ func NewRepository(ctx context.Context, storageName string, logger log.Logger, l
 	newRepo.RelativePath, err = filepath.Rel(storagePath, dir.Path())
 	if err != nil {
 		// Clean up the directory if we fail after creating it
-		_ = cleanup()
+		cleanup()
 		return nil, Dir{}, nil, err
 	}
 
