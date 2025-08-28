@@ -71,7 +71,7 @@ func NewServer(deps *service.Dependencies) gitalypb.RepositoryServiceServer {
 	}
 }
 
-func (s *server) quarantinedRepo(ctx context.Context, repo *gitalypb.Repository) (*quarantine.Dir, *localrepo.Repo, func() error, error) {
+func (s *server) quarantinedRepo(ctx context.Context, repo *gitalypb.Repository) (*quarantine.Dir, *localrepo.Repo, func(), error) {
 	quarantineDir, cleanup, err := quarantine.New(ctx, repo, s.logger, s.locator)
 	if err != nil {
 		return nil, nil, nil, structerr.NewInternal("creating object quarantine: %w", err)

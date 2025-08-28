@@ -51,7 +51,7 @@ func TestQuarantine_lifecycle(t *testing.T) {
 	t.Run("quarantine directory gets created", func(t *testing.T) {
 		quarantine, cleanup, err := New(ctx, repo, logger, locator)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = cleanup() })
+		t.Cleanup(cleanup)
 
 		relativeQuarantinePath, err := filepath.Rel(repoPath, quarantine.dir.Path())
 		require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestQuarantine_lifecycle(t *testing.T) {
 		require.NoError(t, err)
 
 		require.DirExists(t, quarantine.dir.Path())
-		require.NoError(t, cleanup())
+		cleanup()
 		require.NoDirExists(t, quarantine.dir.Path())
 	})
 }
@@ -101,7 +101,7 @@ func TestQuarantine_Migrate(t *testing.T) {
 
 		quarantine, cleanup, err := New(ctx, repo, logger, locator)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = cleanup() })
+		t.Cleanup(cleanup)
 
 		require.NoError(t, quarantine.Migrate(ctx))
 
@@ -120,7 +120,7 @@ func TestQuarantine_Migrate(t *testing.T) {
 
 		quarantine, cleanup, err := New(ctx, repo, logger, locator)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = cleanup() })
+		t.Cleanup(cleanup)
 
 		require.NoError(t, os.WriteFile(filepath.Join(quarantine.dir.Path(), "file"), []byte("foobar"), mode.File))
 		require.NoError(t, quarantine.Migrate(ctx))
@@ -144,7 +144,7 @@ func TestQuarantine_Migrate(t *testing.T) {
 
 		quarantine, cleanup, err := New(ctx, repo, logger, locator)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = cleanup() })
+		t.Cleanup(cleanup)
 
 		require.Empty(t, listEntries(t, quarantine.dir.Path()))
 
@@ -153,7 +153,7 @@ func TestQuarantine_Migrate(t *testing.T) {
 		// main repository should stay untouched.
 		recursiveQuarantine, recursiveCleanup, err := New(ctx, quarantine.QuarantinedRepo(), logger, locator)
 		require.NoError(t, err)
-		defer func() { _ = recursiveCleanup() }()
+		defer func() { recursiveCleanup() }()
 
 		require.NoError(t, os.WriteFile(filepath.Join(recursiveQuarantine.dir.Path(), "file"), []byte("foobar"), mode.File))
 		require.NoError(t, recursiveQuarantine.Migrate(ctx))

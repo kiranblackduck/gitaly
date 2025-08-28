@@ -75,7 +75,7 @@ func TestRepo_ObjectDirectoryPath(t *testing.T) {
 
 	quarantine, cleanup, err := quarantine.New(ctx, repoProto, testhelper.NewLogger(t), locator)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = cleanup() })
+	t.Cleanup(cleanup)
 	quarantinedRepo := quarantine.QuarantinedRepo()
 
 	// Transactions store their set a quarantine directory in the transaction's temporary

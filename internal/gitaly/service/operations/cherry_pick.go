@@ -26,7 +26,7 @@ func (s *Server) UserCherryPick(ctx context.Context, req *gitalypb.UserCherryPic
 		return nil, err
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	startRevision, err := s.fetchStartRevision(ctx, quarantineRepo, req)

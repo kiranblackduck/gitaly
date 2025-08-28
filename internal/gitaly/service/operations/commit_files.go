@@ -526,7 +526,7 @@ func (s *Server) userCommitFiles(
 		return err
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	repoPath, err := quarantineRepo.Path(ctx)

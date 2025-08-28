@@ -435,7 +435,7 @@ func TestCache_ObjectReader_quarantine(t *testing.T) {
 
 		quarantineDir, cleanup, err := quarantine.New(testhelper.Context(t), repo, logger, locator)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = cleanup() })
+		t.Cleanup(cleanup)
 
 		quarantineRepo := quarantineDir.QuarantinedRepo()
 

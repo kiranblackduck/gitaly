@@ -30,7 +30,7 @@ func TestQuarantine_localrepo(t *testing.T) {
 
 	quarantine, cleanup, err := quarantine.New(ctx, repoProto, testhelper.NewLogger(t), locator)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = cleanup() })
+	t.Cleanup(cleanup)
 
 	quarantined := localrepo.NewTestRepo(t, cfg, quarantine.QuarantinedRepo())
 

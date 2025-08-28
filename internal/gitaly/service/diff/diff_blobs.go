@@ -153,7 +153,7 @@ func (s *server) diffBlobs(ctx context.Context,
 		return structerr.NewInternal("creating quarantine directory: %w", err)
 	}
 	defer func() {
-		_ = cleanup() // Errors are logged by the tempdir package
+		cleanup() // Errors are logged by the tempdir package
 	}()
 
 	repo := s.localRepoFactory.Build(quarantineDir.QuarantinedRepo())

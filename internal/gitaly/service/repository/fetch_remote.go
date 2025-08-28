@@ -93,7 +93,7 @@ func (s *server) fetchRemoteAtomic(ctx context.Context, req *gitalypb.FetchRemot
 		return false, false, fmt.Errorf("creating quarantine directory: %w", err)
 	}
 	defer func() {
-		_ = quarantineCleanup() // Errors are logged by the tempdir package
+		quarantineCleanup() // Errors are logged by the tempdir package
 	}()
 
 	quarantineRepo := s.localRepoFactory.Build(quarantineDir.QuarantinedRepo())
