@@ -3,8 +3,9 @@ package diff
 import (
 	"context"
 	"errors"
-	"fmt"
+	"io"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/diff"
@@ -33,12 +34,23 @@ func validateRequest(ctx context.Context, locator storage.Locator, in requestWit
 	return nil
 }
 
-func (s *server) eachDiff(ctx context.Context, repo *localrepo.Repo, subCmd gitcmd.Command, limits diff.Limits, callback func(*diff.Diff) error) error {
-	objectHash, err := repo.ObjectHash(ctx)
-	if err != nil {
-		return fmt.Errorf("detecting object hash: %w", err)
+func (s *server) eachDiffWithPatchParser(objectHash git.ObjectHash, patchReader io.Reader, limits diff.Limits, rawInfo []diff.Raw, callback func(*diff.Diff) error) error {
+	patchParser := diff.NewPatchParser(patchReader, rawInfo, int32(limits.MaxPatchBytes), objectHash)
+
+	for patchParser.Parse() {
+		if err := callback(patchParser.Diff()); err != nil {
+			return err
+		}
 	}
 
+	if err := patchParser.Err(); err != nil {
+		return structerr.NewInternal("parse failure: %w", err)
+	}
+
+	return nil
+}
+
+func (s *server) eachDiff(ctx context.Context, repo *localrepo.Repo, objectHash git.ObjectHash, subCmd gitcmd.Command, limits diff.Limits, callback func(*diff.Diff) error) error {
 	diffConfig := gitcmd.ConfigPair{Key: "diff.noprefix", Value: "false"}
 
 	cmd, err := repo.Exec(ctx, subCmd, gitcmd.WithConfig(diffConfig), gitcmd.WithSetupStdout())

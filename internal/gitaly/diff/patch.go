@@ -77,6 +77,13 @@ func (p *PatchParser) Parse() bool {
 	p.diff.ToID = raw.DstOID
 	p.diff.FromPath = raw.SrcPath
 	p.diff.ToPath = raw.DstPath
+	if p.diff.ToPath == nil {
+		// raw.DstPath only exists for copied or renamed files, but we've been expecting
+		// it to be always populated prior to this change.
+		p.diff.ToPath = raw.SrcPath
+	}
+	p.diff.OldMode = raw.SrcMode
+	p.diff.NewMode = raw.DstMode
 
 	if p.nextSrcPath == nil {
 		srcPath, err := readDiffHeaderFromPath(p.reader)
