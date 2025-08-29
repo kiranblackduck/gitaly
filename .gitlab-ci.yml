@@ -269,6 +269,7 @@ test:
       - GO_VERSION: !reference [.versions, go_supported]
         TEST_TARGET: test
         USE_MESON: YesPlease
+        BUILD_MODE: [ development, build ]
       - TEST_TARGET:
           [
             test-with-praefect,
