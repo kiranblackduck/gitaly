@@ -26,8 +26,9 @@ func TestInstance_Stats(t *testing.T) {
 
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
+	locator := config.NewLocator(cfg)
 
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	for _, tc := range []struct {
@@ -546,7 +547,7 @@ func TestInstance_Stats_failureGitattributes(t *testing.T) {
 	locator := config.NewLocator(cfg)
 	logger := testhelper.NewLogger(t)
 
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	gitCmdFactory := gittest.NewInterceptingCommandFactory(t, ctx, cfg, func(execEnv gitcmd.ExecutionEnvironment) string {
@@ -600,8 +601,9 @@ func TestColor(t *testing.T) {
 func BenchmarkInstance_Stats(b *testing.B) {
 	cfg := testcfg.Build(b)
 	ctx := testhelper.Context(b)
+	locator := config.NewLocator(cfg)
 
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	b.Cleanup(catfileCache.Stop)
 
 	repoProto, repoPath := gittest.CreateRepository(b, ctx, cfg, gittest.CreateRepositoryConfig{

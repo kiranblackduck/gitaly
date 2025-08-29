@@ -43,7 +43,7 @@ func TestCreate(t *testing.T) {
 	txManager := &transaction.MockManager{}
 	locator := config.NewLocator(cfg)
 	gitCmdFactory := gittest.NewCommandFactory(t, cfg)
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	defer catfileCache.Stop()
 
 	var votesByPhase map[voting.Phase]int

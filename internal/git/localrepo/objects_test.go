@@ -99,13 +99,14 @@ func TestRepo_ReadObject_catfileCount(t *testing.T) {
 	cfg := testcfg.Build(t)
 
 	gitCmdFactory := gittest.NewCountingCommandFactory(t, cfg)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,
 	})
-	repo := New(testhelper.NewLogger(t), config.NewLocator(cfg), gitCmdFactory, catfileCache, repoProto)
+	repo := New(testhelper.NewLogger(t), locator, gitCmdFactory, catfileCache, repoProto)
 
 	blobID := gittest.WriteBlob(t, cfg, repoPath, []byte("content"))
 

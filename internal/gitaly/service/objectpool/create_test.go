@@ -32,11 +32,12 @@ func TestCreate(t *testing.T) {
 	ctx := testhelper.Context(t)
 	logger := testhelper.NewLogger(t)
 	cfg, repo, repoPath, _, client := setup(t, ctx)
+	locator := config.NewLocator(cfg)
 	conn := gittest.DialService(t, ctx, cfg)
 	commitID := gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch("main"))
 
 	txManager := transaction.NewManager(cfg, logger, nil)
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	poolProto := &gitalypb.ObjectPool{
@@ -57,7 +58,7 @@ func TestCreate(t *testing.T) {
 	pool, err := objectpool.FromProto(
 		ctx,
 		logger,
-		config.NewLocator(cfg),
+		locator,
 		gittest.NewCommandFactory(t, cfg),
 		catfileCache,
 		txManager,

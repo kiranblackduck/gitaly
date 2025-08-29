@@ -177,10 +177,10 @@ func NewTestRepo(tb testing.TB, cfg config.Cfg, repo storage.Repository, factory
 	tb.Cleanup(cleanup)
 	require.NoError(tb, err)
 
-	catfileCache := catfile.NewCache(cfg)
-	tb.Cleanup(catfileCache.Stop)
-
 	locator := config.NewLocator(cfg)
+
+	catfileCache := catfile.NewCache(cfg, locator)
+	tb.Cleanup(catfileCache.Stop)
 
 	return New(logger, locator, gitCmdFactory, catfileCache, repo)
 }
@@ -222,8 +222,8 @@ func errorWithStderr(err error, stderr []byte) error {
 
 // StorageTempDir returns the temporary dir for the storage where the repo is on.
 // When this directory does not exist yet, it's being created.
-func (repo *Repo) StorageTempDir() (string, error) {
-	tempPath, err := repo.locator.TempDir(repo.GetStorageName())
+func (repo *Repo) StorageTempDir(ctx context.Context) (string, error) {
+	tempPath, err := repo.locator.TempDir(ctx, repo.GetStorageName())
 	if err != nil {
 		return "", err
 	}

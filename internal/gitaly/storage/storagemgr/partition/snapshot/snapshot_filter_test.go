@@ -238,7 +238,7 @@ func getExpectedDirectoryStateAfterSnapshotFilter(ctx context.Context, isExclusi
 	stateMustStay := testhelper.DirectoryState{
 		// The snapshotting process does not use the existing permissions for
 		// directories in the hierarchy before the repository directories.
-		"/":             {Mode: dirMode()},
+		"/":             {Mode: mode.Directory},
 		"/repositories": {Mode: dirMode()},
 		"/pools":        {Mode: dirMode()},
 

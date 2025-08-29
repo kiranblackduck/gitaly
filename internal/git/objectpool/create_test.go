@@ -30,6 +30,7 @@ func TestCreate(t *testing.T) {
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
 	logger := testhelper.SharedLogger(t)
+	locator := config.NewLocator(cfg)
 
 	repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,
@@ -38,14 +39,14 @@ func TestCreate(t *testing.T) {
 	commitID := gittest.WriteCommit(t, cfg, repoPath, gittest.WithBranch(git.DefaultBranch))
 
 	createPool := func(t *testing.T, poolProto *gitalypb.ObjectPool) (*ObjectPool, string, error) {
-		catfileCache := catfile.NewCache(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		t.Cleanup(catfileCache.Stop)
 		txManager := transaction.NewManager(cfg, logger, backchannel.NewRegistry())
 
 		pool, err := Create(
 			ctx,
 			logger,
-			config.NewLocator(cfg),
+			locator,
 			gittest.NewCommandFactory(t, cfg, gitcmd.WithSkipHooks()),
 			catfileCache,
 			txManager,

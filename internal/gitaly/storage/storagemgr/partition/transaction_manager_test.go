@@ -279,11 +279,11 @@ func setupTest(t *testing.T, ctx context.Context, testPartitionID storage.Partit
 	divergingCommitOID := gittest.WriteCommit(t, cfg, repoPath, gittest.WithParents(firstCommitOID), gittest.WithMessage("diverging commit"))
 
 	cmdFactory := gittest.NewCommandFactory(t, cfg)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	logger := testhelper.NewLogger(t)
-	locator := config.NewLocator(cfg)
 	localRepo := localrepo.New(
 		logger,
 		locator,
@@ -2146,7 +2146,8 @@ func BenchmarkTransactionManager(b *testing.B) {
 			logger := testhelper.NewLogger(b)
 
 			cmdFactory := gittest.NewCommandFactory(b, cfg)
-			cache := catfile.NewCache(cfg)
+			locator := config.NewLocator(cfg)
+			cache := catfile.NewCache(cfg, locator)
 			defer cache.Stop()
 
 			database, err := keyvalue.NewBadgerStore(testhelper.SharedLogger(b), b.TempDir())
@@ -2159,7 +2160,7 @@ func BenchmarkTransactionManager(b *testing.B) {
 				managers  []*TransactionManager
 			)
 
-			repositoryFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, cache)
+			repositoryFactory := localrepo.NewFactory(logger, locator, cmdFactory, cache)
 
 			// transactionWG tracks the number of on going transaction.
 			var transactionWG sync.WaitGroup

@@ -159,10 +159,11 @@ func TestInterceptors(t *testing.T) {
 func testInterceptors(t *testing.T, ctx context.Context) {
 	cfg := testcfg.Build(t)
 	logger := testhelper.NewLogger(t)
-	catfileCache := catfile.NewCache(cfg)
+	locator := gitalycfg.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
-	localRepoFactory := localrepo.NewFactory(logger, gitalycfg.NewLocator(cfg), gittest.NewCommandFactory(t, cfg), catfileCache)
+	localRepoFactory := localrepo.NewFactory(logger, locator, gittest.NewCommandFactory(t, cfg), catfileCache)
 
 	housekeepingManager := &mockHousekeepingManager{
 		optimizeRepositoryInvocations: make(map[string]int),

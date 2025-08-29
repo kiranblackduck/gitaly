@@ -760,11 +760,11 @@ func setupOffloadingRepo(t *testing.T, ctx context.Context, testPartitionID stor
 	require.NoError(t, err)
 
 	cmdFactory := gittest.NewCommandFactory(t, cfg)
-	catfileCache := catfile.NewCache(cfg)
+	locator := config.NewLocator(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 
 	logger := testhelper.NewLogger(t)
-	locator := config.NewLocator(cfg)
 	localRepo := localrepo.New(
 		logger,
 		locator,

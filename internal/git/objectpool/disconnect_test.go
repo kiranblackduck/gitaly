@@ -39,6 +39,7 @@ func TestDisconnect(t *testing.T) {
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
 	logger := testhelper.SharedLogger(t)
+	locator := config.NewLocator(cfg)
 
 	type setupData struct {
 		repository      *localrepo.Repo
@@ -56,13 +57,13 @@ func TestDisconnect(t *testing.T) {
 		repo := localrepo.NewTestRepo(t, cfg, repoProto)
 
 		txManager := transaction.NewManager(cfg, logger, nil)
-		catfileCache := catfile.NewCache(cfg)
+		catfileCache := catfile.NewCache(cfg, locator)
 		t.Cleanup(catfileCache.Stop)
 
 		pool, err := Create(
 			ctx,
 			logger,
-			config.NewLocator(cfg),
+			locator,
 			gittest.NewCommandFactory(t, cfg, gitcmd.WithSkipHooks()),
 			catfileCache,
 			txManager,

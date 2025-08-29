@@ -31,7 +31,7 @@ func (mo *mockOptimizer) OptimizeRepository(ctx context.Context, logger log.Logg
 	mo.actual = append(mo.actual, repository)
 	l := config.NewLocator(mo.cfg)
 	gitCmdFactory := gittest.NewCommandFactory(mo.t, mo.cfg)
-	catfileCache := catfile.NewCache(mo.cfg)
+	catfileCache := catfile.NewCache(mo.cfg, l)
 	mo.t.Cleanup(catfileCache.Stop)
 	txManager := transaction.NewManager(mo.cfg, logger, backchannel.NewRegistry())
 	housekeepingManager := housekeepingmgr.New(mo.cfg.Prometheus, logger, txManager, nil)

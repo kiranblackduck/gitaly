@@ -340,7 +340,7 @@ Available WAL backup entries: up to LSN: %s`,
 
 			locator := config.NewLocator(cfg)
 			gitCmdFactory := gittest.NewCommandFactory(t, cfg)
-			catfileCache := catfile.NewCache(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			defer catfileCache.Stop()
 
 			partitionFactoryOptions := []partition.FactoryOption{
@@ -653,7 +653,7 @@ Successfully processed log entries up to LSN: %s`,
 
 			locator := config.NewLocator(cfg)
 			gitCmdFactory := gittest.NewCommandFactory(t, cfg)
-			catfileCache := catfile.NewCache(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			defer catfileCache.Stop()
 
 			partitionFactoryOptions := []partition.FactoryOption{

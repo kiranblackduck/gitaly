@@ -232,7 +232,7 @@ func TestLocalRepository_ResetRefs(t *testing.T) {
 	txManager := transaction.NewTrackingManager()
 	repoCounter := counter.NewRepositoryCounter(cfg.Storages)
 	locator := config.NewLocator(cfg)
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 	migrationStateManager := migration.NewStateManager(&[]migration.Migration{})
 
@@ -417,7 +417,7 @@ func TestLocalRepository_SetHeadReference(t *testing.T) {
 	txManager := transaction.NewTrackingManager()
 	repoCounter := counter.NewRepositoryCounter(cfg.Storages)
 	locator := config.NewLocator(cfg)
-	catfileCache := catfile.NewCache(cfg)
+	catfileCache := catfile.NewCache(cfg, locator)
 	t.Cleanup(catfileCache.Stop)
 	migrationStateManager := migration.NewStateManager(&[]migration.Migration{})
 

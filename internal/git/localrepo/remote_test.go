@@ -25,10 +25,12 @@ func TestRepo_FetchRemote(t *testing.T) {
 	cfg := testcfg.Build(t)
 
 	gitCmdFactory := gittest.NewCommandFactory(t, cfg, gitcmd.WithSkipHooks())
-	catfileCache := catfile.NewCache(cfg)
-	defer catfileCache.Stop()
+
 	locator := config.NewLocator(cfg)
 	logger := testhelper.NewLogger(t)
+
+	catfileCache := catfile.NewCache(cfg, locator)
+	defer catfileCache.Stop()
 
 	_, remoteRepoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,
@@ -306,10 +308,12 @@ func TestRepo_Push(t *testing.T) {
 	cfg := testcfg.Build(t)
 
 	gitCmdFactory, readSSHCommand := captureGitSSHCommand(t, ctx, cfg)
-	catfileCache := catfile.NewCache(cfg)
-	t.Cleanup(catfileCache.Stop)
+
 	locator := config.NewLocator(cfg)
 	logger := testhelper.NewLogger(t)
+
+	catfileCache := catfile.NewCache(cfg, locator)
+	t.Cleanup(catfileCache.Stop)
 
 	sourceRepoProto, sourceRepoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 		SkipCreationViaService: true,

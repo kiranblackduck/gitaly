@@ -85,10 +85,11 @@ func testWithAndWithoutTransaction(t *testing.T, ctx context.Context, desc strin
 
 			logger := testhelper.SharedLogger(t)
 			cmdFactory := gittest.NewCommandFactory(t, cfg)
-			catfileCache := catfile.NewCache(cfg)
+			locator := config.NewLocator(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			t.Cleanup(catfileCache.Stop)
 
-			localRepoFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, catfileCache)
+			localRepoFactory := localrepo.NewFactory(logger, locator, cmdFactory, catfileCache)
 
 			dbMgr, err := databasemgr.NewDBManager(
 				ctx,

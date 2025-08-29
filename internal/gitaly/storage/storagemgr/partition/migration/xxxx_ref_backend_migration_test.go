@@ -120,14 +120,15 @@ func TestReftableMigration(t *testing.T) {
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
 			cfg := testcfg.Build(t)
+			locator := config.NewLocator(cfg)
 
 			data := tc.setup(cfg)
 
 			logger := testhelper.NewLogger(t)
-			catfileCache := catfile.NewCache(cfg)
+			catfileCache := catfile.NewCache(cfg, locator)
 			t.Cleanup(catfileCache.Stop)
 			cmdFactory := gittest.NewCommandFactory(t, cfg)
-			localRepoFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, catfileCache)
+			localRepoFactory := localrepo.NewFactory(logger, locator, cmdFactory, catfileCache)
 
 			storageName := cfg.Storages[0].Name
 			storagePath := cfg.Storages[0].Path

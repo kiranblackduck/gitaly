@@ -146,6 +146,7 @@ func TestMigrationManager_Begin(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			cfg := testcfg.Build(t)
+			locator := config.NewLocator(cfg)
 
 			repo, _ := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{
 				SkipCreationViaService: true,
@@ -176,10 +177,10 @@ func TestMigrationManager_Begin(t *testing.T) {
 			require.NoError(t, os.Mkdir(stagingDir, mode.Directory))
 
 			cmdFactory := gittest.NewCommandFactory(t, cfg)
-			cache := catfile.NewCache(cfg)
+			cache := catfile.NewCache(cfg, locator)
 			defer cache.Stop()
 
-			repositoryFactory := localrepo.NewFactory(logger, config.NewLocator(cfg), cmdFactory, cache)
+			repositoryFactory := localrepo.NewFactory(logger, locator, cmdFactory, cache)
 
 			m := partition.NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))
 			raftNode, err := raftmgr.NewNode(cfg, logger, dbMgr, nil)
