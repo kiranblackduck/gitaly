@@ -153,7 +153,7 @@ func TestQuarantine_Migrate(t *testing.T) {
 		// main repository should stay untouched.
 		recursiveQuarantine, recursiveCleanup, err := New(ctx, quarantine.QuarantinedRepo(), logger, locator)
 		require.NoError(t, err)
-		defer func() { recursiveCleanup() }()
+		t.Cleanup(recursiveCleanup)
 
 		require.NoError(t, os.WriteFile(filepath.Join(recursiveQuarantine.dir.Path(), "file"), []byte("foobar"), mode.File))
 		require.NoError(t, recursiveQuarantine.Migrate(ctx))

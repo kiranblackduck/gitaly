@@ -279,12 +279,12 @@ func TestGetObjectDirectorySize_quarantine(t *testing.T) {
 		repo1, _ := gittest.CreateRepository(t, ctx, cfg)
 		quarantine1, cleanup1, err := quarantine.New(ctx, gittest.RewrittenRepository(t, ctx, cfg, repo1), logger, locator)
 		require.NoError(t, err)
-		defer func() { cleanup1() }()
+		t.Cleanup(cleanup1)
 
 		repo2, _ := gittest.CreateRepository(t, ctx, cfg)
 		quarantine2, cleanup2, err := quarantine.New(ctx, gittest.RewrittenRepository(t, ctx, cfg, repo2), logger, locator)
 		require.NoError(t, err)
-		defer func() { cleanup2() }()
+		t.Cleanup(cleanup2)
 
 		// We swap out the the object directories of both quarantines. So while both are
 		// valid, we still expect that this RPC call fails because we detect that the

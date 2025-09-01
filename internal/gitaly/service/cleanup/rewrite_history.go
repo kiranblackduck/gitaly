@@ -114,9 +114,7 @@ func (s *server) rewriteHistory(
 	if err != nil {
 		return fmt.Errorf("setting up staging repo: %w", err)
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	// Check state of source repository prior to running filter-repo.
 	initialChecksum, err := checksumRepo(ctx, repo)
@@ -237,9 +235,7 @@ func (s *server) runFilterRepo(
 	if err != nil {
 		return fmt.Errorf("create tempdir: %w", err)
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	flags := make([]gitcmd.Option, 0, 2)
 
