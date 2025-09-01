@@ -35,9 +35,7 @@ func (s *Server) UserRebaseConfirmable(stream gitalypb.OperationService_UserReba
 	if err != nil {
 		return structerr.NewInternal("creating repo quarantine: %w", err)
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	objectHash, err := quarantineRepo.ObjectHash(ctx)
 	if err != nil {

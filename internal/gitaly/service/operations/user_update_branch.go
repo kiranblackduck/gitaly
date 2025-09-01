@@ -67,9 +67,7 @@ func (s *Server) UserUpdateBranch(ctx context.Context, req *gitalypb.UserUpdateB
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	if err := s.updateReferenceWithHooks(ctx, req.GetRepository(), req.GetUser(), quarantineDir, referenceName, newOID, oldOID); err != nil {
 		var customHookErr updateref.CustomHookError

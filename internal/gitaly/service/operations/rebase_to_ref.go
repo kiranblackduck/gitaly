@@ -22,9 +22,7 @@ func (s *Server) UserRebaseToRef(ctx context.Context, request *gitalypb.UserReba
 	if err != nil {
 		return nil, structerr.NewInternal("creating repo quarantine: %w", err)
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	oid, err := quarantineRepo.ResolveRevision(ctx, git.Revision(request.GetFirstParentRef()))
 	if err != nil {

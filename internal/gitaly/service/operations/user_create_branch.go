@@ -38,9 +38,7 @@ func (s *Server) UserCreateBranch(ctx context.Context, req *gitalypb.UserCreateB
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	// BEGIN TODO: Uncomment if StartPoint started behaving sensibly
 	// like BranchName. See

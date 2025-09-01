@@ -147,9 +147,7 @@ func (s *server) resolveConflicts(header *gitalypb.ResolveConflictsRequestHeader
 	if err != nil {
 		return err
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	if err := s.repoWithBranchCommit(ctx,
 		quarantineRepo,

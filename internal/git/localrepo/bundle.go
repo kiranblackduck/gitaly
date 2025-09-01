@@ -81,9 +81,7 @@ func (repo *Repo) CloneBundle(ctx context.Context, reader io.Reader) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	repoPath, err := repo.locator.GetRepoPath(ctx, repo, storage.WithRepositoryVerificationSkipped())
 	if err != nil {
@@ -163,9 +161,7 @@ func (repo *Repo) FetchBundle(ctx context.Context, txManager transaction.Manager
 	if err != nil {
 		return fmt.Errorf("fetch bundle: %w", err)
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	fetchConfig := []gitcmd.ConfigPair{
 		{Key: "remote.inmemory.url", Value: bundlePath},

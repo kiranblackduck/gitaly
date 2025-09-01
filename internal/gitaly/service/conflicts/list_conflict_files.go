@@ -27,9 +27,7 @@ func (s *server) ListConflictFiles(request *gitalypb.ListConflictFilesRequest, s
 	if err != nil {
 		return err
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	ours, err := quarantineRepo.ResolveRevision(ctx, git.Revision(request.GetOurCommitOid()+"^{commit}"))
 	if err != nil {

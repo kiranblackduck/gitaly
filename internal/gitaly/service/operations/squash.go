@@ -81,9 +81,7 @@ func (s *Server) userSquash(ctx context.Context, req *gitalypb.UserSquashRequest
 	if err != nil {
 		return "", structerr.NewInternal("creating quarantine: %w", err)
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	// We need to retrieve the start commit such that we can create the new commit with
 	// all parents of the start commit.

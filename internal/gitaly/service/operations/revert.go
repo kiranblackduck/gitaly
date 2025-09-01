@@ -24,9 +24,7 @@ func (s *Server) UserRevert(ctx context.Context, req *gitalypb.UserRevertRequest
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		cleanup() // Errors are logged by the tempdir package
-	}()
+	defer cleanup()
 
 	startRevision, err := s.fetchStartRevision(ctx, quarantineRepo, req)
 	if err != nil {
