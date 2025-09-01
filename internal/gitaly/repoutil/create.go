@@ -108,11 +108,7 @@ func Create(
 	if err != nil {
 		return fmt.Errorf("creating temporary repository: %w", err)
 	}
-	defer func() {
-		// We don't really care about whether this succeeds or not. It will eventually get
-		// cleaned by the tempdir walker of the OS when it's old enough.
-		cleanup()
-	}()
+	defer cleanup()
 
 	// Note that we do not create the repository directly in its target location, but
 	// instead create it in a temporary directory, first. This is done such that we can

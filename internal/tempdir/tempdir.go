@@ -41,7 +41,7 @@ func NewWithPrefix(ctx context.Context, storageName, prefix string, logger log.L
 
 	cleanup := func() {
 		if err := os.RemoveAll(dir.path); err != nil {
-			logger.WithError(err).WithField("temporary_directory", dir.path).Error("failed to cleanup temp dir")
+			logger.WithError(err).WithField("temporary_directory", dir.path).ErrorContext(ctx, "failed to cleanup temp dir")
 		}
 	}
 
