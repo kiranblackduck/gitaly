@@ -12,6 +12,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode/permission"
 	"golang.org/x/sys/unix"
+	"github.com/klauspost/compress/zstd"
 )
 
 // TarFileMode is the minimum file permission given to files in tar archives in
@@ -41,6 +42,7 @@ type TarBuilder struct {
 
 	basePath  string
 	tarWriter *tar.Writer
+	compressor *zstd.Encoder
 
 	// The first error stops all further processing
 	err error
@@ -49,10 +51,31 @@ type TarBuilder struct {
 // NewTarBuilder creates a TarBuilder that writes files from basePath on the
 // filesystem to the given io.Writer
 func NewTarBuilder(basePath string, w io.Writer) *TarBuilder {
-	return &TarBuilder{
-		basePath:  basePath,
-		tarWriter: tar.NewWriter(w),
-	}
+	return NewTarBuilderWithCompression(basePath, w, false)
+}
+
+func NewTarBuilderWithCompression(basePath string, w io.Writer, useCompression bool) *TarBuilder {
+    var finalWriter io.Writer = w
+    var compressor *zstd.Encoder
+
+    if useCompression {
+        var err error
+        compressor, err = zstd.NewWriter(w)
+        if err != nil {
+            // Handle error - could return error or create without compression
+            return &TarBuilder{
+                basePath: basePath,
+                err:      err,
+            }
+        }
+        finalWriter = compressor
+    }
+
+    return &TarBuilder{
+        basePath:   basePath,
+        tarWriter:  tar.NewWriter(finalWriter),
+        compressor: compressor,
+    }
 }
 
 func (t *TarBuilder) join(rel string) string {
@@ -248,7 +271,21 @@ func (t *TarBuilder) Close() error {
 		return t.err
 	}
 
-	return t.tarWriter.Close()
+	// Close tar writer first, then compressor if it exists
+	if err := t.tarWriter.Close(); err != nil {
+		// Still try to close compressor even if tar writer failed
+		if t.compressor != nil {
+			_ = t.compressor.Close()
+		}
+		return err
+	}
+
+	// Close compressor last if it exists
+	if t.compressor != nil {
+		return t.compressor.Close()
+	}
+
+	return nil
 }
 
 // Err returns the last error seen during operation of a TarBuilder. Once an

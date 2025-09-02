@@ -34,3 +34,25 @@ func WriteTarball(ctx context.Context, logger log.Logger, writer io.Writer, path
 
 	return nil
 }
+
+// WriteZstdTarball writes a zstd-compressed tarball to an io.Writer for the
+// provided path containing the specified archive members. Members should be
+// specified relative to `path`.
+//
+// Symlinks will be included in the archive. Permissions are normalised to
+// allow global read/write.
+func WriteZstdTarball(ctx context.Context, logger log.Logger, writer io.Writer, path string, members ...string) error {
+	builder := NewTarBuilderWithCompression(path, writer, true)
+
+	builder.allowSymlinks = true
+
+	for _, member := range members {
+		_ = builder.RecursiveDir(member, "", true)
+	}
+
+	if err := builder.Close(); err != nil {
+		return fmt.Errorf("write zstd tarball: %w", err)
+	}
+
+	return nil
+}
