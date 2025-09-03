@@ -36,7 +36,7 @@ require (
 	github.com/prometheus/common v0.65.0
 	github.com/rubenv/sql-migrate v1.8.0
 	github.com/sirupsen/logrus v1.9.3
-	github.com/stretchr/testify v1.10.0
+	github.com/stretchr/testify v1.11.1
 	github.com/uber/jaeger-client-go v2.30.0+incompatible
 	github.com/urfave/cli/v3 v3.3.3
 	gitlab.com/gitlab-org/labkit v1.24.1
