@@ -92,7 +92,7 @@ func recoveryRestoreAction(ctx context.Context, cmd *cli.Command) (returnErr err
 			return fmt.Errorf("create partition temp dir: %w", err)
 		}
 
-		relativePath, err := extractBackup(backupReader, partitionTempDir)
+		relativePath, err := extractBackup(reader, partitionTempDir)
 		if err != nil {
 			return fmt.Errorf("extract backup: %w", err)
 		}
@@ -113,7 +113,7 @@ func recoveryRestoreAction(ctx context.Context, cmd *cli.Command) (returnErr err
 // It returns any error encountered during extraction.
 func extractBackup(reader io.Reader, destDir string) (string, error) {
 	var repoRelPath string
-	
+
 	tarReader := tar.NewReader(reader)
 	for {
 		header, err := tarReader.Next()
