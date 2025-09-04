@@ -19,6 +19,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"google.golang.org/protobuf/encoding/protodelim"
+	"github.com/klauspost/compress/zstd"
 )
 
 func newRecoveryRestoreCommand() *cli.Command {
@@ -76,6 +77,16 @@ func recoveryRestoreAction(ctx context.Context, cmd *cli.Command) (returnErr err
 		}
 		defer backupReader.Close()
 
+		var reader io.Reader = backupReader
+		if strings.HasSuffix(backupEntry.Path, ".tar.zst") {
+			decoder, err := zstd.NewReader(backupReader)
+			if err != nil {
+				return fmt.Errorf("create zstd decoder: %w", err)
+			}
+			defer decoder.Close()
+			reader = decoder
+		}
+
 		partitionTempDir := filepath.Join(tempDir, partitionID.String())
 		if err := os.MkdirAll(partitionTempDir, mode.Directory); err != nil {
 			return fmt.Errorf("create partition temp dir: %w", err)
@@ -102,6 +113,7 @@ func recoveryRestoreAction(ctx context.Context, cmd *cli.Command) (returnErr err
 // It returns any error encountered during extraction.
 func extractBackup(reader io.Reader, destDir string) (string, error) {
 	var repoRelPath string
+	
 	tarReader := tar.NewReader(reader)
 	for {
 		header, err := tarReader.Next()
