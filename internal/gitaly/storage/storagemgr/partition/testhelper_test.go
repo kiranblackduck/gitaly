@@ -29,6 +29,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gittest"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping"
 	housekeepingcfg "gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/config"
+	housekeepingmgr "gitlab.com/gitlab-org/gitaly/v16/internal/git/housekeeping/manager"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/objectpool"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/packfile"
@@ -1214,7 +1215,6 @@ func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCas
 	newMetrics := func() Metrics {
 		return NewMetrics(housekeeping.NewMetrics(setup.Config.Prometheus))
 	}
-
 	var raftFactory raftmgr.RaftReplicaFactory
 	var raftEntryRecorder *raftmgr.ReplicaEntryRecorder
 	clusterID := uuid.New().String()
@@ -1616,14 +1616,14 @@ func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCas
 			))
 		case RunPackRefs:
 			require.Contains(t, openTransactions, step.TransactionID, "test error: pack-refs housekeeping task aborted on committed before beginning it")
-
+			housekeeper := housekeepingmgr.New(setup.Config.Prometheus, logger, nil, nil)
 			transaction := openTransactions[step.TransactionID]
-			transaction.PackRefs()
+			housekeeper.PackRefs(transaction.GetHousekeepingTasks())
 		case RunRepack:
 			require.Contains(t, openTransactions, step.TransactionID, "test error: repack housekeeping task aborted on committed before beginning it")
-
+			housekeeper := housekeepingmgr.New(setup.Config.Prometheus, logger, nil, nil)
 			transaction := openTransactions[step.TransactionID]
-			transaction.Repack(step.Config)
+			housekeeper.Repack(step.Config, transaction.GetHousekeepingTasks())
 		case WriteCommitGraphs:
 			require.Contains(t, openTransactions, step.TransactionID, "test error: repack housekeeping task aborted on committed before beginning it")
 

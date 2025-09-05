@@ -198,7 +198,7 @@ type Transaction struct {
 	referenceUpdates       []git.ReferenceUpdates
 	repositoryCreation     *repositoryCreation
 	deleteRepository       bool
-	runHousekeeping        *runHousekeeping
+	runHousekeeping        *housekeepingcfg.RunHousekeeping
 
 	// objectDependencies are the object IDs this transaction depends on in
 	// the repository. The dependencies are used to guard against invalid packs
@@ -744,24 +744,31 @@ func (txn *Transaction) DeleteRepository() {
 
 // PackRefs sets pack-refs housekeeping task as a part of the transaction. The transaction can only runs other
 // housekeeping tasks in the same transaction. No other updates are allowed.
-func (txn *Transaction) PackRefs() {
-	if txn.runHousekeeping == nil {
-		txn.runHousekeeping = &runHousekeeping{}
-	}
-	txn.runHousekeeping.packRefs = &runPackRefs{
-		PrunedRefs:       map[git.ReferenceName]struct{}{},
-		emptyDirectories: map[string]struct{}{},
-	}
-}
+// func (txn *Transaction) PackRefs() {
+// 	if txn.runHousekeeping == nil {
+// 		txn.runHousekeeping = &runHousekeeping{}
+// 	}
+// 	txn.runHousekeeping.packRefs = &runPackRefs{
+// 		PrunedRefs:       map[git.ReferenceName]struct{}{},
+// 		emptyDirectories: map[string]struct{}{},
+// 	}
+// }
 
-// Repack sets repacking housekeeping task as a part of the transaction.
-func (txn *Transaction) Repack(config housekeepingcfg.RepackObjectsConfig) {
-	if txn.runHousekeeping == nil {
-		txn.runHousekeeping = &runHousekeeping{}
-	}
-	txn.runHousekeeping.repack = &runRepack{
-		config: config,
-	}
+// // Repack sets repacking housekeeping task as a part of the transaction.
+//
+//	func (txn *Transaction) Repack(config housekeepingcfg.RepackObjectsConfig) {
+//		if txn.runHousekeeping == nil {
+//			txn.runHousekeeping = &runHousekeeping{}
+//		}
+//		txn.runHousekeeping.repack = &runRepack{
+//			config: config,
+//		}
+//	}
+//
+
+// GetHousekeepingTasks returns the transactions housekeeping tasks
+func (txn *Transaction) GetHousekeepingTasks() *housekeepingcfg.RunHousekeeping {
+	return txn.runHousekeeping
 }
 
 // WriteCommitGraphs enables the commit graph to be rewritten as part of the transaction.
@@ -1561,7 +1568,7 @@ func (mgr *TransactionManager) preparePackRefsReftable(ctx context.Context, tran
 // The work of adding pruned refs dump to `git-pack-refs` is tracked here:
 // https://gitlab.com/gitlab-org/git/-/issues/222
 func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transaction *Transaction) error {
-	runPackRefs := transaction.runHousekeeping.packRefs
+	runPackRefs := transaction.GetHousekeepingTasks().PackRefs
 	for _, lock := range []string{".new", ".lock"} {
 		lockRelativePath := filepath.Join(transaction.relativePath, "packed-refs"+lock)
 		lockAbsolutePath := filepath.Join(transaction.snapshot.Root(), lockRelativePath)

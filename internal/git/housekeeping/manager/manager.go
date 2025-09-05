@@ -28,6 +28,14 @@ type Manager interface {
 	// back to local storage. The prefix parameter specifies the object prefix in the remote storage
 	// where the repository objects are stored.
 	RehydrateRepository(context.Context, *localrepo.Repo, string) error
+	// Repack runs object repacking housekeeping task when the transaction commits. If this
+	// is called, the transaction is limited to running only other housekeeping tasks. No other
+	// updates are allowed.
+	Repack(config.RepackObjectsConfig, *config.RunHousekeeping)
+	// PackRefs runs reference repacking housekeeping when the transaction commits. If this
+	// is called, the transaction is limited to running only other housekeeping tasks. No other
+	// updates are allowed.
+	PackRefs(*config.RunHousekeeping)
 }
 
 // repositoryState holds the housekeeping state for individual repositories. This structure can be

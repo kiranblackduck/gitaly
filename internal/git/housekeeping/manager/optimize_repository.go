@@ -317,7 +317,7 @@ func (m *RepositoryManager) optimizeRepositoryWithTransaction(
 	var errPackReferences error
 	if packRefsNeeded {
 		if err := m.runInTransaction(ctx, "housekeeping/pack-refs", false, repo, func(ctx context.Context, tx storage.Transaction, repo *localrepo.Repo) error {
-			tx.PackRefs()
+			m.PackRefs(tx.GetHousekeepingTasks())
 			return nil
 		}); err != nil {
 			errPackReferences = fmt.Errorf("run reference packing: %w", err)
@@ -328,7 +328,7 @@ func (m *RepositoryManager) optimizeRepositoryWithTransaction(
 	if repackNeeded || writeCommitGraphNeeded {
 		if err := m.runInTransaction(ctx, "housekeeping/pack-objects", false, repo, func(ctx context.Context, tx storage.Transaction, repo *localrepo.Repo) error {
 			if repackNeeded {
-				tx.Repack(repackCfg)
+				m.Repack(repackCfg, tx.GetHousekeepingTasks())
 			}
 
 			if writeCommitGraphNeeded {
