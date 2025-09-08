@@ -29,10 +29,5 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
 
-exclude (
-	// GO-2022-1059, GO-2021-0113, GO-2020-0015
-	golang.org/x/text v0.3.0
-	golang.org/x/text v0.3.3
-	golang.org/x/text v0.3.5
-	golang.org/x/text v0.3.7
-)
+// GO-2022-1059, GO-2021-0113, GO-2020-0015
+exclude golang.org/x/text v0.25.0
