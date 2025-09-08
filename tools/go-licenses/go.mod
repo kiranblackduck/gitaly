@@ -2,7 +2,7 @@ module gitlab.com/gitlab-org/gitaly/tools/go-licenses
 
 go 1.23.0
 
-require github.com/google/go-licenses v1.6.0
+require github.com/google/go-licenses/v2 v2.0.0
 
 require (
 	github.com/emirpasic/gods v1.12.0 // indirect
