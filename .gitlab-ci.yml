@@ -213,7 +213,19 @@ workflow:
     allow_failure: true
   - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   - if: $FORCE_GITALY_CI
-
+build-test-bundle:
+  needs: [ ]
+  stage: build
+  tags:
+    - gitlab-org
+  script:
+    - go version
+    - echo "Job done!"
+  parallel:
+    matrix:
+      - GO_VERSION: !reference [ .versions, go_supported ]
+        TEST_BOOT_ARGS: "--bundled-git"
+        BINARY_SIZE_CHECKER_ARGS: "--binary-size-threshold 350"
 build:
   needs: []
   stage: build
