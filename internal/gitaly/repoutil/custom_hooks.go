@@ -94,6 +94,21 @@ func ExtractHooks(ctx context.Context, logger log.Logger, reader io.Reader, path
 	return nil
 }
 
+// setCustomHooksConfig is used to configure SetCustomHooks.
+type setCustomHooksConfig struct {
+	SkipWAL bool
+}
+
+// SetCustomHooksOption can be passed to SetCustomHooks to change its default behavior.
+type SetCustomHooksOption func(*setCustomHooksConfig)
+
+// WithCustomHooksSkippingWAL skips WAL operations.
+func WithCustomHooksSkippingWAL() SetCustomHooksOption {
+	return func(cfg *setCustomHooksConfig) {
+		cfg.SkipWAL = true
+	}
+}
+
 // SetCustomHooks transactionally and atomically sets custom hooks for a
 // repository. The provided reader should be a tarball containing the custom
 // hooks to be extracted to the specified Git repository.
@@ -104,14 +119,20 @@ func SetCustomHooks(
 	txManager transaction.Manager,
 	reader io.Reader,
 	repo storage.Repository,
+	opts ...SetCustomHooksOption,
 ) error {
+	var cfg setCustomHooksConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
 	repoPath, err := locator.GetRepoPath(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("getting repo path: %w", err)
 	}
 
 	var originalCustomHooksRelativePath string
-	if tx := storage.ExtractTransaction(ctx); tx != nil {
+	if tx := storage.ExtractTransaction(ctx); tx != nil && !cfg.SkipWAL {
 		originalRelativePath, err := filepath.Rel(tx.FS().Root(), repoPath)
 		if err != nil {
 			return fmt.Errorf("original relative path: %w", err)
@@ -232,7 +253,7 @@ func SetCustomHooks(
 		return fmt.Errorf("casting committed vote: %w", err)
 	}
 
-	if tx := storage.ExtractTransaction(ctx); tx != nil {
+	if tx := storage.ExtractTransaction(ctx); tx != nil && !cfg.SkipWAL {
 		if err := storage.RecordDirectoryCreation(
 			tx.FS(), originalCustomHooksRelativePath,
 		); err != nil && !errors.Is(err, fs.ErrNotExist) {
