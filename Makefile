@@ -157,7 +157,7 @@ GIT_VERSION ?=
 # Do not modify the format, it's automatically updated by renovate-gitlab-bot. The timestamp
 # is used for version comparison by renovate.
 # renovate: 1754054220
-GIT_VERSION_MASTER ?= 23466173824c0a0f835c0d790c2f38156ae6284a
+GIT_VERSION_MASTER ?= 4975ec3473b4bc61bc8a3df1ef29d0b7e7959e87
 GIT_VERSION_PREV ?= 41d0310a83aba75a19585d8fbbf021938d8d2ace
 #
 # GIT_VERSION_x_xx defines versions for each instance of bundled Git we ship. When a new
