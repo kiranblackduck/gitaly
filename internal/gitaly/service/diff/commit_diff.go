@@ -2,6 +2,7 @@ package diff
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 
@@ -92,29 +93,25 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 		cmd.Flags = append(cmd.Flags, gitcmd.Flag{Name: "--ignore-space-change"})
 	}
 
-	// diffManifestKey constructs the key for the diffManifest map. These three values
-	// are sufficient to compare a patch produced by git-diff-tree(1) against one produced
-	// by git-diff(1).
-	diffManifestKey := func(path []byte, oldBlobID, newBlobID string) string {
-		return string(path) + oldBlobID + newBlobID
-	}
+	var allTreeEntries chan (*gitalypb.ChangedPaths)
+	var allTreeError chan (error)
 
-	// diffManifest stores patch metadata returned by git-diff-tree(1) without any whitespace
-	// ignoring in effect. We do this if the caller has asked to ignore whitespace in order to
-	// retain the previous behaviour of git-diff(1) before an upstream breaking change.
-	diffManifest := make(map[string]*gitalypb.ChangedPaths)
 	if whitespaceChanges != gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_UNSPECIFIED {
+		allTreeEntries = make(chan (*gitalypb.ChangedPaths))
+		allTreeError = make(chan (error))
+
 		diffTreeExec, err := execDiffTree(ctx, repo, leftSha, rightSha, commonFlags, commonPostSepArgs)
 		if err != nil {
 			return structerr.NewInternal("diff-tree: %w", err)
 		}
 
-		if err := parsePaths(bufio.NewReader(diffTreeExec), func(cp *gitalypb.ChangedPaths) error {
-			diffManifest[diffManifestKey(cp.GetPath(), cp.GetOldBlobId(), cp.GetNewBlobId())] = cp
-			return nil
-		}); err != nil {
-			return structerr.NewInternal("diff-tree parse: %w", err)
-		}
+		go func() {
+			err := parsePaths(bufio.NewReader(diffTreeExec), func(cp *gitalypb.ChangedPaths) error {
+				allTreeEntries <- cp
+				return nil
+			})
+			allTreeError <- err
+		}()
 	}
 
 	var limits diff.Limits
@@ -139,11 +136,42 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 	limits.SafeMaxLines = int(in.GetSafeMaxLines())
 	limits.SafeMaxBytes = int(in.GetSafeMaxBytes())
 
+	sendChangedPath := func(cp *gitalypb.ChangedPaths) error {
+		response := &gitalypb.CommitDiffResponse{
+			FromPath:   cp.GetPath(),
+			ToPath:     cp.GetPath(),
+			FromId:     cp.GetOldBlobId(),
+			ToId:       cp.GetNewBlobId(),
+			OldMode:    cp.GetOldMode(),
+			NewMode:    cp.GetNewMode(),
+			EndOfPatch: true,
+		}
+
+		if err := stream.Send(response); err != nil {
+			return structerr.NewInternal("send: %w", err)
+		}
+		return nil
+	}
+
 	if err := s.eachDiff(ctx, repo, objectHash, cmd, limits, func(diff *diff.Diff) error {
-		// As we process each diff from git-diff(1), we prune the equivalent entry
-		// from the diffManifest. The goal is for the diffManifest to contain only
-		// patch metadata for whitespace changes at the very end.
-		delete(diffManifest, diffManifestKey(diff.ToPath, diff.FromID, diff.ToID))
+		if allTreeEntries != nil {
+			for keepGoing := true; keepGoing; {
+				select {
+				case err := <-allTreeError:
+					return err
+				case cp := <-allTreeEntries:
+					if bytes.Equal(cp.GetPath(), diff.ToPath) &&
+						cp.GetOldBlobId() == diff.FromID &&
+						cp.GetNewBlobId() == diff.ToID {
+						keepGoing = false
+						break
+					}
+					if err := sendChangedPath(cp); err != nil {
+						return nil
+					}
+				}
+			}
+		}
 
 		response := &gitalypb.CommitDiffResponse{
 			FromPath:       diff.FromPath,
@@ -192,23 +220,21 @@ func (s *server) CommitDiff(in *gitalypb.CommitDiffRequest, stream gitalypb.Diff
 		return structerr.NewInternal("eachDiff: %w", err)
 	}
 
-	// In order to retain the previous behaviour of git-diff(1), we iterate through the
-	// diffManifest (which now contains only patch metadata for whitespace-only changes),
-	// and send empty patch responses in the same way that eachDiff() above would've done.
-	for _, cp := range diffManifest {
-		response := &gitalypb.CommitDiffResponse{
-			FromPath:   cp.GetPath(),
-			ToPath:     cp.GetPath(),
-			FromId:     cp.GetOldBlobId(),
-			ToId:       cp.GetNewBlobId(),
-			OldMode:    cp.GetOldMode(),
-			NewMode:    cp.GetNewMode(),
-			EndOfPatch: true,
+	if allTreeEntries != nil {
+		var err error
+		for keepGoing := true; keepGoing; {
+			select {
+			case err = <-allTreeError:
+				keepGoing = false
+			case cp := <-allTreeEntries:
+				if err := sendChangedPath(cp); err != nil {
+					return nil
+				}
+			}
 		}
-
-		if err := stream.Send(response); err != nil {
-			return structerr.NewInternal("send: %w", err)
-		}
+		close(allTreeEntries)
+		close(allTreeError)
+		return err
 	}
 
 	return nil
