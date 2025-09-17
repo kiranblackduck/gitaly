@@ -101,11 +101,24 @@ func sendResponse(
 		Committer: commit.Committer,
 	})
 	if err != nil {
+		if errors.Is(err, io.EOF) {
+			if _, recvErr := stream.Recv(); recvErr != nil {
+				return recvErr
+			}
+		}
 		return err
 	}
 
 	streamWriter := streamio.NewWriter(func(p []byte) error {
-		return stream.Send(&gitalypb.GetCommitSignaturesResponse{SignedText: p})
+		err := stream.Send(&gitalypb.GetCommitSignaturesResponse{SignedText: p})
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return recvErr
+				}
+			}
+		}
+		return err
 	})
 
 	msgReader := bytes.NewReader(commit.SignatureData.Payload)

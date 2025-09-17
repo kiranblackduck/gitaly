@@ -41,6 +41,11 @@ func (s *server) GetBlob(in *gitalypb.GetBlobRequest, stream gitalypb.BlobServic
 
 	if blob.Type != "blob" {
 		if err := stream.Send(&gitalypb.GetBlobResponse{}); err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return structerr.NewInternal("sending empty response: %w", recvErr)
+				}
+			}
 			return structerr.NewInternal("sending empty response: %w", err)
 		}
 
@@ -58,6 +63,11 @@ func (s *server) GetBlob(in *gitalypb.GetBlobRequest, stream gitalypb.BlobServic
 
 	if readLimit == 0 {
 		if err := stream.Send(firstMessage); err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return structerr.NewInternal("sending empty blob: %w", recvErr)
+				}
+			}
 			return structerr.NewInternal("sending empty blob: %w", err)
 		}
 
@@ -71,7 +81,15 @@ func (s *server) GetBlob(in *gitalypb.GetBlobRequest, stream gitalypb.BlobServic
 			firstMessage = nil
 		}
 		msg.Data = p
-		return stream.Send(msg)
+		err := stream.Send(msg)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return recvErr
+				}
+			}
+		}
+		return err
 	})
 
 	_, err = io.CopyN(sw, blob, readLimit)
