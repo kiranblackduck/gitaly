@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -78,7 +79,15 @@ func (s *server) GetArchive(in *gitalypb.GetArchiveRequest, stream gitalypb.Repo
 	}
 
 	writer := streamio.NewWriter(func(p []byte) error {
-		return stream.Send(&gitalypb.GetArchiveResponse{Data: p})
+		err := stream.Send(&gitalypb.GetArchiveResponse{Data: p})
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return recvErr
+				}
+			}
+		}
+		return err
 	})
 
 	s.logger.WithField("request_hash", requestHash(in)).InfoContext(ctx, "request details")

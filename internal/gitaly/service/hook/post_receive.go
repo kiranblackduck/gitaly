@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"sync"
 
@@ -14,10 +15,16 @@ import (
 )
 
 func postReceiveHookResponse(stream gitalypb.HookService_PostReceiveHookServer, code int32, stderr string) error {
-	if err := stream.Send(&gitalypb.PostReceiveHookResponse{
+	err := stream.Send(&gitalypb.PostReceiveHookResponse{
 		ExitStatus: &gitalypb.ExitStatus{Value: code},
 		Stderr:     []byte(stderr),
-	}); err != nil {
+	})
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			if _, recvErr := stream.Recv(); recvErr != nil {
+				return structerr.NewInternal("sending response: %w", recvErr)
+			}
+		}
 		return structerr.NewInternal("sending response: %w", err)
 	}
 
@@ -41,10 +48,26 @@ func (s *server) PostReceiveHook(stream gitalypb.HookService_PostReceiveHookServ
 
 	var m sync.Mutex
 	stdout := streamio.NewSyncWriter(&m, func(p []byte) error {
-		return stream.Send(&gitalypb.PostReceiveHookResponse{Stdout: p})
+		err := stream.Send(&gitalypb.PostReceiveHookResponse{Stdout: p})
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return recvErr
+				}
+			}
+		}
+		return err
 	})
 	stderr := streamio.NewSyncWriter(&m, func(p []byte) error {
-		return stream.Send(&gitalypb.PostReceiveHookResponse{Stderr: p})
+		err := stream.Send(&gitalypb.PostReceiveHookResponse{Stderr: p})
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return recvErr
+				}
+			}
+		}
+		return err
 	})
 
 	if err := s.manager.PostReceiveHook(

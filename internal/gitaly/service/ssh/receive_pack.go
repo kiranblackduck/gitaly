@@ -74,7 +74,15 @@ func (s *server) sshReceivePack(stream gitalypb.SSHService_SSHReceivePackServer,
 
 	var m sync.Mutex
 	stdout := streamio.NewSyncWriter(&m, func(p []byte) error {
-		return stream.Send(&gitalypb.SSHReceivePackResponse{Stdout: p})
+		err := stream.Send(&gitalypb.SSHReceivePackResponse{Stdout: p})
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return recvErr
+				}
+			}
+		}
+		return err
 	})
 
 	// We both need to listen in on the stderr stream in order to be able to judge what exactly
@@ -82,7 +90,15 @@ func (s *server) sshReceivePack(stream gitalypb.SSHService_SSHReceivePackServer,
 	// enable both at the same time.
 	var stderrBuilder strings.Builder
 	stderr := streamio.NewSyncWriter(&m, func(p []byte) error {
-		return stream.Send(&gitalypb.SSHReceivePackResponse{Stderr: p})
+		err := stream.Send(&gitalypb.SSHReceivePackResponse{Stderr: p})
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					return recvErr
+				}
+			}
+		}
+		return err
 	})
 	stderr = io.MultiWriter(&stderrBuilder, stderr)
 
@@ -163,10 +179,17 @@ func (s *server) sshReceivePack(stream gitalypb.SSHService_SSHReceivePackServer,
 		// When the command has failed we both want to send its exit status as well as
 		// return an error from this RPC call. Otherwise we'd fail the RPC, but return with
 		// an `OK` error code to the client.
-		if errSend := stream.Send(&gitalypb.SSHReceivePackResponse{
+		errSend := stream.Send(&gitalypb.SSHReceivePackResponse{
 			ExitStatus: &gitalypb.ExitStatus{Value: int32(status)},
-		}); errSend != nil {
-			s.logger.WithError(errSend).ErrorContext(ctx, "send final status code")
+		})
+		if errSend != nil {
+			if errors.Is(errSend, io.EOF) {
+				if _, recvErr := stream.Recv(); recvErr != nil {
+					s.logger.WithError(recvErr).ErrorContext(ctx, "send final status code")
+				}
+			} else {
+				s.logger.WithError(errSend).ErrorContext(ctx, "send final status code")
+			}
 		}
 
 		// Detect the case where the user has cancelled the push and log it with a proper

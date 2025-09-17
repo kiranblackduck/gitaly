@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
@@ -110,9 +111,15 @@ func (s *Server) UserMergeBranch(stream gitalypb.OperationService_UserMergeBranc
 		return structerr.NewInternal("could not parse merge ID: %w", err)
 	}
 
-	if err := stream.Send(&gitalypb.UserMergeBranchResponse{
+	err = stream.Send(&gitalypb.UserMergeBranchResponse{
 		CommitId: mergeOID.String(),
-	}); err != nil {
+	})
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			if _, recvErr := stream.Recv(); recvErr != nil {
+				return recvErr
+			}
+		}
 		return err
 	}
 
@@ -183,13 +190,19 @@ func (s *Server) UserMergeBranch(stream gitalypb.OperationService_UserMergeBranc
 		return structerr.NewInternal("target update: %w", err)
 	}
 
-	if err := stream.Send(&gitalypb.UserMergeBranchResponse{
+	err = stream.Send(&gitalypb.UserMergeBranchResponse{
 		BranchUpdate: &gitalypb.OperationBranchUpdate{
 			CommitId:      mergeOID.String(),
 			RepoCreated:   false,
 			BranchCreated: false,
 		},
-	}); err != nil {
+	})
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			if _, recvErr := stream.Recv(); recvErr != nil {
+				return recvErr
+			}
+		}
 		return err
 	}
 
