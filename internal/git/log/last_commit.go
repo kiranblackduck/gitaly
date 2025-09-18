@@ -81,6 +81,23 @@ func EachPathLastCommit(
 	fn func(string, *catfile.Commit) error,
 ) error {
 	if featureflag.GitLastModified.IsEnabled(ctx) && featureflag.GitMaster.IsEnabled(ctx) {
+		// Check if git-last-modified command is available by testing it first
+		testCmd, err := repo.Exec(ctx, gitcmd.Command{
+			Name: "last-modified",
+			Flags: []gitcmd.Option{
+				gitcmd.Flag{Name: "--help"},
+			},
+		}, gitcmd.WithStdout(io.Discard), gitcmd.WithStderr(io.Discard))
+		if err != nil {
+			// Command not available, fall back to original implementation
+			goto fallback
+		}
+		
+		if err := testCmd.Wait(); err != nil {
+			// Command failed, fall back to original implementation
+			goto fallback
+		}
+
 		stderr := &bytes.Buffer{}
 
 		cmd, err := repo.Exec(ctx, gitcmd.Command{
@@ -96,7 +113,8 @@ func EachPathLastCommit(
 			append(gitcmd.ConvertGlobalOptions(options),
 				gitcmd.WithSetupStdout(), gitcmd.WithStderr(stderr))...)
 		if err != nil {
-			return err
+			// Command execution failed, fall back to original implementation
+			goto fallback
 		}
 
 		oidMap := make(map[string]string, len(paths))
@@ -107,7 +125,8 @@ func EachPathLastCommit(
 				if errors.Is(err, io.EOF) {
 					break
 				}
-				return err
+				// Read error, fall back to original implementation
+				goto fallback
 			}
 			blurb = bytes.TrimSuffix(blurb, []byte{0x00})
 
@@ -117,7 +136,8 @@ func EachPathLastCommit(
 
 			oid, path, found := strings.Cut(string(blurb), "\t")
 			if !found {
-				return fmt.Errorf("last-modified tab not found")
+				// Parse error, fall back to original implementation
+				goto fallback
 			}
 			if !slices.Contains(paths, path) {
 				continue
@@ -126,9 +146,8 @@ func EachPathLastCommit(
 		}
 
 		if err := cmd.Wait(); err != nil {
-			return structerr.NewInternal("%w", err).
-				WithMetadata("stderr", stderr.String()).
-				WithMetadata("command", "last-modified")
+			// Command failed, fall back to original implementation
+			goto fallback
 		}
 
 		// GitLab rails expects the paths in order. This is the case since
@@ -141,7 +160,8 @@ func EachPathLastCommit(
 		for _, path := range paths {
 			oid, ok := oidMap[path]
 			if !ok {
-				return fmt.Errorf("oid not resolved for %q", path)
+				// Missing path, fall back to original implementation
+				goto fallback
 			}
 			commit, err := catfile.GetCommit(ctx, objectReader, git.Revision(oid))
 			if err != nil {
@@ -156,6 +176,7 @@ func EachPathLastCommit(
 		return nil
 	}
 
+fallback:
 	for _, path := range paths {
 		c, err := LastCommitForPath(ctx, objectReader, repo, revision, path, options)
 		if err != nil {

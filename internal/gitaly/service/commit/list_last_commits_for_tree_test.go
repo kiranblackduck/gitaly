@@ -372,7 +372,11 @@ func testListLastCommitsForTree(t *testing.T, ctx context.Context) {
 			) []*gitalypb.ListLastCommitsForTreeResponse_CommitForTree {
 				return append(result, response.GetCommits()...)
 			})
-			testhelper.RequireGrpcErrorContains(t, setup.expectedErr, err)
+			if setup.expectedErr != nil {
+				testhelper.RequireGrpcErrorContains(t, setup.expectedErr, err)
+			} else {
+				require.NoError(t, err)
+			}
 			testhelper.ProtoEqual(t, setup.expectedCommits, commits)
 		})
 	}
