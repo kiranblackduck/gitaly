@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"github.com/klauspost/compress/zstd"
 )
 
 func TestWriteTarball(t *testing.T) {
@@ -101,6 +102,49 @@ func TestWriteTarball(t *testing.T) {
 	}
 
 	testhelper.RequireTarState(t, &archFile, expected)
+}
+
+func TestWriteZstdTarball(t *testing.T) {
+	t.Parallel()
+
+	ctx := testhelper.Context(t)
+	tempDir := testhelper.TempDir(t)
+	srcDir := filepath.Join(tempDir, "src")
+
+	// Keep it simple: two regular files
+	writeFile(t, filepath.Join(srcDir, "a.txt"), []byte("hello zstd"))
+	writeFile(t, filepath.Join(srcDir, "nested/file.txt"), []byte("nested content"))
+
+	var archFile bytes.Buffer
+	err := WriteZstdTarball(
+		ctx,
+		testhelper.NewLogger(t),
+		&archFile,
+		srcDir,
+		// Use file paths (not directories) so we don't have to assert dir entries.
+		"a.txt",
+		"nested/file.txt",
+	)
+	require.NoError(t, err)
+
+	// Decompress zstd to get a plain tar stream for the helper
+	zr, err := zstd.NewReader(bytes.NewReader(archFile.Bytes()))
+	require.NoError(t, err)
+	defer zr.Close()
+
+	expected := testhelper.DirectoryState{
+		"a.txt": {
+			Mode:    TarFileMode,
+			Content: []byte("hello zstd"),
+		},
+		"nested/file.txt": {
+			Mode:    TarFileMode,
+			Content: []byte("nested content"),
+		},
+	}
+
+	// The helper expects a tar stream, which zr provides after decompression.
+	testhelper.RequireTarState(t, zr, expected)
 }
 
 func writeFile(tb testing.TB, path string, data []byte) {

@@ -28,7 +28,7 @@ func (s *server) BackupPartition(ctx context.Context, in *gitalypb.BackupPartiti
 		return nil, structerr.NewInternal("backup partition: transaction not initialized")
 	}
 
-	backupRelativePath := filepath.Join("partition-backups", in.GetStorageName(), in.GetPartitionId(), tx.SnapshotLSN().String()+".tar")
+	backupRelativePath := filepath.Join("partition-backups", in.GetStorageName(), in.GetPartitionId(), tx.SnapshotLSN().String()+".tar.zst")
 	exists, err := s.backupSink.Exists(ctx, backupRelativePath)
 	if err != nil {
 		return nil, fmt.Errorf("backup exists: %w", err)
@@ -79,7 +79,7 @@ func (s *server) BackupPartition(ctx context.Context, in *gitalypb.BackupPartiti
 }
 
 func writeTarball(partitionRoot string, kvFile *os.File, w io.Writer) error {
-	builder := archive.NewTarBuilder(partitionRoot, w)
+	builder := archive.NewTarBuilderWithCompression(partitionRoot, w, true)
 
 	if err := builder.VirtualFileWithContents(storage.KVStateFileName, kvFile); err != nil {
 		return fmt.Errorf("tar builder: virtual file: %w", err)
