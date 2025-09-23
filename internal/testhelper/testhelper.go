@@ -316,6 +316,8 @@ func ContextWithoutCancel(opts ...ContextOpt) context.Context {
 	// deep in the call stack, so almost every test function would have to inject it into its
 	// context. The values of these flags should be randomized to increase the test coverage.
 
+	// Randomly enable diff algorithm
+	ctx = featureflag.ContextWithFeatureFlag(ctx, featureflag.DiffAlgorithm, rnd.Int()%2 == 0)
 	// Randomly enable mailmap
 	ctx = featureflag.ContextWithFeatureFlag(ctx, featureflag.MailmapOptions, rnd.Int()%2 == 0)
 	// Randomly enable multi-pack reuse of objects.

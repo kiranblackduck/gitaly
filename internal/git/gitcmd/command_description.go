@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 )
@@ -87,6 +88,19 @@ var commandDescriptions = map[string]commandDescription{
 	},
 	"diff": {
 		flags: scNoRefUpdates,
+		opts: func(ctx context.Context) []GlobalOption {
+			options := []GlobalOption{}
+			if featureflag.DiffAlgorithm.IsEnabled(ctx) {
+				options = append(options,
+					ConfigPair{Key: "diff.histogram.algorithm", Value: "histogram"},
+					ConfigPair{Key: "diff.myers.algorithm", Value: "myers"},
+					ConfigPair{Key: "diff.patience.algorithm", Value: "patience"},
+					ConfigPair{Key: "diff.minimal.algorithm", Value: "minimal"},
+				)
+			}
+
+			return options
+		},
 	},
 	"diff-pairs": {
 		flags: scNoRefUpdates,
