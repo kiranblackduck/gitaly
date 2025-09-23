@@ -47,7 +47,7 @@ func NewRunPackRefs() *runPackRefs {
 // is tracked in https://gitlab.com/gitlab-org/gitaly/-/issues/5709.
 type runRepack struct {
 	// config tells which strategy and baggaged options.
-	config RepackObjectsConfig
+	Config RepackObjectsConfig
 }
 
 // NewRunRepack creates a new runRepack instance with the given configuration.
