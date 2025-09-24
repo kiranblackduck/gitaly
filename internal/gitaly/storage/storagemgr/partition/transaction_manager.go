@@ -198,7 +198,7 @@ type Transaction struct {
 	referenceUpdates       []git.ReferenceUpdates
 	repositoryCreation     *repositoryCreation
 	deleteRepository       bool
-	runHousekeeping        *runHousekeeping
+	runHousekeeping        *housekeepingcfg.RunHousekeeping
 
 	// objectDependencies are the object IDs this transaction depends on in
 	// the repository. The dependencies are used to guard against invalid packs
@@ -744,24 +744,31 @@ func (txn *Transaction) DeleteRepository() {
 
 // PackRefs sets pack-refs housekeeping task as a part of the transaction. The transaction can only runs other
 // housekeeping tasks in the same transaction. No other updates are allowed.
-func (txn *Transaction) PackRefs() {
-	if txn.runHousekeeping == nil {
-		txn.runHousekeeping = &runHousekeeping{}
-	}
-	txn.runHousekeeping.packRefs = &runPackRefs{
-		PrunedRefs:       map[git.ReferenceName]struct{}{},
-		emptyDirectories: map[string]struct{}{},
-	}
-}
+// func (txn *Transaction) PackRefs() {
+// 	if txn.runHousekeeping == nil {
+// 		txn.runHousekeeping = &runHousekeeping{}
+// 	}
+// 	txn.runHousekeeping.packRefs = &runPackRefs{
+// 		PrunedRefs:       map[git.ReferenceName]struct{}{},
+// 		emptyDirectories: map[string]struct{}{},
+// 	}
+// }
 
-// Repack sets repacking housekeeping task as a part of the transaction.
-func (txn *Transaction) Repack(config housekeepingcfg.RepackObjectsConfig) {
-	if txn.runHousekeeping == nil {
-		txn.runHousekeeping = &runHousekeeping{}
-	}
-	txn.runHousekeeping.repack = &runRepack{
-		config: config,
-	}
+// // Repack sets repacking housekeeping task as a part of the transaction.
+//
+//	func (txn *Transaction) Repack(config housekeepingcfg.RepackObjectsConfig) {
+//		if txn.runHousekeeping == nil {
+//			txn.runHousekeeping = &runHousekeeping{}
+//		}
+//		txn.runHousekeeping.repack = &runRepack{
+//			config: config,
+//		}
+//	}
+//
+
+// GetHousekeepingTasks returns the transactions housekeeping tasks
+func (txn *Transaction) GetHousekeepingTasks() *housekeepingcfg.RunHousekeeping {
+	return txn.runHousekeeping
 }
 
 // WriteCommitGraphs enables the commit graph to be rewritten as part of the transaction.
@@ -1296,7 +1303,7 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 		return nil
 	}
 
-	if _, err := os.Stat(mgr.getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath())); err != nil {
+	if _, err := os.Stat(getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath(), mgr.storagePath)); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("stat: %w", err)
 		}
@@ -1484,7 +1491,7 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 // why we don't track 'tables.list' operation here.
 func (mgr *TransactionManager) preparePackRefsReftable(ctx context.Context, transaction *Transaction) error {
 	runPackRefs := transaction.runHousekeeping.packRefs
-	repoPath := mgr.getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath())
+	repoPath := getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath(), mgr.storagePath)
 
 	if err := allowReftableCompaction(repoPath); err != nil {
 		return fmt.Errorf("allow reftable compaction: %w", err)
@@ -1560,8 +1567,8 @@ func (mgr *TransactionManager) preparePackRefsReftable(ctx context.Context, tran
 // Smaller repositories or ones that run housekeeping frequent won't have this issue.
 // The work of adding pruned refs dump to `git-pack-refs` is tracked here:
 // https://gitlab.com/gitlab-org/git/-/issues/222
-func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transaction *Transaction) error {
-	runPackRefs := transaction.runHousekeeping.packRefs
+func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transaction *Transaction, storagePath string) error {
+	runPackRefs := transaction.GetHousekeepingTasks().PackRefs
 	for _, lock := range []string{".new", ".lock"} {
 		lockRelativePath := filepath.Join(transaction.relativePath, "packed-refs"+lock)
 		lockAbsolutePath := filepath.Join(transaction.snapshot.Root(), lockRelativePath)
@@ -1580,7 +1587,8 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 
 	// First walk to collect the list of loose refs.
 	looseReferences := make(map[git.ReferenceName]struct{})
-	repoPath := mgr.getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath())
+	repoPath := getAbsolutePath(ctx, transaction.snapshotRepository.GetRelativePath(), mgr.storagePath)
+
 	if err := filepath.WalkDir(filepath.Join(repoPath, "refs"), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -1792,7 +1800,7 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 				if refBackend == git.ReferenceBackendReftables || transaction.runHousekeeping != nil {
 					if refBackend == git.ReferenceBackendReftables {
 						if err := transaction.reftableRecorder.stageTables(ctx,
-							mgr.getAbsolutePath(ctx, transaction.relativePath),
+							getAbsolutePath(ctx, transaction.relativePath, mgr.storagePath),
 							transaction,
 						); err != nil {
 							return commitResult{error: fmt.Errorf("stage tables: %w", err)}
@@ -1800,7 +1808,7 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 					}
 
 					if transaction.runHousekeeping != nil {
-						housekeepingEntry, err := mgr.verifyHousekeeping(ctx, transaction, refBackend, objectHash.ZeroOID)
+						housekeepingEntry, err := verifyHousekeeping(ctx, transaction, mgr, refBackend, objectHash.ZeroOID)
 						if err != nil {
 							return commitResult{error: fmt.Errorf("verifying pack refs: %w", err)}
 						}
@@ -2094,7 +2102,7 @@ func (mgr *TransactionManager) initialize(ctx context.Context) error {
 func (mgr *TransactionManager) doesRepositoryExist(ctx context.Context, relativePath string, opts ...storage.GetRepoPathOption) (bool, error) {
 	defer trace.StartRegion(ctx, "doesRepositoryExist").End()
 
-	stat, err := os.Stat(mgr.getAbsolutePath(ctx, relativePath, opts...))
+	stat, err := os.Stat(getAbsolutePath(ctx, relativePath, mgr.storagePath,  opts...))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
@@ -2113,7 +2121,7 @@ func (mgr *TransactionManager) doesRepositoryExist(ctx context.Context, relative
 // getAbsolutePath returns the absolute path of a relative path within the storage.
 // If the GetRepoPathOption UseRootStorage is set, it returns the repository’s original
 // path in the root storage (i.e., the storage defined in the Gitaly config).
-func (mgr *TransactionManager) getAbsolutePath(ctx context.Context, relativePath string, opts ...storage.GetRepoPathOption) string {
+func getAbsolutePath(ctx context.Context, relativePath string, storagePath string, opts ...storage.GetRepoPathOption) string {
 	var cfg storage.GetRepoPathConfig
 	for _, opt := range opts {
 		opt(&cfg)
@@ -2123,7 +2131,7 @@ func (mgr *TransactionManager) getAbsolutePath(ctx context.Context, relativePath
 		return filepath.Join(txn.FS().Root(), relativePath)
 	}
 
-	return filepath.Join(mgr.storagePath, relativePath)
+	return filepath.Join(storagePath, relativePath)
 }
 
 // packFilePath returns a log entry's pack file's absolute path in the wal files directory.

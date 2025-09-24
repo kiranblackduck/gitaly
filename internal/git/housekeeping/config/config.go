@@ -2,7 +2,75 @@ package config
 
 import (
 	"time"
+
+	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/git/reftable"
 )
+
+// RunHousekeeping models housekeeping tasks. It is supposed to handle housekeeping tasks for repositories
+// such as the cleanup of unneeded files and optimizations for the repository's data structures.
+type RunHousekeeping struct {
+	PackRefs          *runPackRefs
+	Repack            *runRepack
+	WriteCommitGraphs *writeCommitGraphs
+	RunOffloading     *runOffloading
+	RunRehydrating    *runRehydrating
+}
+
+// runPackRefs models refs packing housekeeping task. It packs heads and tags for efficient repository access.
+type runPackRefs struct {
+	// PrunedRefs contain a list of references pruned by the `git-pack-refs` command. They are used
+	// for comparing to the ref list of the destination repository
+	PrunedRefs map[git.ReferenceName]struct{}
+	// emptyDirectories contain a list of empty directories in the transaction snapshot. It is used
+	// to delete those directories during pack refs' post stage.
+	emptyDirectories map[string]struct{}
+	// reftablesBefore contains the data in 'tables.list' before the compaction. This is used to
+	// compare with the destination repositories 'tables.list'.
+	reftablesBefore []reftable.Name
+	// reftablesAfter contains the data in 'tables.list' after the compaction. This is used for
+	// generating the combined 'tables.list' during verification.
+	reftablesAfter []reftable.Name
+}
+
+// NewRunPackRefs creates a new runPackRefs instance with initialized maps.
+func NewRunPackRefs() *runPackRefs {
+	return &runPackRefs{
+		PrunedRefs:       map[git.ReferenceName]struct{}{},
+		emptyDirectories: map[string]struct{}{},
+	}
+}
+
+// runRepack models repack housekeeping task. We support multiple repacking strategies. At this stage, the outside
+// scheduler determines which strategy to use. The transaction manager is responsible for executing it. In the future,
+// we want to make housekeeping smarter by migrating housekeeping scheduling responsibility to this manager. That work
+// is tracked in https://gitlab.com/gitlab-org/gitaly/-/issues/5709.
+type runRepack struct {
+	// config tells which strategy and baggaged options.
+	Config RepackObjectsConfig
+}
+
+// NewRunRepack creates a new runRepack instance with the given configuration.
+func NewRunRepack(config RepackObjectsConfig) *runRepack {
+	return &runRepack{
+		config: config,
+	}
+}
+
+// writeCommitGraphs models a commit graph update.
+type writeCommitGraphs struct {
+	// config includes the configs for writing commit graph.
+	config WriteCommitGraphConfig
+}
+
+// runOffloading models offloading tasks. It stores configuration information needed to offload a repository.
+type runOffloading struct {
+	config OffloadingConfig
+}
+
+type runRehydrating struct {
+	prefix string
+}
 
 // WriteCommitGraphConfig contains configuration that can be passed to WriteCommitGraph to alter its
 // default behaviour.

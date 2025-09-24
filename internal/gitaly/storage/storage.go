@@ -114,11 +114,11 @@ type Transaction interface {
 	// PackRefs runs reference repacking housekeeping when the transaction commits. If this
 	// is called, the transaction is limited to running only other housekeeping tasks. No other
 	// updates are allowed.
-	PackRefs()
-	// Repack runs object repacking housekeeping task when the transaction commits. If this
-	// is called, the transaction is limited to running only other housekeeping tasks. No other
-	// updates are allowed.
-	Repack(housekeepingcfg.RepackObjectsConfig)
+	// PackRefs()
+	// // Repack runs object repacking housekeeping task when the transaction commits. If this
+	// // is called, the transaction is limited to running only other housekeeping tasks. No other
+	// // updates are allowed.
+	// Repack(housekeepingcfg.RepackObjectsConfig)
 	// WriteCommitGraphs rewrites the commit graphs when the transaction commits. If this
 	// is called, the transaction is limited to running only other housekeeping tasks. No other
 	// updates are allowed.
@@ -136,6 +136,8 @@ type Transaction interface {
 	// and schedules the rehydrating operation to execute when the transaction commits.
 	// It stores the bucket prefix in the transaction's runRehydrating struct.
 	SetRehydratingConfig(string)
+	// GetHousekeepingTasks
+	GetHousekeepingTasks() *housekeepingcfg.RunHousekeeping
 }
 
 // BeginOptions are used to configure a transaction that is being started.
