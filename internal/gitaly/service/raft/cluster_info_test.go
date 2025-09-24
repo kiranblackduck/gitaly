@@ -685,6 +685,461 @@ func TestServer_GetClusterInfo_ReplicaUnavailable(t *testing.T) {
 	})
 }
 
+func TestServer_GetClusterInfo_Statistics(t *testing.T) {
+	t.Parallel()
+
+	ctx := testhelper.Context(t)
+	cfg := testcfg.Build(t, testcfg.WithStorages(storageNameOne, storageNameTwo))
+	cfg.Raft.ClusterID = clusterID
+	cfg.Raft.SnapshotDir = testhelper.TempDir(t)
+	logger := testhelper.SharedLogger(t)
+
+	dbPath := testhelper.TempDir(t)
+	dbMgr, err := databasemgr.NewDBManager(
+		ctx,
+		cfg.Storages,
+		func(logger log.Logger, path string) (keyvalue.Store, error) {
+			return keyvalue.NewBadgerStore(logger, filepath.Join(dbPath, path))
+		},
+		helper.NewNullTickerFactory(),
+		logger,
+	)
+	require.NoError(t, err)
+	t.Cleanup(dbMgr.Close)
+
+	node, err := raftmgr.NewNode(cfg, logger, dbMgr, nil)
+	require.NoError(t, err)
+
+	// Set up multiple partitions across different storages for statistics testing
+	storage1, err := node.GetStorage(storageNameOne)
+	require.NoError(t, err)
+	raftStorage1, ok := storage1.(*raftmgr.RaftEnabledStorage)
+	require.True(t, ok)
+	routingTable1 := raftStorage1.GetRoutingTable()
+
+	storage2, err := node.GetStorage(storageNameTwo)
+	require.NoError(t, err)
+	raftStorage2, ok := storage2.(*raftmgr.RaftEnabledStorage)
+	require.True(t, ok)
+	routingTable2 := raftStorage2.GetRoutingTable()
+
+	// Create test data:
+	// Partition 1: Leader on storage1, replica on storage2
+	partitionKey1 := raftmgr.NewPartitionKey(storageNameOne, 1)
+	testEntry1 := raftmgr.RoutingTableEntry{
+		RelativePath: "@hashed/aa/bb/aabb.git",
+		Replicas: []*gitalypb.ReplicaID{
+			{
+				PartitionKey: partitionKey1,
+				MemberId:     1,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-1.example.com:8075"},
+			},
+			{
+				PartitionKey: partitionKey1,
+				MemberId:     2,
+				StorageName:  storageNameTwo,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-2.example.com:8075"},
+			},
+		},
+		LeaderID: 1, // Leader on storage1
+		Term:     5,
+		Index:    100,
+	}
+
+	// Partition 2: Leader on storage2, replica on storage1
+	partitionKey2 := raftmgr.NewPartitionKey(storageNameTwo, 2)
+	testEntry2 := raftmgr.RoutingTableEntry{
+		RelativePath: "@hashed/cc/dd/ccdd.git",
+		Replicas: []*gitalypb.ReplicaID{
+			{
+				PartitionKey: partitionKey2,
+				MemberId:     3,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-1.example.com:8075"},
+			},
+			{
+				PartitionKey: partitionKey2,
+				MemberId:     4,
+				StorageName:  storageNameTwo,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-2.example.com:8075"},
+			},
+		},
+		LeaderID: 4, // Leader on storage2
+		Term:     3,
+		Index:    50,
+	}
+
+	// Insert entries into both routing tables
+	require.NoError(t, routingTable1.UpsertEntry(testEntry1))
+	require.NoError(t, routingTable1.UpsertEntry(testEntry2))
+	require.NoError(t, routingTable2.UpsertEntry(testEntry1))
+	require.NoError(t, routingTable2.UpsertEntry(testEntry2))
+
+	server := NewServer(&service.Dependencies{
+		Logger: logger,
+		Cfg:    cfg,
+		Node:   node,
+	})
+
+	t.Run("calculates server-side statistics correctly", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			IncludeReplicaDetails: false,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should have responses for both partitions
+		require.NotEmpty(t, stream.responses)
+
+		// First response should contain statistics
+		firstResp := stream.responses[0]
+		require.NotNil(t, firstResp.GetStatistics(), "first response should contain statistics")
+
+		stats := firstResp.GetStatistics()
+
+		// Verify overall statistics
+		require.Equal(t, uint32(2), stats.GetTotalPartitions(), "should have 2 partitions")
+		require.Equal(t, uint32(2), stats.GetHealthyPartitions(), "both partitions have healthy leaders")
+		require.Equal(t, uint32(4), stats.GetTotalReplicas(), "should have 4 total replicas")
+		require.Equal(t, uint32(4), stats.GetHealthyReplicas(), "all replicas should be healthy")
+
+		// Verify storage-specific statistics
+		require.NotNil(t, stats.GetStorageStats())
+		require.Contains(t, stats.GetStorageStats(), storageNameOne)
+		require.Contains(t, stats.GetStorageStats(), storageNameTwo)
+
+		storage1Stats := stats.GetStorageStats()[storageNameOne]
+		storage2Stats := stats.GetStorageStats()[storageNameTwo]
+
+		// Storage1: 1 leader (partition1), 2 replicas (both partitions)
+		require.Equal(t, uint32(1), storage1Stats.GetLeaderCount(), "storage1 should have 1 leader")
+		require.Equal(t, uint32(2), storage1Stats.GetReplicaCount(), "storage1 should have 2 replicas")
+
+		// Storage2: 1 leader (partition2), 2 replicas (both partitions)
+		require.Equal(t, uint32(1), storage2Stats.GetLeaderCount(), "storage2 should have 1 leader")
+		require.Equal(t, uint32(2), storage2Stats.GetReplicaCount(), "storage2 should have 2 replicas")
+
+		// Subsequent responses should not contain statistics
+		for i := 1; i < len(stream.responses); i++ {
+			require.Nil(t, stream.responses[i].GetStatistics(), "subsequent responses should not contain statistics")
+		}
+	})
+}
+
+func TestServer_GetClusterInfo_RelativePathFiltering(t *testing.T) {
+	t.Parallel()
+
+	ctx := testhelper.Context(t)
+	cfg := testcfg.Build(t, testcfg.WithStorages(storageNameOne))
+	cfg.Raft.ClusterID = clusterID
+	cfg.Raft.SnapshotDir = testhelper.TempDir(t)
+	logger := testhelper.SharedLogger(t)
+
+	dbPath := testhelper.TempDir(t)
+	dbMgr, err := databasemgr.NewDBManager(
+		ctx,
+		cfg.Storages,
+		func(logger log.Logger, path string) (keyvalue.Store, error) {
+			return keyvalue.NewBadgerStore(logger, filepath.Join(dbPath, path))
+		},
+		helper.NewNullTickerFactory(),
+		logger,
+	)
+	require.NoError(t, err)
+	t.Cleanup(dbMgr.Close)
+
+	node, err := raftmgr.NewNode(cfg, logger, dbMgr, nil)
+	require.NoError(t, err)
+
+	// Set up test repositories
+	stor, err := node.GetStorage(storageNameOne)
+	require.NoError(t, err)
+	raftStorage, ok := stor.(*raftmgr.RaftEnabledStorage)
+	require.True(t, ok)
+	routingTable := raftStorage.GetRoutingTable()
+
+	// Create multiple partitions with different repository paths
+	partitionKey1 := raftmgr.NewPartitionKey(storageNameOne, 1)
+	partitionKey2 := raftmgr.NewPartitionKey(storageNameOne, 2)
+
+	testEntry1 := raftmgr.RoutingTableEntry{
+		RelativePath: "@hashed/target/repo.git", // Target repository
+		Replicas: []*gitalypb.ReplicaID{
+			{
+				PartitionKey: partitionKey1,
+				MemberId:     1,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-1.example.com:8075"},
+			},
+		},
+		LeaderID: 1,
+		Term:     5,
+		Index:    100,
+	}
+
+	testEntry2 := raftmgr.RoutingTableEntry{
+		RelativePath: "@hashed/other/repo.git", // Different repository
+		Replicas: []*gitalypb.ReplicaID{
+			{
+				PartitionKey: partitionKey2,
+				MemberId:     2,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-1.example.com:8075"},
+			},
+		},
+		LeaderID: 2,
+		Term:     3,
+		Index:    50,
+	}
+
+	require.NoError(t, routingTable.UpsertEntry(testEntry1))
+	require.NoError(t, routingTable.UpsertEntry(testEntry2))
+
+	server := NewServer(&service.Dependencies{
+		Logger: logger,
+		Cfg:    cfg,
+		Node:   node,
+	})
+
+	t.Run("filters by relative path successfully", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			RelativePath:          "@hashed/target/repo.git", // Filter for specific repository
+			IncludeReplicaDetails: true,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should only return the matching partition
+		require.Len(t, stream.responses, 1, "should return only the matching partition")
+
+		resp := stream.responses[0]
+		require.Equal(t, partitionKey1, resp.GetPartitionKey(), "should return the correct partition")
+		require.Equal(t, "@hashed/target/repo.git", resp.GetRelativePath(), "should return the correct repository")
+		require.Equal(t, uint64(1), resp.GetLeaderId())
+		require.Equal(t, uint64(5), resp.GetTerm())
+		require.Equal(t, uint64(100), resp.GetIndex())
+
+		// Should have statistics in the first (and only) response
+		require.NotNil(t, resp.GetStatistics(), "should include statistics")
+	})
+
+	t.Run("returns empty when relative path not found", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			RelativePath:          "@hashed/nonexistent/repo.git", // Non-existent repository
+			IncludeReplicaDetails: true,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should return empty stream when repository not found
+		require.Empty(t, stream.responses, "should return empty stream for non-existent repository")
+	})
+
+	t.Run("works with empty relative path", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			RelativePath:          "", // Empty path should return all partitions
+			IncludeReplicaDetails: false,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should return all partitions when no filtering is applied
+		require.Len(t, stream.responses, 2, "should return all partitions when no filtering applied")
+	})
+}
+
+func TestServer_GetClusterInfo_UnhealthyReplicas(t *testing.T) {
+	t.Parallel()
+
+	ctx := testhelper.Context(t)
+	cfg := testcfg.Build(t, testcfg.WithStorages(storageNameOne))
+	cfg.Raft.ClusterID = clusterID
+	cfg.Raft.SnapshotDir = testhelper.TempDir(t)
+	logger := testhelper.SharedLogger(t)
+
+	dbPath := testhelper.TempDir(t)
+	dbMgr, err := databasemgr.NewDBManager(
+		ctx,
+		cfg.Storages,
+		func(logger log.Logger, path string) (keyvalue.Store, error) {
+			return keyvalue.NewBadgerStore(logger, filepath.Join(dbPath, path))
+		},
+		helper.NewNullTickerFactory(),
+		logger,
+	)
+	require.NoError(t, err)
+	t.Cleanup(dbMgr.Close)
+
+	node, err := raftmgr.NewNode(cfg, logger, dbMgr, nil)
+	require.NoError(t, err)
+
+	// Set up partitions with unhealthy replicas
+	storage1, err := node.GetStorage(storageNameOne)
+	require.NoError(t, err)
+	raftStorage1, ok := storage1.(*raftmgr.RaftEnabledStorage)
+	require.True(t, ok)
+	routingTable1 := raftStorage1.GetRoutingTable()
+
+	// Create test data with mixed healthy/unhealthy replicas
+	partitionKey1 := raftmgr.NewPartitionKey(storageNameOne, 1)
+	testEntry1 := raftmgr.RoutingTableEntry{
+		RelativePath: "@hashed/aa/bb/aabb.git",
+		Replicas: []*gitalypb.ReplicaID{
+			{
+				PartitionKey: partitionKey1,
+				MemberId:     1,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-1.example.com:8075"}, // Healthy
+			},
+			{
+				PartitionKey: partitionKey1,
+				MemberId:     2,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     nil, // Unhealthy - no metadata
+			},
+			{
+				PartitionKey: partitionKey1,
+				MemberId:     3,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: ""}, // Unhealthy - empty address
+			},
+		},
+		LeaderID: 1, // Leader is healthy
+		Term:     5,
+		Index:    100,
+	}
+
+	// Partition with unhealthy leader
+	partitionKey2 := raftmgr.NewPartitionKey(storageNameOne, 2)
+	testEntry2 := raftmgr.RoutingTableEntry{
+		RelativePath: "@hashed/cc/dd/ccdd.git",
+		Replicas: []*gitalypb.ReplicaID{
+			{
+				PartitionKey: partitionKey2,
+				MemberId:     4,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-3.example.com:8075"}, // Healthy
+			},
+			{
+				PartitionKey: partitionKey2,
+				MemberId:     5,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     nil, // Unhealthy - leader has no metadata
+			},
+		},
+		LeaderID: 5, // Leader is unhealthy
+		Term:     3,
+		Index:    50,
+	}
+
+	// Insert entries into routing table
+	require.NoError(t, routingTable1.UpsertEntry(testEntry1))
+	require.NoError(t, routingTable1.UpsertEntry(testEntry2))
+
+	server := NewServer(&service.Dependencies{
+		Logger: logger,
+		Cfg:    cfg,
+		Node:   node,
+	})
+
+	t.Run("reports unhealthy replicas correctly", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			PartitionKey:          partitionKey1,
+			IncludeReplicaDetails: true,
+		}, stream)
+		require.NoError(t, err)
+		require.Len(t, stream.responses, 1)
+
+		resp := stream.responses[0]
+		require.Equal(t, partitionKey1, resp.GetPartitionKey())
+
+		// Check replica health status
+		replicas := resp.GetReplicas()
+		require.Len(t, replicas, 3)
+
+		// First replica should be healthy (has valid metadata and address)
+		require.True(t, replicas[0].GetIsHealthy(), "first replica should be healthy")
+		require.True(t, replicas[0].GetIsLeader(), "first replica should be leader")
+
+		// Second replica should be unhealthy (nil metadata)
+		require.False(t, replicas[1].GetIsHealthy(), "second replica should be unhealthy (nil metadata)")
+		require.False(t, replicas[1].GetIsLeader(), "second replica should not be leader")
+
+		// Third replica should be unhealthy (empty address)
+		require.False(t, replicas[2].GetIsHealthy(), "third replica should be unhealthy (empty address)")
+		require.False(t, replicas[2].GetIsLeader(), "third replica should not be leader")
+	})
+
+	t.Run("calculates health statistics correctly", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			IncludeReplicaDetails: false,
+		}, stream)
+		require.NoError(t, err)
+
+		// First response should contain statistics
+		require.NotEmpty(t, stream.responses)
+		firstResp := stream.responses[0]
+		require.NotNil(t, firstResp.GetStatistics())
+
+		stats := firstResp.GetStatistics()
+
+		// Verify health counts
+		require.Equal(t, uint32(2), stats.GetTotalPartitions(), "should have 2 partitions")
+		require.Equal(t, uint32(1), stats.GetHealthyPartitions(), "only partition 1 has healthy leader")
+		require.Equal(t, uint32(5), stats.GetTotalReplicas(), "should have 5 total replicas")
+		require.Equal(t, uint32(2), stats.GetHealthyReplicas(), "only 2 replicas are healthy")
+
+		// Verify storage-specific statistics
+		storage1Stats := stats.GetStorageStats()[storageNameOne]
+
+		// Storage1: 2 leaders (both partitions), 5 replicas (3 from partition1 + 2 from partition2)
+		require.Equal(t, uint32(2), storage1Stats.GetLeaderCount(), "storage1 should have 2 leaders")
+		require.Equal(t, uint32(5), storage1Stats.GetReplicaCount(), "storage1 should have 5 replicas")
+	})
+
+	t.Run("partition with unhealthy leader marked as unhealthy", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			PartitionKey:          partitionKey2,
+			IncludeReplicaDetails: true,
+		}, stream)
+		require.NoError(t, err)
+		require.Len(t, stream.responses, 1)
+
+		resp := stream.responses[0]
+		require.Equal(t, partitionKey2, resp.GetPartitionKey())
+
+		// Check that the leader is reported as unhealthy
+		replicas := resp.GetReplicas()
+		require.Len(t, replicas, 2)
+
+		// Find the leader replica
+		var leaderReplica *gitalypb.RaftClusterInfoResponse_ReplicaStatus
+		for _, r := range replicas {
+			if r.GetIsLeader() {
+				leaderReplica = r
+				break
+			}
+		}
+		require.NotNil(t, leaderReplica)
+		require.False(t, leaderReplica.GetIsHealthy(), "leader with no metadata should be unhealthy")
+	})
+}
+
 // mockNonRaftNode is a mock implementation that doesn't support Raft
 type mockNonRaftNode struct{}
 
