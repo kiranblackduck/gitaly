@@ -153,6 +153,31 @@ message RaftClusterInfoRequest {
   RaftPartitionKey partition_key = 2;
   // include_replica_details determines whether to include detailed replica state information.
   bool include_replica_details = 3;
+  // relative_path is an optional filter to get information about the partition
+  // containing the specified relative path. Server will map this to the partition key.
+  string relative_path = 4;
+}
+
+// ClusterStatistics contains aggregated statistics about the entire cluster.
+message ClusterStatistics {
+  // StorageStats contains statistics for a specific storage/authority.
+  message StorageStats {
+    // leader_count is the number of partitions where this storage is the leader.
+    uint32 leader_count = 1;
+    // replica_count is the total number of replicas hosted on this storage.
+    uint32 replica_count = 2;
+  }
+
+  // total_partitions is the total number of partitions in the cluster.
+  uint32 total_partitions = 1;
+  // healthy_partitions is the number of partitions with healthy leaders.
+  uint32 healthy_partitions = 2;
+  // total_replicas is the total number of replicas across all partitions.
+  uint32 total_replicas = 3;
+  // healthy_replicas is the number of replicas that are healthy.
+  uint32 healthy_replicas = 4;
+  // storage_stats maps storage names (authorities) to their leader and replica counts.
+  map<string, StorageStats> storage_stats = 5;
 }
 
 // RaftClusterInfoResponse is the response for the GetClusterInfo streaming RPC.
@@ -188,6 +213,9 @@ message RaftClusterInfoResponse {
   uint64 index = 6;
   // relative_path is the repository path for backward compatibility.
   string relative_path = 7;
+  // statistics contains server-side aggregated cluster statistics.
+  // This field is only populated in the first response of the stream.
+  ClusterStatistics statistics = 8;
 }
 
 // RaftService manages the sending of Raft messages to peers.
