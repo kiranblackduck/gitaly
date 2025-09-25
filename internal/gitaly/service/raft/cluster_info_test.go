@@ -955,6 +955,149 @@ func TestServer_GetClusterInfo_RelativePathFiltering(t *testing.T) {
 	})
 }
 
+func TestServer_GetClusterInfo_RelativePathsCollection(t *testing.T) {
+	t.Parallel()
+
+	ctx := testhelper.Context(t)
+	cfg := testcfg.Build(t, testcfg.WithStorages(storageNameOne))
+	cfg.Raft.ClusterID = clusterID
+	cfg.Raft.SnapshotDir = testhelper.TempDir(t)
+	logger := testhelper.SharedLogger(t)
+
+	dbPath := testhelper.TempDir(t)
+	dbMgr, err := databasemgr.NewDBManager(
+		ctx,
+		cfg.Storages,
+		func(logger log.Logger, path string) (keyvalue.Store, error) {
+			return keyvalue.NewBadgerStore(logger, filepath.Join(dbPath, path))
+		},
+		helper.NewNullTickerFactory(),
+		logger,
+	)
+	require.NoError(t, err)
+	t.Cleanup(dbMgr.Close)
+
+	node, err := raftmgr.NewNode(cfg, logger, dbMgr, nil)
+	require.NoError(t, err)
+
+	// Set up test repositories
+	stor, err := node.GetStorage(storageNameOne)
+	require.NoError(t, err)
+	raftStorage, ok := stor.(*raftmgr.RaftEnabledStorage)
+	require.True(t, ok)
+	routingTable := raftStorage.GetRoutingTable()
+
+	// Create a partition with a repository
+	partitionKey1 := raftmgr.NewPartitionKey(storageNameOne, 1)
+
+	// Create entry for the partition
+	testEntry1 := raftmgr.RoutingTableEntry{
+		RelativePath: "@hashed/repo1.git",
+		Replicas: []*gitalypb.ReplicaID{
+			{
+				PartitionKey: partitionKey1,
+				MemberId:     1,
+				StorageName:  storageNameOne,
+				Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+				Metadata:     &gitalypb.ReplicaID_Metadata{Address: "gitaly-1.example.com:8075"},
+			},
+		},
+		LeaderID: 1,
+		Term:     5,
+		Index:    100,
+	}
+	require.NoError(t, routingTable.UpsertEntry(testEntry1))
+
+	server := NewServer(&service.Dependencies{
+		Logger: logger,
+		Cfg:    cfg,
+		Node:   node,
+	})
+
+	t.Run("includes relative paths when flag is set", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			PartitionKey:         partitionKey1,
+			IncludeRelativePaths: true,
+			IncludeReplicaDetails: false,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should return the partition with relative paths
+		require.Len(t, stream.responses, 1, "should return the partition")
+
+		resp := stream.responses[0]
+		require.Equal(t, partitionKey1, resp.GetPartitionKey())
+		require.NotNil(t, resp.GetRelativePaths(), "should include relative paths")
+
+		// Should contain the repository path
+		actualPaths := resp.GetRelativePaths()
+		require.Len(t, actualPaths, 1, "should return the relative path")
+		require.Equal(t, "@hashed/repo1.git", actualPaths[0], "should return the correct relative path")
+	})
+
+	t.Run("omits relative paths when flag is false", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			PartitionKey:         partitionKey1,
+			IncludeRelativePaths: false, // Explicitly set to false
+			IncludeReplicaDetails: false,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should return the partition without relative paths
+		require.Len(t, stream.responses, 1, "should return the partition")
+
+		resp := stream.responses[0]
+		require.Equal(t, partitionKey1, resp.GetPartitionKey())
+		require.Empty(t, resp.GetRelativePaths(), "should not include relative paths when flag is false")
+	})
+
+	t.Run("omits relative paths when flag is not set", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			PartitionKey:         partitionKey1,
+			// IncludeRelativePaths not set (defaults to false)
+			IncludeReplicaDetails: false,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should return the partition without relative paths
+		require.Len(t, stream.responses, 1, "should return the partition")
+
+		resp := stream.responses[0]
+		require.Equal(t, partitionKey1, resp.GetPartitionKey())
+		require.Empty(t, resp.GetRelativePaths(), "should not include relative paths when flag is not set")
+	})
+
+	t.Run("includes relative paths when querying all partitions", func(t *testing.T) {
+		stream := &mockGetClusterInfoStream{}
+		err := server.GetClusterInfo(&gitalypb.RaftClusterInfoRequest{
+			IncludeRelativePaths: true,
+			IncludeReplicaDetails: false,
+		}, stream)
+		require.NoError(t, err)
+
+		// Should return all partitions with relative paths
+		require.NotEmpty(t, stream.responses, "should return partitions")
+
+		// Find the response for our test partition
+		var testResp *gitalypb.RaftClusterInfoResponse
+		for _, resp := range stream.responses {
+			if resp.GetPartitionKey().GetValue() == partitionKey1.GetValue() {
+				testResp = resp
+				break
+			}
+		}
+		require.NotNil(t, testResp, "should find test partition in responses")
+
+		require.NotNil(t, testResp.GetRelativePaths(), "should include relative paths")
+		actualPaths := testResp.GetRelativePaths()
+		require.Len(t, actualPaths, 1, "should return the relative path")
+		require.Equal(t, "@hashed/repo1.git", actualPaths[0], "should return the correct relative path")
+	})
+}
+
 func TestServer_GetClusterInfo_UnhealthyReplicas(t *testing.T) {
 	t.Parallel()
 

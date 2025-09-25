@@ -156,6 +156,9 @@ message RaftClusterInfoRequest {
   // relative_path is an optional filter to get information about the partition
   // containing the specified relative path. Server will map this to the partition key.
   string relative_path = 4;
+  // include_relative_paths determines whether to include a list of all relative paths
+  // for each partition. This is useful for listing all repositories in a partition.
+  bool include_relative_paths = 5;
 }
 
 // ClusterStatistics contains aggregated statistics about the entire cluster.
@@ -216,6 +219,9 @@ message RaftClusterInfoResponse {
   // statistics contains server-side aggregated cluster statistics.
   // This field is only populated in the first response of the stream.
   ClusterStatistics statistics = 8;
+  // relative_paths contains a list of all repository paths within this partition.
+  // This field is only populated when include_relative_paths flag is set in the request.
+  repeated string relative_paths = 9;
 }
 
 // RaftService manages the sending of Raft messages to peers.

@@ -72,15 +72,15 @@ func (s *Server) collectStorageInfo(ctx context.Context, storageName string, nod
 
 	// If a specific partition is requested, only get that one
 	if req.GetPartitionKey() != nil {
-		return s.collectPartitionInfo(ctx, req.GetPartitionKey(), routingTable, replicaRegistry, req.GetIncludeReplicaDetails(), stream, statistics, firstResponse)
+		return s.collectPartitionInfo(ctx, req.GetPartitionKey(), routingTable, replicaRegistry, req, stream, statistics, firstResponse)
 	}
 
 	// List all partitions if no specific partition is requested
-	return s.collectAllPartitions(ctx, storageName, routingTable, replicaRegistry, req.GetIncludeReplicaDetails(), stream, statistics, firstResponse)
+	return s.collectAllPartitions(ctx, storageName, routingTable, replicaRegistry, req, stream, statistics, firstResponse)
 }
 
 // collectAllPartitions collects information about all partitions in the routing table for a specific storage
-func (s *Server) collectAllPartitions(ctx context.Context, storageName string, routingTable raftmgr.RoutingTable, replicaRegistry raftmgr.ReplicaRegistry, includeDetails bool, stream gitalypb.RaftService_GetClusterInfoServer, statistics *gitalypb.ClusterStatistics, firstResponse *bool) error {
+func (s *Server) collectAllPartitions(ctx context.Context, storageName string, routingTable raftmgr.RoutingTable, replicaRegistry raftmgr.ReplicaRegistry, req *gitalypb.RaftClusterInfoRequest, stream gitalypb.RaftService_GetClusterInfoServer, statistics *gitalypb.ClusterStatistics, firstResponse *bool) error {
 	// Get all entries and filter manually since partition keys are opaque
 	allEntries, err := routingTable.ListEntries()
 	if err != nil {
@@ -122,7 +122,7 @@ func (s *Server) collectAllPartitions(ctx context.Context, storageName string, r
 
 		processedPartitions[partitionKeyValue] = true
 		partitionKey := entry.Replicas[0].GetPartitionKey()
-		if err := s.collectPartitionInfo(ctx, partitionKey, routingTable, replicaRegistry, includeDetails, stream, statistics, firstResponse); err != nil {
+		if err := s.collectPartitionInfo(ctx, partitionKey, routingTable, replicaRegistry, req, stream, statistics, firstResponse); err != nil {
 			return structerr.NewInternal("failed to collect partition info for %s: %w", partitionKey.GetValue(), err)
 		}
 	}
@@ -131,7 +131,7 @@ func (s *Server) collectAllPartitions(ctx context.Context, storageName string, r
 }
 
 // collectPartitionInfo collects information about a specific partition
-func (s *Server) collectPartitionInfo(ctx context.Context, partitionKey *gitalypb.RaftPartitionKey, routingTable raftmgr.RoutingTable, replicaRegistry raftmgr.ReplicaRegistry, includeDetails bool, stream gitalypb.RaftService_GetClusterInfoServer, statistics *gitalypb.ClusterStatistics, firstResponse *bool) error {
+func (s *Server) collectPartitionInfo(ctx context.Context, partitionKey *gitalypb.RaftPartitionKey, routingTable raftmgr.RoutingTable, replicaRegistry raftmgr.ReplicaRegistry, req *gitalypb.RaftClusterInfoRequest, stream gitalypb.RaftService_GetClusterInfoServer, statistics *gitalypb.ClusterStatistics, firstResponse *bool) error {
 	if partitionKey == nil {
 		return structerr.NewInvalidArgument("partition key cannot be nil")
 	}
@@ -166,7 +166,19 @@ func (s *Server) collectPartitionInfo(ctx context.Context, partitionKey *gitalyp
 		response.Index = state.Index
 	}
 
-	if includeDetails && len(entry.Replicas) > 0 {
+	// Collect relative paths if requested
+	if req.GetIncludeRelativePaths() {
+		node, ok := s.node.(*raftmgr.Node)
+		if ok {
+			relativePaths, err := s.collectRelativePathsForPartition(ctx, node, partitionKey)
+			if err != nil {
+				return fmt.Errorf("collect relative paths for partition: %w", err)
+			}
+			response.RelativePaths = relativePaths
+		}
+	}
+
+	if req.GetIncludeReplicaDetails() && len(entry.Replicas) > 0 {
 		response.Replicas = make([]*gitalypb.RaftClusterInfoResponse_ReplicaStatus, 0, len(entry.Replicas))
 
 		// Try to get replica from registry for additional info
@@ -382,4 +394,57 @@ func (s *Server) calculateClusterStatistics(ctx context.Context, node *raftmgr.N
 	statistics.HealthyReplicas = healthyReplicas
 
 	return statistics, nil
+}
+
+func (s *Server) collectRelativePathsForPartition(ctx context.Context, node *raftmgr.Node, partitionKey *gitalypb.RaftPartitionKey) ([]string, error) {
+	var relativePaths []string
+	partitionKeyValue := partitionKey.GetValue()
+
+	for _, storage := range s.cfg.Storages {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		default:
+		}
+
+		storageManager, err := node.GetStorage(storage.Name)
+		if err != nil {
+			continue // Skip storages that can't be accessed
+		}
+
+		raftStorage, ok := storageManager.(*raftmgr.RaftEnabledStorage)
+		if !ok {
+			continue // Skip non-Raft storages
+		}
+
+		routingTable := raftStorage.GetRoutingTable()
+		allEntries, err := routingTable.ListEntries()
+		if err != nil {
+			continue // Skip if we can't list entries
+		}
+
+		// Find all entries that belong to this partition
+		for _, entry := range allEntries {
+			if len(entry.Replicas) == 0 {
+				continue
+			}
+
+			// Check if this entry belongs to the requested partition
+			if entry.Replicas[0].GetPartitionKey().GetValue() == partitionKeyValue {
+				// Add the relative path if it's not already in the list
+				found := false
+				for _, existingPath := range relativePaths {
+					if existingPath == entry.RelativePath {
+						found = true
+						break
+					}
+				}
+				if !found && entry.RelativePath != "" {
+					relativePaths = append(relativePaths, entry.RelativePath)
+				}
+			}
+		}
+	}
+
+	return relativePaths, nil
 }
