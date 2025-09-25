@@ -173,7 +173,7 @@ func (mgr *TransactionManager) preparePackRefs(ctx context.Context, transaction 
 		return nil
 	}
 
-	if err = mgr.preparePackRefsFiles(ctx, transaction); err != nil {
+	if err = mgr.preparePackRefsFiles(ctx, transaction, mgr.storagePath); err != nil {
 		return fmt.Errorf("files backend: %w", err)
 	}
 	return nil
@@ -200,7 +200,7 @@ var regexpLooseObjectDir = regexp.MustCompile("^[[:xdigit:]]{2}$")
 func (mgr *TransactionManager) prepareRepacking(ctx context.Context, transaction *Transaction) error {
 	defer trace.StartRegion(ctx, "prepareRepacking").End()
 
-	if transaction.runHousekeeping.repack == nil {
+	if transaction.GetHousekeepingTasks().Repack == nil {
 		return nil
 	}
 
@@ -211,19 +211,19 @@ func (mgr *TransactionManager) prepareRepacking(ctx context.Context, transaction
 	defer finishTimer()
 
 	var err error
-	repack := transaction.runHousekeeping.repack
+	repack := transaction.GetHousekeepingTasks().Repack
 
 	// Build a working repository pointing to snapshot repository. Housekeeping task can access the repository
 	// without the needs for quarantine.
 	workingRepository := mgr.repositoryFactory.Build(transaction.relativePath)
-	repoPath := mgr.getAbsolutePath(ctx, workingRepository.GetRelativePath())
+	repoPath := getAbsolutePath(ctx, workingRepository.GetRelativePath(), mgr.storagePath)
 
-	isFullRepack, err := housekeeping.ValidateRepacking(repack.config)
+	isFullRepack, err := housekeeping.ValidateRepacking(repack.Config)
 	if err != nil {
 		return fmt.Errorf("validating repacking: %w", err)
 	}
 
-	if repack.config.Strategy == housekeepingcfg.RepackObjectsStrategyIncrementalWithUnreachable {
+	if repack.Config.Strategy == housekeepingcfg.RepackObjectsStrategyIncrementalWithUnreachable {
 		// Once the transaction manager has been applied and at least one complete repack has occurred, there
 		// should be no loose unreachable objects remaining in the repository. When the transaction manager
 		// processes a change, it consolidates all unreachable objects and objects about to become reachable
@@ -465,63 +465,63 @@ func (mgr *TransactionManager) collectPackFiles(ctx context.Context, repoPath st
 	return collectedFiles, nil
 }
 
-// verifyHousekeeping verifies if all included housekeeping tasks can be performed. Although it's feasible for multiple
-// housekeeping tasks running at the same time, it's not guaranteed they are conflict-free. So, we need to ensure there
-// is no other concurrent housekeeping task. Each sub-task also needs specific verification.
-func (mgr *TransactionManager) verifyHousekeeping(ctx context.Context, transaction *Transaction, refBackend git.ReferenceBackend, zeroOID git.ObjectID) (*gitalypb.LogEntry_Housekeeping, error) {
-	defer trace.StartRegion(ctx, "verifyHousekeeping").End()
+// // verifyHousekeeping verifies if all included housekeeping tasks can be performed. Although it's feasible for multiple
+// // housekeeping tasks running at the same time, it's not guaranteed they are conflict-free. So, we need to ensure there
+// // is no other concurrent housekeeping task. Each sub-task also needs specific verification.
+// func (mgr *TransactionManager) verifyHousekeeping(ctx context.Context, transaction *Transaction, refBackend git.ReferenceBackend, zeroOID git.ObjectID) (*gitalypb.LogEntry_Housekeeping, error) {
+// 	defer trace.StartRegion(ctx, "verifyHousekeeping").End()
 
-	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.verifyHousekeeping", nil)
-	ctx = storage.ContextWithTransaction(ctx, transaction)
-	defer span.Finish()
+// 	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.verifyHousekeeping", nil)
+// 	ctx = storage.ContextWithTransaction(ctx, transaction)
+// 	defer span.Finish()
 
-	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("total", "verify")
-	defer finishTimer()
+// 	finishTimer := mgr.metrics.housekeeping.ReportTaskLatency("total", "verify")
+// 	defer finishTimer()
 
-	// Check for any concurrent housekeeping between this transaction's snapshot LSN and the latest appended LSN.
-	if err := mgr.walkCommittedEntries(transaction, func(entry *gitalypb.LogEntry, objectDependencies map[git.ObjectID]struct{}) error {
-		if entry.GetHousekeeping() != nil {
-			return errHousekeepingConflictConcurrent
-		}
-		if entry.GetRepositoryDeletion() != nil {
-			return errConflictRepositoryDeletion
-		}
+// 	// Check for any concurrent housekeeping between this transaction's snapshot LSN and the latest appended LSN.
+// 	if err := mgr.walkCommittedEntries(transaction, func(entry *gitalypb.LogEntry, objectDependencies map[git.ObjectID]struct{}) error {
+// 		if entry.GetHousekeeping() != nil {
+// 			return errHousekeepingConflictConcurrent
+// 		}
+// 		if entry.GetRepositoryDeletion() != nil {
+// 			return errConflictRepositoryDeletion
+// 		}
 
-		// Applying a repacking operation prunes all loose objects on application. If loose objects were concurrently introduced
-		// in the repository with the repacking operation, this could lead to corruption if we prune a loose object that is needed.
-		// Transactions in general only introduce packs, not loose objects. The only exception to this currently is alternate
-		// unlinking operations where the objects of the alternate are hard linked into the member repository. This can technically
-		// still introduce loose objects into the repository and trigger this problem as the pools could still have loose objects
-		// in them until the first repack.
-		//
-		// Check if the repository was unlinked from an alternate concurrently.
-		for _, op := range entry.GetOperations() {
-			switch op := op.GetOperation().(type) {
-			case *gitalypb.LogEntry_Operation_RemoveDirectoryEntry_:
-				if string(op.RemoveDirectoryEntry.GetPath()) == stats.AlternatesFilePath(transaction.relativePath) {
-					return errConcurrentAlternateUnlink
-				}
-			}
-		}
+// 		// Applying a repacking operation prunes all loose objects on application. If loose objects were concurrently introduced
+// 		// in the repository with the repacking operation, this could lead to corruption if we prune a loose object that is needed.
+// 		// Transactions in general only introduce packs, not loose objects. The only exception to this currently is alternate
+// 		// unlinking operations where the objects of the alternate are hard linked into the member repository. This can technically
+// 		// still introduce loose objects into the repository and trigger this problem as the pools could still have loose objects
+// 		// in them until the first repack.
+// 		//
+// 		// Check if the repository was unlinked from an alternate concurrently.
+// 		for _, op := range entry.GetOperations() {
+// 			switch op := op.GetOperation().(type) {
+// 			case *gitalypb.LogEntry_Operation_RemoveDirectoryEntry_:
+// 				if string(op.RemoveDirectoryEntry.GetPath()) == stats.AlternatesFilePath(transaction.relativePath) {
+// 					return errConcurrentAlternateUnlink
+// 				}
+// 			}
+// 		}
 
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("walking committed entries: %w", err)
-	}
+// 		return nil
+// 	}); err != nil {
+// 		return nil, fmt.Errorf("walking committed entries: %w", err)
+// 	}
 
-	packRefsEntry, err := mgr.verifyPackRefs(ctx, transaction, refBackend, zeroOID)
-	if err != nil {
-		return nil, fmt.Errorf("verifying pack refs: %w", err)
-	}
+// 	packRefsEntry, err := mgr.verifyPackRefs(ctx, transaction, refBackend, zeroOID)
+// 	if err != nil {
+// 		return nil, fmt.Errorf("verifying pack refs: %w", err)
+// 	}
 
-	if err := mgr.verifyRepacking(ctx, transaction); err != nil {
-		return nil, fmt.Errorf("verifying repacking: %w", err)
-	}
+// 	if err := mgr.verifyRepacking(ctx, transaction); err != nil {
+// 		return nil, fmt.Errorf("verifying repacking: %w", err)
+// 	}
 
-	return &gitalypb.LogEntry_Housekeeping{
-		PackRefs: packRefsEntry,
-	}, nil
-}
+// 	return &gitalypb.LogEntry_Housekeeping{
+// 		PackRefs: packRefsEntry,
+// 	}, nil
+// }
 
 // verifyPackRefs verifies if the git-pack-refs(1) can be applied without any conflicts.
 // It calls the reference backend specific function to handle the core logic.
@@ -655,13 +655,13 @@ func (mgr *TransactionManager) verifyPackRefsReftable(ctx context.Context, trans
 	// repository before the compaction. However, concurrent writes might have occurred which
 	// wrote new tables to the target repository. We shouldn't loose that data. So we merge
 	// the compacted tables.list with the newer tables from the target repository's tables.list.
-	repoPath := mgr.getAbsolutePath(ctx, transaction.relativePath, storage.WithRootStorage())
+	repoPath := getAbsolutePath(ctx, transaction.relativePath, storage.WithRootStorage())
 	newTableList, err := reftable.ReadTablesList(repoPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading tables.list: %w", err)
 	}
 
-	snapshotRepoPath := mgr.getAbsolutePath(storage.ContextWithTransaction(context.Background(), transaction), transaction.snapshotRepository.GetRelativePath())
+	snapshotRepoPath := getAbsolutePath(storage.ContextWithTransaction(context.Background(), transaction), transaction.snapshotRepository.GetRelativePath(), mgr.storagePath)
 	// tables.list is hard-linked from the repository to the snapshot, we shouldn't
 	// directly write to it as we'd modify the original. So let's remove the
 	// hard-linked file.
@@ -789,7 +789,7 @@ func (mgr *TransactionManager) verifyPackRefsFiles(ctx context.Context, transact
 		if isDir {
 			// If this is a directory, we need to ensure it is actually empty before removing
 			// it. Check if we find any directory entries we haven't yet deleted.
-			entries, err := os.ReadDir(mgr.getAbsolutePath(ctx, relativePath, storage.WithRootStorage()))
+			entries, err := os.ReadDir(getAbsolutePath(ctx, relativePath, mgr.storagePath, storage.WithRootStorage()))
 			if err != nil {
 				return fmt.Errorf("read dir: %w", err)
 			}
@@ -847,7 +847,7 @@ func (mgr *TransactionManager) prepareOffloading(ctx context.Context, transactio
 	workingRepository := mgr.repositoryFactory.Build(transaction.relativePath)
 	// workingRepoPath is the current repository path which we are performing operations on.
 	// In the context of transaction, workingRepoPath is a snapshot repository.
-	workingRepoPath := mgr.getAbsolutePath(ctx, workingRepository.GetRelativePath())
+	workingRepoPath := getAbsolutePath(ctx, workingRepository.GetRelativePath(), mgr.storagePath)
 
 	// cfg.Prefix should be empty in production, which triggers automatic UUID generation.
 	// Non-empty prefix values are only used in test environments.
@@ -975,7 +975,7 @@ func (mgr *TransactionManager) prepareRehydrating(ctx context.Context, transacti
 	workingRepository := mgr.repositoryFactory.Build(transaction.relativePath)
 	// workingRepoPath is the current repository path which we are performing operations on.
 	// In the context of transaction, workingRepoPath is a snapshot repository.
-	workingRepoPath := mgr.getAbsolutePath(ctx, workingRepository.GetRelativePath())
+	workingRepoPath := getAbsolutePath(ctx, workingRepository.GetRelativePath())
 
 	prefix := transaction.runHousekeeping.runRehydrating.prefix
 	packFilesToDownload, err := mgr.offloadingSink.List(ctx, prefix)

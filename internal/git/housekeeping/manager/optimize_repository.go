@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"time"
+	"runtime/trace"
 
 	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
@@ -15,6 +16,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/stats"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/tracing"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
@@ -519,4 +521,62 @@ func (m *RepositoryManager) CleanStaleData(ctx context.Context, repo *localrepo.
 	}
 
 	return nil
+}
+
+// verifyHousekeeping verifies if all included housekeeping tasks can be performed. Although it's feasible for multiple
+// housekeeping tasks running at the same time, it's not guaranteed they are conflict-free. So, we need to ensure there
+// is no other concurrent housekeeping task. Each sub-task also needs specific verification.
+func (m *RepositoryManager) verifyHousekeeping(ctx context.Context, transaction *partition.Transaction, mgr *partition.TransactionManager, refBackend git.ReferenceBackend, zeroOID git.ObjectID) (*gitalypb.LogEntry_Housekeeping, error) {
+	defer trace.StartRegion(ctx, "verifyHousekeeping").End()
+
+	span, ctx := tracing.StartSpanIfHasParent(ctx, "transaction.verifyHousekeeping", nil)
+	ctx = storage.ContextWithTransaction(ctx, transaction)
+	defer span.Finish()
+
+	finishTimer := m.metrics.ReportTaskLatency("total", "verify")
+	defer finishTimer()
+
+	// Check for any concurrent housekeeping between this transaction's snapshot LSN and the latest appended LSN.
+	if err := mgr.walkCommittedEntries(transaction, func(entry *gitalypb.LogEntry, objectDependencies map[git.ObjectID]struct{}) error {
+		if entry.GetHousekeeping() != nil {
+			return errHousekeepingConflictConcurrent
+		}
+		if entry.GetRepositoryDeletion() != nil {
+			return errConflictRepositoryDeletion
+		}
+
+		// Applying a repacking operation prunes all loose objects on application. If loose objects were concurrently introduced
+		// in the repository with the repacking operation, this could lead to corruption if we prune a loose object that is needed.
+		// Transactions in general only introduce packs, not loose objects. The only exception to this currently is alternate
+		// unlinking operations where the objects of the alternate are hard linked into the member repository. This can technically
+		// still introduce loose objects into the repository and trigger this problem as the pools could still have loose objects
+		// in them until the first repack.
+		//
+		// Check if the repository was unlinked from an alternate concurrently.
+		for _, op := range entry.GetOperations() {
+			switch op := op.GetOperation().(type) {
+			case *gitalypb.LogEntry_Operation_RemoveDirectoryEntry_:
+				if string(op.RemoveDirectoryEntry.GetPath()) == stats.AlternatesFilePath(transaction.relativePath) {
+					return errConcurrentAlternateUnlink
+				}
+			}
+		}
+
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("walking committed entries: %w", err)
+	}
+
+	packRefsEntry, err := mgr.verifyPackRefs(ctx, transaction, refBackend, zeroOID)
+	if err != nil {
+		return nil, fmt.Errorf("verifying pack refs: %w", err)
+	}
+
+	if err := mgr.verifyRepacking(ctx, transaction); err != nil {
+		return nil, fmt.Errorf("verifying repacking: %w", err)
+	}
+
+	return &gitalypb.LogEntry_Housekeeping{
+		PackRefs: packRefsEntry,
+	}, nil
 }
