@@ -127,9 +127,12 @@ func (m *GitLabHookManager) preReceiveHook(ctx context.Context, payload gitcmd.H
 		return structerr.NewInternal("protocol not set")
 	}
 
+	rootStorage, _ := m.locator.GetRootStoragePathByName(repo.GetStorageName())
+	relativePathToRoot, _ := filepath.Rel(rootStorage, repoPath)
+
 	params := gitlab.AllowedParams{
 		RepoPath:                      repoPath,
-		RelativePath:                  repo.GetRelativePath(),
+		RelativePath:                  relativePathToRoot,
 		GitObjectDirectory:            repo.GetGitObjectDirectory(),
 		GitAlternateObjectDirectories: repo.GetGitAlternateObjectDirectories(),
 		GLRepository:                  repo.GetGlRepository(),
