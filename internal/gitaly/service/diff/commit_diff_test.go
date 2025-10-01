@@ -2,6 +2,7 @@ package diff
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -1134,7 +1135,11 @@ func TestCommitDiff_nonexistentCommit(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	testhelper.RequireGrpcError(t, structerr.NewFailedPrecondition("eachDiff: exit status 128"), drainCommitDiffResponse(stream))
+	testhelper.RequireGrpcError(t, testhelper.WithInterceptedMetadata(
+		structerr.NewFailedPrecondition("eachDiff: exit status 128"),
+		"stderr", fmt.Sprintf("fatal: bad object %s\n", nonExistentCommitID.String()),
+	),
+		drainCommitDiffResponse(stream))
 }
 
 func getDiffsFromCommitDiffClient(t *testing.T, client gitalypb.DiffService_CommitDiffClient) []*diff.Diff {
