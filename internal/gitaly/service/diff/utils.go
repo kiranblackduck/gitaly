@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"bytes"
 	"context"
 	"errors"
 
@@ -36,7 +37,8 @@ func validateRequest(ctx context.Context, locator storage.Locator, in requestWit
 func (s *server) eachDiff(ctx context.Context, repo *localrepo.Repo, objectHash git.ObjectHash, subCmd gitcmd.Command, limits diff.Limits, callback func(*diff.Diff) error) error {
 	diffConfig := gitcmd.ConfigPair{Key: "diff.noprefix", Value: "false"}
 
-	cmd, err := repo.Exec(ctx, subCmd, gitcmd.WithConfig(diffConfig), gitcmd.WithSetupStdout())
+	var cmdStderr bytes.Buffer
+	cmd, err := repo.Exec(ctx, subCmd, gitcmd.WithConfig(diffConfig), gitcmd.WithSetupStdout(), gitcmd.WithStderr(&cmdStderr))
 	if err != nil {
 		return structerr.NewInternal("cmd: %w", err)
 	}
@@ -54,7 +56,9 @@ func (s *server) eachDiff(ctx context.Context, repo *localrepo.Repo, objectHash 
 	}
 
 	if err := cmd.Wait(); err != nil {
-		return structerr.NewFailedPrecondition("%w", err)
+		return structerr.NewFailedPrecondition("%w", err).WithMetadataItems(
+			structerr.MetadataItem{Key: "stderr", Value: cmdStderr.String()},
+		)
 	}
 
 	return nil
