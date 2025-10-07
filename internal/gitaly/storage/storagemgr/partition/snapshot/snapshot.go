@@ -82,16 +82,14 @@ func (s *snapshot) RelativePath(relativePath string) string {
 func (s *snapshot) Close() error {
 	var errs []error
 
-	// Clean up temp directory if it exists (from the filtering step)
+	// Clean up temp subvolume if it exists (from the filtering step)
 	if s.tempRoot != "" {
-		if err := os.RemoveAll(s.tempRoot); err != nil {
-			errs = append(errs, fmt.Errorf("remove temp: %w", err))
+		if err := deleteBtrfsSnapshot(context.Background(), s.tempRoot, false); err != nil {
+			errs = append(errs, fmt.Errorf("remove temp subvolume: %w", err))
 		}
 	}
 
 	// Delete the btrfs subvolume snapshot
-	// We need to use 'btrfs subvolume delete' instead of os.RemoveAll
-	// because the snapshot is a btrfs subvolume
 	if err := deleteBtrfsSnapshot(context.Background(), s.root, s.readOnly); err != nil {
 		errs = append(errs, fmt.Errorf("delete btrfs snapshot: %w", err))
 	}
@@ -143,9 +141,10 @@ func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
 }
 
 // newSnapshot creates a new file system snapshot of the given root directory. The snapshot is created by:
-// 1. First creating a filtered view with hard links in a temporary location
-// 2. Then creating a btrfs snapshot of that filtered view
-// 3. Finally removing the temporary filtered view
+// 1. First creating a btrfs subvolume for the temporary filtered view
+// 2. Creating a filtered view with hard links in that subvolume
+// 3. Then creating a btrfs snapshot of that filtered subvolume
+// 4. Finally removing the temporary filtered subvolume
 //
 // snapshotRoot must be a subdirectory within storageRoot. The prefix of the snapshot within the root file system
 // can be retrieved by calling Prefix.
@@ -157,7 +156,7 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 		return nil, fmt.Errorf("rel snapshot prefix: %w", err)
 	}
 
-	// Create a temporary directory for the filtered view
+	// Create a temporary directory path for the filtered view
 	tempRoot := snapshotRoot + ".filtered-temp"
 	
 	s := &snapshot{
@@ -175,19 +174,25 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 		}
 	}()
 
-	// Step 1: Create filtered view with hard links in temp location
+	// Step 1: Create a btrfs subvolume for the filtered view
+	// This is required because you can only snapshot btrfs subvolumes, not regular directories
+	if err := createBtrfsSubvolume(ctx, tempRoot); err != nil {
+		return nil, fmt.Errorf("create temp subvolume: %w", err)
+	}
+
+	// Step 2: Create filtered view with hard links in the subvolume
 	if err := createRepositorySnapshots(ctx, storageRoot, tempRoot, relativePaths, snapshotFilter, &s.stats); err != nil {
 		return nil, fmt.Errorf("create filtered view: %w", err)
 	}
 
-	// Step 2: Create btrfs snapshot from the filtered temp location
+	// Step 3: Create btrfs snapshot from the filtered subvolume
 	if err := createBtrfsSnapshot(ctx, tempRoot, snapshotRoot, readOnly); err != nil {
 		return nil, fmt.Errorf("create btrfs snapshot: %w", err)
 	}
 
-	// Step 3: Clean up the temp directory
-	if err := os.RemoveAll(tempRoot); err != nil {
-		return nil, fmt.Errorf("remove temp directory: %w", err)
+	// Step 4: Clean up the temp subvolume
+	if err := deleteBtrfsSnapshot(ctx, tempRoot, false); err != nil {
+		return nil, fmt.Errorf("delete temp subvolume: %w", err)
 	}
 	s.tempRoot = "" // Mark as cleaned up
 
@@ -199,15 +204,12 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 }
 
 // createRepositorySnapshots creates a snapshot of the partition containing all repositories at the given relative paths
-// and their alternates.
+// and their alternates. The snapshotRoot must already be a btrfs subvolume.
 func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string,
 	snapshotFilter Filter, stats *snapshotStatistics,
 ) error {
-	// Create the root directory always to as the storage would also exist always.
-	stats.directoryCount++
-	if err := os.Mkdir(snapshotRoot, mode.Directory); err != nil {
-		return fmt.Errorf("mkdir snapshot root: %w", err)
-	}
+	// The snapshotRoot is already a btrfs subvolume created by the caller, so we don't create it here.
+	// We just populate it with the filtered repository contents.
 
 	snapshottedRepositories := make(map[string]struct{}, len(relativePaths))
 	for _, relativePath := range relativePaths {
@@ -397,6 +399,17 @@ func createFilteredDirectory(ctx context.Context, originalDirectory, filteredDir
 		// Skip other file types (devices, pipes, etc.)
 	}
 
+	return nil
+}
+
+// createBtrfsSubvolume creates a new btrfs subvolume at the specified path.
+func createBtrfsSubvolume(ctx context.Context, path string) error {
+	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "create", path)
+	
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("btrfs subvolume create failed: %w, output: %s", err, string(output))
+	}
+	
 	return nil
 }
 
