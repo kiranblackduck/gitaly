@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -56,6 +57,9 @@ type snapshot struct {
 	readOnly bool
 	// stats contains statistics related to the snapshot.
 	stats snapshotStatistics
+	// tempRoot is the temporary filtered directory used before creating the btrfs snapshot.
+	// This needs to be cleaned up if the snapshot creation fails.
+	tempRoot string
 }
 
 // Root returns the root of the snapshot's file system.
@@ -76,15 +80,58 @@ func (s *snapshot) RelativePath(relativePath string) string {
 
 // Closes removes the snapshot.
 func (s *snapshot) Close() error {
-	if s.readOnly {
-		// Make the directories writable again so we can remove the snapshot.
-		if err := s.setDirectoryMode(mode.Directory); err != nil {
-			return fmt.Errorf("make writable: %w", err)
+	var errs []error
+
+	// Clean up temp directory if it exists (from the filtering step)
+	if s.tempRoot != "" {
+		if err := os.RemoveAll(s.tempRoot); err != nil {
+			errs = append(errs, fmt.Errorf("remove temp: %w", err))
 		}
 	}
 
-	if err := os.RemoveAll(s.root); err != nil {
-		return fmt.Errorf("remove all: %w", err)
+	// Delete the btrfs subvolume snapshot
+	// We need to use 'btrfs subvolume delete' instead of os.RemoveAll
+	// because the snapshot is a btrfs subvolume
+	if err := deleteBtrfsSnapshot(context.Background(), s.root, s.readOnly); err != nil {
+		errs = append(errs, fmt.Errorf("delete btrfs snapshot: %w", err))
+	}
+
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
+	return nil
+}
+
+// deleteBtrfsSnapshot deletes a btrfs subvolume snapshot.
+// If the snapshot is read-only, it first changes it to read-write before deletion.
+func deleteBtrfsSnapshot(ctx context.Context, snapshotPath string, readOnly bool) error {
+	// Check if the snapshot exists
+	if _, err := os.Stat(snapshotPath); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// Already deleted or never created
+			return nil
+		}
+		return fmt.Errorf("stat snapshot: %w", err)
+	}
+
+	// If the snapshot is read-only, we must first change it to read-write
+	// before we can delete it
+	if readOnly {
+		// Use btrfs property set to change read-only to false
+		cmd := exec.CommandContext(ctx, "btrfs", "property", "set", "-ts", snapshotPath, "ro", "false")
+		
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("btrfs property set ro=false failed: %w, output: %s", err, string(output))
+		}
+	}
+
+	// Now delete the subvolume
+	// This is the ONLY way to properly delete a btrfs subvolume
+	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "delete", snapshotPath)
+
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("btrfs subvolume delete failed: %w, output: %s", err, string(output))
 	}
 
 	return nil
@@ -95,10 +142,10 @@ func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
 	return storage.SetDirectoryMode(s.root, mode)
 }
 
-// newSnapshot creates a new file system snapshot of the given root directory. The snapshot is created by copying
-// the directory hierarchy and hard linking the files in place. The copied directory hierarchy is placed
-// at snapshotRoot. Only files within Git directories are included in the snapshot. The provided relative
-// paths are used to select the Git repositories that are included.
+// newSnapshot creates a new file system snapshot of the given root directory. The snapshot is created by:
+// 1. First creating a filtered view with hard links in a temporary location
+// 2. Then creating a btrfs snapshot of that filtered view
+// 3. Finally removing the temporary filtered view
 //
 // snapshotRoot must be a subdirectory within storageRoot. The prefix of the snapshot within the root file system
 // can be retrieved by calling Prefix.
@@ -110,7 +157,15 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 		return nil, fmt.Errorf("rel snapshot prefix: %w", err)
 	}
 
-	s := &snapshot{root: snapshotRoot, prefix: snapshotPrefix, readOnly: readOnly}
+	// Create a temporary directory for the filtered view
+	tempRoot := snapshotRoot + ".filtered-temp"
+	
+	s := &snapshot{
+		root:     snapshotRoot,
+		prefix:   snapshotPrefix,
+		readOnly: readOnly,
+		tempRoot: tempRoot,
+	}
 
 	defer func() {
 		if returnedErr != nil {
@@ -120,17 +175,24 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 		}
 	}()
 
-	if err := createRepositorySnapshots(ctx, storageRoot, snapshotRoot, relativePaths, snapshotFilter, &s.stats); err != nil {
-		return nil, fmt.Errorf("create repository snapshots: %w", err)
+	// Step 1: Create filtered view with hard links in temp location
+	if err := createRepositorySnapshots(ctx, storageRoot, tempRoot, relativePaths, snapshotFilter, &s.stats); err != nil {
+		return nil, fmt.Errorf("create filtered view: %w", err)
 	}
 
-	if readOnly {
-		// Now that we've finished creating the snapshot, change the directory permissions to read-only
-		// to prevent writing in the snapshot.
-		if err := s.setDirectoryMode(ModeReadOnlyDirectory); err != nil {
-			return nil, fmt.Errorf("make read-only: %w", err)
-		}
+	// Step 2: Create btrfs snapshot from the filtered temp location
+	if err := createBtrfsSnapshot(ctx, tempRoot, snapshotRoot, readOnly); err != nil {
+		return nil, fmt.Errorf("create btrfs snapshot: %w", err)
 	}
+
+	// Step 3: Clean up the temp directory
+	if err := os.RemoveAll(tempRoot); err != nil {
+		return nil, fmt.Errorf("remove temp directory: %w", err)
+	}
+	s.tempRoot = "" // Mark as cleaned up
+
+	// Note: We no longer need to set directory permissions after snapshot creation
+	// because btrfs read-only snapshots are enforced at the filesystem level via the -r flag
 
 	s.stats.creationDuration = time.Since(began)
 	return s, nil
@@ -254,68 +316,108 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 	return nil
 }
 
-// createRepositorySnapshot snapshots a repository's current state at snapshotPath. This is done by
-// recreating the repository's directory structure and hard linking the repository's files in their
-// correct locations there. This effectively does a copy-free clone of the repository. Since the files
-// are shared between the snapshot and the repository, they must not be modified. Git doesn't modify
-// existing files but writes new ones so this property is upheld.
+// createRepositorySnapshot snapshots a repository's current state by creating a filtered view
+// with hard links. This filtered view will later be used to create a btrfs snapshot.
 func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, relativePath string,
 	snapshotFilter Filter, stats *snapshotStatistics,
 ) error {
-	if err := createDirectorySnapshot(ctx, filepath.Join(storageRoot, relativePath),
+	if err := createFilteredDirectory(ctx, 
+		filepath.Join(storageRoot, relativePath),
 		filepath.Join(snapshotRoot, relativePath),
-		snapshotFilter, stats); err != nil {
-		return fmt.Errorf("create directory snapshot: %w", err)
+		"", // Start with empty relative path for the repository root
+		snapshotFilter, 
+		stats); err != nil {
+		return fmt.Errorf("create filtered directory: %w", err)
 	}
 	return nil
 }
 
-// createDirectorySnapshot recursively recreates the directory structure from originalDirectory into
-// snapshotDirectory and hard links files into the same locations in snapshotDirectory.
-//
-// matcher is needed to track which paths we want to include in the snapshot.
-func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher Filter, stats *snapshotStatistics) error {
-	if err := filepath.Walk(originalDirectory, func(oldPath string, info fs.FileInfo, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) && oldPath == originalDirectory {
-				// The directory being snapshotted does not exist. This is fine as the transaction
-				// may be about to create it.
-				return nil
-			}
+// createFilteredDirectory recursively creates a filtered view of a directory by creating the directory
+// structure and hard linking files that match the filter. This creates a temporary filtered view
+// that will be used as the source for a btrfs snapshot.
+func createFilteredDirectory(ctx context.Context, originalDirectory, filteredDirectory, relativePathInRepo string, matcher Filter, stats *snapshotStatistics) error {
+	// Check if the original directory exists
+	entries, err := os.ReadDir(originalDirectory)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// The directory being snapshotted does not exist. This is fine as the transaction
+			// may be about to create it.
+			return nil
+		}
+		return fmt.Errorf("read directory: %w", err)
+	}
 
+	// Create the filtered directory
+	if err := os.Mkdir(filteredDirectory, mode.Directory); err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("mkdir filtered directory: %w", err)
+		}
+	} else {
+		stats.directoryCount++
+	}
+
+	// Process each entry in the directory
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		relativePath, err := filepath.Rel(originalDirectory, oldPath)
-		if err != nil {
-			return fmt.Errorf("rel: %w", err)
+		entryName := entry.Name()
+		originalPath := filepath.Join(originalDirectory, entryName)
+		filteredPath := filepath.Join(filteredDirectory, entryName)
+		entryRelativePath := filepath.Join(relativePathInRepo, entryName)
+
+		// Check if this entry matches the filter
+		if !matcher.Matches(entryRelativePath) {
+			continue
 		}
 
-		if !matcher.Matches(relativePath) {
-			if info.IsDir() {
-				return fs.SkipDir
+		if entry.IsDir() {
+			// Recursively create filtered subdirectory
+			if err := createFilteredDirectory(ctx, originalPath, filteredPath, entryRelativePath, matcher, stats); err != nil {
+				return fmt.Errorf("create filtered subdirectory: %w", err)
 			}
-			return nil
-		}
-
-		newPath := filepath.Join(snapshotDirectory, relativePath)
-		if info.IsDir() {
-			stats.directoryCount++
-			if err := os.Mkdir(newPath, info.Mode().Perm()); err != nil {
-				return fmt.Errorf("create dir: %w", err)
+		} else if entry.Type().IsRegular() {
+			// Hard link the file
+			if err := os.Link(originalPath, filteredPath); err != nil {
+				return fmt.Errorf("link file %s: %w", entryRelativePath, err)
 			}
-		} else if info.Mode().IsRegular() {
 			stats.fileCount++
-			if err := os.Link(oldPath, newPath); err != nil {
-				return fmt.Errorf("link file: %w", err)
+		} else if entry.Type()&fs.ModeSymlink != 0 {
+			// Handle symlinks by reading and recreating them
+			target, err := os.Readlink(originalPath)
+			if err != nil {
+				return fmt.Errorf("readlink %s: %w", entryRelativePath, err)
 			}
-		} else {
-			return fmt.Errorf("unsupported file mode: %q", info.Mode())
+			if err := os.Symlink(target, filteredPath); err != nil {
+				return fmt.Errorf("symlink %s: %w", entryRelativePath, err)
+			}
+			stats.fileCount++
 		}
+		// Skip other file types (devices, pipes, etc.)
+	}
 
-		return nil
-	}); err != nil {
-		return fmt.Errorf("walk: %w", err)
+	return nil
+}
+
+// createBtrfsSnapshot creates a btrfs subvolume snapshot from source to destination.
+// The source should be a filtered directory containing only the files we want in the snapshot.
+// If readOnly is true, the snapshot will be created as a read-only subvolume.
+func createBtrfsSnapshot(ctx context.Context, source, destination string, readOnly bool) error {
+	// Build the btrfs subvolume snapshot command
+	args := []string{"subvolume", "snapshot"}
+	
+	// Add read-only flag if requested
+	if readOnly {
+		args = append(args, "-r")
+	}
+	
+	args = append(args, source, destination)
+	
+	cmd := exec.CommandContext(ctx, "btrfs", args...)
+
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("btrfs snapshot failed: %w, output: %s", err, string(output))
 	}
 
 	return nil
