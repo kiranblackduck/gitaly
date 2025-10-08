@@ -35,7 +35,8 @@ func (d *OverlayFSDriver) CheckCompatibility() error {
 // Deepclone driver keeps the implemetation of this filter for now. However,
 // it walks the directory anyway, hence the performance impact stays the
 // same regardless. Filter is skipped intentionally.
-func (d *OverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
+func (d *OverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectories []string, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
+	originalDirectory := originalDirectories[0]
 	if _, err := os.Stat(originalDirectory); err != nil {
 		// The directory being snapshotted does not exist. This is fine as the transaction
 		// may be about to create it.
@@ -66,7 +67,9 @@ func (d *OverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, originalD
 
 // only mount, no namespace juggling
 func (d *OverlayFSDriver) mountOverlay(lower, upper, work, merged string) error {
-	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off,userxattr", lower, upper, work)
+	// opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off,userxattr", lower, upper, work)
+	// some file system does't support userxattr
+	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lower, upper, work)
 	return unix.Mount("overlay", merged, "overlay", 0, opts)
 }
 
@@ -86,7 +89,7 @@ func (d *OverlayFSDriver) testOverlayMount() error {
 	}
 	defer os.RemoveAll(testDestination)
 
-	if err := d.CreateDirectorySnapshot(context.Background(), testSource, testDestination, filter.FilterFunc(func(string) bool { return true }), &SnapshotStatistics{}); err != nil {
+	if err := d.CreateDirectorySnapshot(context.Background(), []string{testSource}, testDestination, filter.FilterFunc(func(string) bool { return true }), &SnapshotStatistics{}); err != nil {
 		return fmt.Errorf("testing create snapshot: %w", err)
 	}
 

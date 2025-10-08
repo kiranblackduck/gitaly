@@ -24,7 +24,7 @@ func (d *OverlayFSDriver) CheckCompatibility() error {
 }
 
 // CreateDirectorySnapshot is not implemented on non-Linux systems
-func (d *OverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
+func (d *OverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectories []string, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
 	return fmt.Errorf("overlayfs driver not supported on %s", runtime.GOOS)
 }
 

@@ -33,7 +33,8 @@ func (d *DeepCloneDriver) CheckCompatibility() error {
 // CreateDirectorySnapshot recursively recreates the directory structure from
 // originalDirectory into snapshotDirectory and hard links files into the same
 // locations in snapshotDirectory.
-func (d *DeepCloneDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
+func (d *DeepCloneDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectories []string, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
+	originalDirectory := originalDirectories[0]
 	if err := filepath.Walk(originalDirectory, func(oldPath string, info fs.FileInfo, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) && oldPath == originalDirectory {

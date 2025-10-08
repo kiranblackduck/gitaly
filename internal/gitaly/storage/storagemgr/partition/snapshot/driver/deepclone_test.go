@@ -177,7 +177,7 @@ func TestDeepCloneDriver_CreateDirectorySnapshot(t *testing.T) {
 			driver := &DeepCloneDriver{}
 			stats := &SnapshotStatistics{}
 
-			err := driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, tc.filter, stats)
+			err := driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, tc.filter, stats)
 
 			if tc.expectedError != "" {
 				require.Error(t, err)
@@ -208,7 +208,7 @@ func TestDeepCloneDriver_CreateDirectorySnapshot_SpecialFiles(t *testing.T) {
 	driver := &DeepCloneDriver{}
 	stats := &SnapshotStatistics{}
 
-	err := driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, NewDefaultFilter(), stats)
+	err := driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, NewDefaultFilter(), stats)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unsupported file mode")
 }
@@ -240,7 +240,7 @@ func TestDeepCloneDriver_CreateDirectorySnapshot_LargeDirectory(t *testing.T) {
 	driver := &DeepCloneDriver{}
 	stats := &SnapshotStatistics{}
 
-	err := driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, NewDefaultFilter(), stats)
+	err := driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, NewDefaultFilter(), stats)
 	require.NoError(t, err)
 
 	expectedFileCount := numDirs * numFilesPerDir
@@ -278,7 +278,7 @@ func TestDeepCloneDriver_CreateDirectorySnapshot_CustomFilter(t *testing.T) {
 	driver := &DeepCloneDriver{}
 	stats := &SnapshotStatistics{}
 
-	err := driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, filter, stats)
+	err := driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, filter, stats)
 	require.NoError(t, err)
 
 	// Should have keep.txt and the directory structure, but not skip.log
@@ -308,7 +308,7 @@ func TestDeepCloneDriver_Close(t *testing.T) {
 	driver := &DeepCloneDriver{}
 	stats := &SnapshotStatistics{}
 
-	err := driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, NewDefaultFilter(), stats)
+	err := driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, NewDefaultFilter(), stats)
 	require.NoError(t, err)
 
 	// Verify snapshot exists
@@ -337,7 +337,7 @@ func TestDeepCloneDriver_CloseWritableSnapshot(t *testing.T) {
 	stats := &SnapshotStatistics{}
 
 	// Create snapshot in writable mode
-	err := driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, NewDefaultFilter(), stats)
+	err := driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, NewDefaultFilter(), stats)
 	require.NoError(t, err)
 
 	// Verify snapshot exists and is writable

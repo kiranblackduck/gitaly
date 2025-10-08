@@ -36,7 +36,7 @@ type Driver interface {
 	CheckCompatibility() error
 	// CreateDirectorySnapshot creates a snapshot from originalDirectory to snapshotDirectory
 	// using the provided filter and updating the provided statistics.
-	CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, filter filter.Filter, stats *SnapshotStatistics) error
+	CreateDirectorySnapshot(ctx context.Context, originalDirectories []string, snapshotDirectory string, filter filter.Filter, stats *SnapshotStatistics) error
 	// Close cleans up the snapshot at the given path. This may involve changing permissions
 	// or performing other cleanup operations before removing the snapshot directory.
 	Close(snapshotPaths []string) error
