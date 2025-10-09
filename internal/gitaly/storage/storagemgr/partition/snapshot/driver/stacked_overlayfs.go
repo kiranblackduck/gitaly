@@ -72,7 +72,8 @@ func (d *StackedOverlayFSDriver) mountOverlay(sealedLayers []string, upper, work
 	lowers := strings.Join(sealedLayers, ":")
 
 	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lowers, upper, work)
-	return unix.Mount("overlay", merged, "overlay", 0, opts)
+	err := unix.Mount("overlay", merged, "overlay", 0, opts)
+	return err
 }
 
 // testOverlayMount creates a temporary overlay mount to verify overlayfs functionality

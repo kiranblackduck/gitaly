@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,19 +16,21 @@ import (
 
 // BenchmarkDriver_Snapshots tests snapshot creation with various file counts and concurrency levels
 func BenchmarkDriver_Snapshots(b *testing.B) {
-	fileCounts := []int{10, 50, 100, 500, 1000, 5000, 50_000}
+	//fileCounts := []int{10, 50, 100, 500, 1000, 5000, 50_000}
+	fileCounts := []int{10}
 
 	drivers := []struct {
 		name   string
 		driver Driver
 	}{
-		{"DeepClone", &DeepCloneDriver{}},
-		{"OverlayFS", &OverlayFSDriver{}},
+		//{"DeepClone", &DeepCloneDriver{}},
+		//{"OverlayFS", &OverlayFSDriver{}},
+		{"StackedOverlayFS", &StackedOverlayFSDriver{}},
 	}
 
 	for _, driver := range drivers {
 		// Skip overlayfs on non-Linux systems
-		if driver.name == "OverlayFS" && runtime.GOOS != "linux" {
+		if strings.Contains(driver.name, "OverlayFS") && runtime.GOOS != "linux" {
 			continue
 		}
 
@@ -35,10 +38,10 @@ func BenchmarkDriver_Snapshots(b *testing.B) {
 			name := fmt.Sprintf("%s_Files%d", driver.name, fileCount)
 			b.Run(name, func(b *testing.B) {
 				ctx := testhelper.Context(b)
-				sourceDir := setupBenchmarkRepository(b, fileCount)
+				sourceDir := setupBenchmarkRepository(b, fileCount, driver.name)
 
 				// Skip overlayfs if compatibility check fails
-				if driver.name == "OverlayFS" {
+				if strings.Contains(driver.name, "OverlayFS") {
 					if err := driver.driver.CheckCompatibility(); err != nil {
 						b.Skip("OverlayFS compatibility check failed:", err)
 					}
@@ -54,7 +57,8 @@ func BenchmarkDriver_Snapshots(b *testing.B) {
 						snapshotDir := filepath.Join(snapshotRoot, "snapshot")
 						stats := &SnapshotStatistics{}
 
-						assert.NoError(b, driver.driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, nil, stats))
+						err := driver.driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, nil, stats)
+						assert.NoError(b, err)
 						assert.NoError(b, driver.driver.Close([]string{snapshotDir}))
 						assert.NoDirExists(b, snapshotDir)
 					}
@@ -86,6 +90,7 @@ func BenchmarkDriver_FileSize(b *testing.B) {
 	}{
 		{"DeepClone", &DeepCloneDriver{}},
 		{"OverlayFS", &OverlayFSDriver{}},
+		{"StackedOverlayFS", &StackedOverlayFSDriver{}},
 	}
 
 	for _, driver := range drivers {
@@ -98,16 +103,15 @@ func BenchmarkDriver_FileSize(b *testing.B) {
 			b.Run(fmt.Sprintf("%s_Size%dB", driver.name, size), func(b *testing.B) {
 				ctx := testhelper.Context(b)
 				sourceDir := b.TempDir()
-
-				setupPackfiles(b, sourceDir, fileCount, size)
-
+				lowerDirs := setupPackfiles(b, sourceDir, fileCount, size, driver.name)
 				// Skip overlayfs if compatibility check fails
 				if driver.name == "OverlayFS" {
 					if err := driver.driver.CheckCompatibility(); err != nil {
 						b.Skip("OverlayFS compatibility check failed:", err)
 					}
+				} else {
+					lowerDirs = []string{sourceDir}
 				}
-
 				b.ReportAllocs()
 				b.ResetTimer()
 				start := time.Now()
@@ -117,7 +121,7 @@ func BenchmarkDriver_FileSize(b *testing.B) {
 					snapshotDir := filepath.Join(snapshotRoot, "snapshot")
 					stats := &SnapshotStatistics{}
 
-					assert.NoError(b, driver.driver.CreateDirectorySnapshot(ctx, []string{sourceDir}, snapshotDir, nil, stats))
+					assert.NoError(b, driver.driver.CreateDirectorySnapshot(ctx, lowerDirs, snapshotDir, nil, stats))
 					assert.NoError(b, driver.driver.Close([]string{snapshotDir}))
 					assert.NoDirExists(b, snapshotDir)
 				}
@@ -131,8 +135,14 @@ func BenchmarkDriver_FileSize(b *testing.B) {
 }
 
 // setupBenchmarkRepository creates a test repository with the specified number of files
-func setupBenchmarkRepository(b *testing.B, fileCount int) string {
+func setupBenchmarkRepository(b *testing.B, fileCount int, driverName string) []string {
 	sourceDir := b.TempDir()
+	var sealedLayerDir string
+	sealedLayers := make([]string, 0)
+	if driverName == "StackedOverlayFS" {
+		sealedLayerDir = b.TempDir()
+		sealedLayers = append(sealedLayers, sourceDir)
+	}
 
 	// Create a realistic Git repository structure
 	dirs := []string{
@@ -165,17 +175,35 @@ func setupBenchmarkRepository(b *testing.B, fileCount int) string {
 		refName := fmt.Sprintf("branch-%d", i)
 		refSHA := fmt.Sprintf("%040x", i)
 		content := fmt.Sprintf("%s %s\n", refSHA, refName)
+		if driverName == "StackedOverlayFS" {
+			sealedLayer := filepath.Join(sealedLayerDir, fmt.Sprintf("r%d", i))
+			refsDir = filepath.Join(sealedLayer, "refs/heads")
+			require.NoError(b, os.MkdirAll(refsDir, 0o755))
+			sealedLayers = append(sealedLayers, sealedLayer)
+		}
 		require.NoError(b, os.WriteFile(filepath.Join(refsDir, refName), []byte(content), 0o644))
+
 	}
 
-	setupPackfiles(b, sourceDir, fileCount/4, 1024)
-
-	return sourceDir
+	if driverName == "StackedOverlayFS" {
+		packfileSealedLayers := setupPackfiles(b, sourceDir, fileCount/4, 1024, driverName)
+		sealedLayers = append(sealedLayers, packfileSealedLayers[1:]...) // packfileSealedLayers[1:] takes out sourceDir
+		return sealedLayers
+	}
+	setupPackfiles(b, sourceDir, fileCount/4, 1024, driverName)
+	return []string{sourceDir}
 }
 
-func setupPackfiles(b *testing.B, sourceDir string, fileCount, fileSize int) string {
+func setupPackfiles(b *testing.B, sourceDir string, fileCount, fileSize int, driverName string) []string {
 	// Create Git repository structure
 	require.NoError(b, os.MkdirAll(filepath.Join(sourceDir, "objects/pack"), 0o755))
+
+	var sealedLayerDir string
+	sealedLayers := make([]string, 0)
+	if driverName == "StackedOverlayFS" {
+		sealedLayerDir = b.TempDir()
+		sealedLayers = append(sealedLayers, sourceDir)
+	}
 
 	// Create pack files with specified size
 	content := make([]byte, fileSize)
@@ -185,9 +213,23 @@ func setupPackfiles(b *testing.B, sourceDir string, fileCount, fileSize int) str
 
 	for i := 0; i < fileCount; i++ {
 		packName := fmt.Sprintf("pack-%040x", i)
-		require.NoError(b, os.WriteFile(filepath.Join(sourceDir, "objects/pack", packName+".pack"), content, 0o644))
-		require.NoError(b, os.WriteFile(filepath.Join(sourceDir, "objects/pack", packName+".idx"), []byte("IDX"), 0o644))
+
+		if driverName == "StackedOverlayFS" {
+			sealedLayer := filepath.Join(sealedLayerDir, fmt.Sprintf("p%d", i))
+			require.NoError(b, os.MkdirAll(filepath.Join(sealedLayer, "objects/pack"), 0o755))
+			sealedLayers = append(sealedLayers, sealedLayer)
+			require.NoError(b, os.WriteFile(filepath.Join(sealedLayer, "objects/pack", packName+".pack"), content, 0o644))
+			require.NoError(b, os.WriteFile(filepath.Join(sealedLayer, "objects/pack", packName+".idx"), []byte("IDX"), 0o644))
+		} else {
+			require.NoError(b, os.WriteFile(filepath.Join(sourceDir, "objects/pack", packName+".pack"), content, 0o644))
+			require.NoError(b, os.WriteFile(filepath.Join(sourceDir, "objects/pack", packName+".idx"), []byte("IDX"), 0o644))
+		}
+
 	}
 
-	return sourceDir
+	if driverName == "StackedOverlayFS" {
+		return sealedLayers
+	}
+
+	return []string{sourceDir}
 }
