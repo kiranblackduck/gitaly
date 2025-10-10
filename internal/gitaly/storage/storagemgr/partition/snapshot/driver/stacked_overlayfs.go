@@ -7,17 +7,27 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"golang.org/x/sys/unix"
 )
 
+var (
+	// MAX_LOWER_DIR_NUMBERS = 500
+	MaxOptBytes = 4096
+)
+
 // StackedOverlayFSDriver implements the Driver interface using Linux rootless overlayfs
 // to create copy-on-write snapshots. This driver uses user and mount namespaces
 // to create overlay mounts without requiring root privileges.
-type StackedOverlayFSDriver struct{}
+type StackedOverlayFSDriver struct {
+	mx sync.Mutex
+}
 
 func (d *StackedOverlayFSDriver) Name() string { return "stacked-overlayfs" }
 
@@ -62,17 +72,79 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 	return nil
 }
 
-// only mount, no namespace juggling
 func (d *StackedOverlayFSDriver) mountOverlay(sealedLayers []string, upper, work, merged string) error {
+	//return d.mountOverlayMxAndRelPath(sealedLayers, upper, work, merged)
+	return d.mountOverlayAbsPath(sealedLayers, upper, work, merged)
+}
 
+// only mount, no namespace juggling
+func (d *StackedOverlayFSDriver) mountOverlayAbsPath(sealedLayers []string, upper, work, merged string) error {
+
+	layersCopy := slices.Clone(sealedLayers)
 	// revers the order of sealed layer
-	for i, j := 0, len(sealedLayers)-1; i < j; i, j = i+1, j-1 {
-		sealedLayers[i], sealedLayers[j] = sealedLayers[j], sealedLayers[i]
-	}
+	slices.Reverse(layersCopy)
+
 	lowers := strings.Join(sealedLayers, ":")
 
 	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lowers, upper, work)
+	if len(opts) > MaxOptBytes {
+		return fmt.Errorf("mount opts too long (%d), max is %d", len(opts), MaxOptBytes)
+	}
+
 	err := unix.Mount("overlay", merged, "overlay", 0, opts)
+	return err
+}
+
+// only mount, no namespace juggling
+func (d *StackedOverlayFSDriver) mountOverlayMxAndRelPath(sealedLayers []string, upper, work, merged string) error {
+	d.mx.Lock()
+	defer d.mx.Unlock()
+	allPaths := append(sealedLayers, upper, work, merged)
+	baseDir := findCommonBase(allPaths)
+
+	layersCopy := slices.Clone(sealedLayers)
+	// revers the order of sealed layer
+
+	slices.Reverse(layersCopy)
+
+	// Convert to relative paths
+	relLayers := make([]string, len(layersCopy))
+	for i, layer := range layersCopy {
+		if rel, err := filepath.Rel(baseDir, layer); err != nil {
+			return err
+		} else {
+			relLayers[i] = rel
+		}
+	}
+	lowers := strings.Join(relLayers, ":")
+
+	relUpper, err := filepath.Rel(baseDir, upper)
+	if err != nil {
+		return err
+	}
+	relWork, err := filepath.Rel(baseDir, work)
+	if err != nil {
+		return err
+	}
+	relMerged, err := filepath.Rel(baseDir, merged)
+	if err != nil {
+		return err
+	}
+
+	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lowers, relUpper, relWork)
+
+	// Save current directory
+	cwd, err := os.Getwd()
+	if err == nil {
+		defer os.Chdir(cwd)
+	}
+
+	// Change to base directory
+	if err := os.Chdir(baseDir); err != nil {
+		return err
+	}
+
+	err = unix.Mount("overlay", relMerged, "overlay", 0, opts)
 	return err
 }
 
@@ -151,4 +223,41 @@ func (d *StackedOverlayFSDriver) PathForStageFile(snapshotDirectory string) stri
 
 func init() {
 	RegisterDriver("stacked-overlayfs", func() Driver { return &StackedOverlayFSDriver{} })
+}
+
+func findCommonBase(paths []string) string {
+	if len(paths) == 0 {
+		return "/"
+	}
+
+	// Clean all paths
+	cleaned := make([]string, len(paths))
+	for i, p := range paths {
+		cleaned[i] = filepath.Clean(p)
+	}
+
+	// Start with first path's directory
+	base := filepath.Dir(cleaned[0])
+
+	// Keep going up until all paths have this prefix
+	for {
+		allHavePrefix := true
+		for _, path := range cleaned {
+			if !strings.HasPrefix(path, base+string(filepath.Separator)) && path != base {
+				allHavePrefix = false
+				break
+			}
+		}
+
+		if allHavePrefix {
+			return base
+		}
+
+		// Go up one level
+		parent := filepath.Dir(base)
+		if parent == base || parent == "." {
+			return "/"
+		}
+		base = parent
+	}
 }

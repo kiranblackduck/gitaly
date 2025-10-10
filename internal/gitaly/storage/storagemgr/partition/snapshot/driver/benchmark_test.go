@@ -17,14 +17,14 @@ import (
 // BenchmarkDriver_Snapshots tests snapshot creation with various file counts and concurrency levels
 func BenchmarkDriver_Snapshots(b *testing.B) {
 	//fileCounts := []int{10, 50, 100, 500, 1000, 5000, 50_000}
-	fileCounts := []int{10}
+	fileCounts := []int{35}
 
 	drivers := []struct {
 		name   string
 		driver Driver
 	}{
-		//{"DeepClone", &DeepCloneDriver{}},
-		//{"OverlayFS", &OverlayFSDriver{}},
+		{"DeepClone", &DeepCloneDriver{}},
+		{"OverlayFS", &OverlayFSDriver{}},
 		{"StackedOverlayFS", &StackedOverlayFSDriver{}},
 	}
 
