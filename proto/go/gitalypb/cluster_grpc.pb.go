@@ -23,6 +23,7 @@ const (
 	RaftService_SendSnapshot_FullMethodName   = "/gitaly.RaftService/SendSnapshot"
 	RaftService_JoinCluster_FullMethodName    = "/gitaly.RaftService/JoinCluster"
 	RaftService_GetClusterInfo_FullMethodName = "/gitaly.RaftService/GetClusterInfo"
+	RaftService_AddReplica_FullMethodName     = "/gitaly.RaftService/AddReplica"
 )
 
 // RaftServiceClient is the client API for RaftService service.
@@ -43,6 +44,10 @@ type RaftServiceClient interface {
 	// partition states, and replica health. This is useful for monitoring and debugging.
 	// Returns a stream of partition information, one response per partition.
 	GetClusterInfo(ctx context.Context, in *RaftClusterInfoRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RaftClusterInfoResponse], error)
+	// AddReplica adds a new replica to an existing Raft partition. This is an operator-facing
+	// RPC that safely coordinates membership changes, handling config changes, remote replica
+	// initialization, and cleanup on failure. The operation can only be performed by the partition leader.
+	AddReplica(ctx context.Context, in *AddReplicaRequest, opts ...grpc.CallOption) (*AddReplicaResponse, error)
 }
 
 type raftServiceClient struct {
@@ -108,6 +113,16 @@ func (c *raftServiceClient) GetClusterInfo(ctx context.Context, in *RaftClusterI
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RaftService_GetClusterInfoClient = grpc.ServerStreamingClient[RaftClusterInfoResponse]
 
+func (c *raftServiceClient) AddReplica(ctx context.Context, in *AddReplicaRequest, opts ...grpc.CallOption) (*AddReplicaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AddReplicaResponse)
+	err := c.cc.Invoke(ctx, RaftService_AddReplica_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RaftServiceServer is the server API for RaftService service.
 // All implementations must embed UnimplementedRaftServiceServer
 // for forward compatibility.
@@ -126,6 +141,10 @@ type RaftServiceServer interface {
 	// partition states, and replica health. This is useful for monitoring and debugging.
 	// Returns a stream of partition information, one response per partition.
 	GetClusterInfo(*RaftClusterInfoRequest, grpc.ServerStreamingServer[RaftClusterInfoResponse]) error
+	// AddReplica adds a new replica to an existing Raft partition. This is an operator-facing
+	// RPC that safely coordinates membership changes, handling config changes, remote replica
+	// initialization, and cleanup on failure. The operation can only be performed by the partition leader.
+	AddReplica(context.Context, *AddReplicaRequest) (*AddReplicaResponse, error)
 	mustEmbedUnimplementedRaftServiceServer()
 }
 
@@ -147,6 +166,9 @@ func (UnimplementedRaftServiceServer) JoinCluster(context.Context, *JoinClusterR
 }
 func (UnimplementedRaftServiceServer) GetClusterInfo(*RaftClusterInfoRequest, grpc.ServerStreamingServer[RaftClusterInfoResponse]) error {
 	return status.Errorf(codes.Unimplemented, "method GetClusterInfo not implemented")
+}
+func (UnimplementedRaftServiceServer) AddReplica(context.Context, *AddReplicaRequest) (*AddReplicaResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method AddReplica not implemented")
 }
 func (UnimplementedRaftServiceServer) mustEmbedUnimplementedRaftServiceServer() {}
 func (UnimplementedRaftServiceServer) testEmbeddedByValue()                     {}
@@ -212,6 +234,24 @@ func _RaftService_GetClusterInfo_Handler(srv interface{}, stream grpc.ServerStre
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RaftService_GetClusterInfoServer = grpc.ServerStreamingServer[RaftClusterInfoResponse]
 
+func _RaftService_AddReplica_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddReplicaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RaftServiceServer).AddReplica(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RaftService_AddReplica_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RaftServiceServer).AddReplica(ctx, req.(*AddReplicaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RaftService_ServiceDesc is the grpc.ServiceDesc for RaftService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -222,6 +262,10 @@ var RaftService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "JoinCluster",
 			Handler:    _RaftService_JoinCluster_Handler,
+		},
+		{
+			MethodName: "AddReplica",
+			Handler:    _RaftService_AddReplica_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

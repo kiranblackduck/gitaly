@@ -147,6 +147,28 @@ message JoinClusterRequest {
 message JoinClusterResponse {
 }
 
+// AddReplicaRequest is the request for the AddReplica RPC.
+message AddReplicaRequest {
+  // partition_key identifies the partition to add a replica to.
+  RaftPartitionKey partition_key = 1;
+  // target_storage is the name of the storage where the new replica should be created.
+  string target_storage = 2;
+  // target_address is the network address of the target storage.
+  string target_address = 3;
+  // replica_type specifies whether to add the replica as a voter or learner.
+  ReplicaID.ReplicaType replica_type = 4;
+}
+
+// AddReplicaResponse is the response for the AddReplica RPC.
+message AddReplicaResponse {
+  // new_replica_id contains details of the newly added replica.
+  ReplicaID new_replica_id = 1;
+  // partition_info contains the current state of the partition after the replica was added.
+  RaftClusterInfoResponse partition_info = 2;
+  // replica_type confirms the type of replica that was added.
+  ReplicaID.ReplicaType replica_type = 3;
+}
+
 // RaftClusterInfoRequest is the request for the GetClusterInfo RPC.
 message RaftClusterInfoRequest {
   // cluster_id is the identifier of the Raft cluster to query.
@@ -226,6 +248,16 @@ service RaftService {
   rpc GetClusterInfo(RaftClusterInfoRequest) returns (stream RaftClusterInfoResponse) {
     option (op_type) = {
       op: ACCESSOR
+      scope_level: STORAGE
+    };
+  }
+
+  // AddReplica adds a new replica to an existing Raft partition. This is an operator-facing
+  // RPC that safely coordinates membership changes, handling config changes, remote replica
+  // initialization, and cleanup on failure. The operation can only be performed by the partition leader.
+  rpc AddReplica(AddReplicaRequest) returns (AddReplicaResponse) {
+    option (op_type) = {
+      op: MUTATOR
       scope_level: STORAGE
     };
   }
