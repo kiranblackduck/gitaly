@@ -1049,7 +1049,8 @@ func (replica *Replica) RemoveNode(ctx context.Context, memberID uint64, destina
 func (replica *Replica) AddLearner(ctx context.Context, address, destinationStorageName string) error {
 	memberID := uint64(replica.AppendedLSN() + 1)
 	return replica.proposeMembershipChange(ctx, string(addLearner), destinationStorageName, memberID, ConfChangeAddLearnerNode, &gitalypb.ReplicaID_Metadata{
-		Address: address,
+		Address:      address,
+		RelativePath: replica.relativePath,
 	})
 }
 
@@ -1077,7 +1078,7 @@ func (replica *Replica) proposeMembershipChange(
 		return replica.proposeAddNode(ctx, changeType, destinationStorageName, memberID, metadata)
 
 	case ConfChangeAddLearnerNode:
-		return replica.proposeAddLearner(ctx, changeType, memberID, metadata)
+		return replica.proposeAddLearner(ctx, changeType, destinationStorageName, memberID, metadata)
 
 	default:
 		return fmt.Errorf("config change type %v not supported", confChangeType)
@@ -1115,8 +1116,25 @@ func (replica *Replica) proposeAddNode(ctx context.Context, changeType, destinat
 	return nil
 }
 
-func (replica *Replica) proposeAddLearner(ctx context.Context, changeType string, memberID uint64, metadata *gitalypb.ReplicaID_Metadata) error {
-	return replica.proposeConfChange(ctx, changeType, memberID, "", ConfChangeAddLearnerNode, metadata)
+func (replica *Replica) proposeAddLearner(ctx context.Context, changeType string, destinationStorageName string, memberID uint64, metadata *gitalypb.ReplicaID_Metadata) (returnedErr error) {
+	// First, propose the configuration change
+	if err := replica.proposeConfChange(ctx, changeType, memberID, destinationStorageName, ConfChangeAddLearnerNode, metadata); err != nil {
+		return err
+	}
+
+	// After conf change commits, call JoinCluster on the target node
+	if err := replica.joinCluster(ctx, memberID, destinationStorageName, metadata); err != nil {
+		// If join fails, attempt to remove the node from the cluster
+		replica.logger.WithError(err).Warn("join cluster failed for learner, attempting to remove node")
+
+		if removeErr := replica.proposeConfChange(ctx, string(removeNode), memberID, "", ConfChangeRemoveNode, nil); removeErr != nil {
+			replica.logger.WithError(removeErr).Error("failed to remove learner node after join failure")
+		}
+
+		return fmt.Errorf("join cluster failed: %w", err)
+	}
+
+	return nil
 }
 
 func (replica *Replica) proposeConfChange(
