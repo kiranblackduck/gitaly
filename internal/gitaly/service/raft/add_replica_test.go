@@ -46,10 +46,10 @@ func TestAddReplica_Success(t *testing.T) {
 
 			replicaOne, partitionKey, cfgOne, err := createAndInitializeReplica(t, ctx, storageOne, 1)
 			require.NoError(t, err)
-			t.Cleanup(func() {
+			defer func() {
 				err := replicaOne.Close()
 				require.NoError(t, err)
-			})
+			}()
 
 			require.Eventually(t, func() bool {
 				return replicaOne.AppendedLSN() > 1
@@ -220,10 +220,10 @@ func TestAddReplica_TargetStorageNotFound(t *testing.T) {
 
 	replicaOne, partitionKey, cfgOne, err := createAndInitializeReplica(t, ctx, storageOne, 1)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	defer func() {
 		err := replicaOne.Close()
 		require.NoError(t, err)
-	})
+	}()
 
 	require.Eventually(t, func() bool {
 		return replicaOne.AppendedLSN() > 1
@@ -250,10 +250,10 @@ func TestAddReplica_MemberAlreadyExists(t *testing.T) {
 
 	replicaOne, partitionKey, cfgOne, err := createAndInitializeReplica(t, ctx, storageOne, 1)
 	require.NoError(t, err)
-	t.Cleanup(func() {
+	defer func() {
 		err := replicaOne.Close()
 		require.NoError(t, err)
-	})
+	}()
 
 	require.Eventually(t, func() bool {
 		return replicaOne.AppendedLSN() > 1
