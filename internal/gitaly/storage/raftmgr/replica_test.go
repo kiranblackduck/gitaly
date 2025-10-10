@@ -2264,3 +2264,174 @@ func TestReplica_GetCurrentState(t *testing.T) {
 		}
 	})
 }
+
+func TestReplica_AddLearner(t *testing.T) {
+	t.Parallel()
+
+	createTestNode := func(t *testing.T, ctx context.Context, memberID uint64, partitionID storage.PartitionID, raftCfg config.Raft, metrics *Metrics, opts ...OptionFunc) (*Replica, string, *grpc.Server) {
+		cfg := testcfg.Build(t)
+		logger := testhelper.NewLogger(t)
+		registry := NewReplicaRegistry()
+		db, _ := dbSetup(t, ctx, cfg, testhelper.TempDir(t), cfg.Storages[0].Name, logger)
+		routingTable := NewKVRoutingTable(db)
+
+		transport := NewGrpcTransport(logger, cfg, routingTable, registry, nil)
+		socketPath, srv := createTempServer(t, transport)
+
+		replica, err := createRaftReplica(t, ctx, memberID, socketPath, raftCfg, partitionID, metrics, opts...)
+		require.NoError(t, err)
+
+		partitionKey := NewPartitionKey(cfg.Storages[0].Name, partitionID)
+
+		registry.RegisterReplica(partitionKey, replica)
+		transport.registry = registry
+
+		err = replica.Initialize(ctx, 0)
+		require.NoError(t, err)
+
+		return replica, socketPath, srv
+	}
+
+	waitForLeadership := func(t *testing.T, replica *Replica, timeout time.Duration) {
+		require.Eventually(t, func() bool {
+			return replica.AppendedLSN() > 1 && replica.leadership.IsLeader()
+		}, timeout, 5*time.Millisecond, "replica should become leader")
+	}
+
+	drainNotificationQueues := func(t *testing.T, replicas ...*Replica) {
+		for _, replica := range replicas {
+			require.Eventually(t, func() bool {
+				select {
+				case err := <-replica.GetNotificationQueue():
+					if err != nil {
+						require.NoError(t, err)
+						return false
+					}
+					return true
+				default:
+					return false
+				}
+			}, waitTimeout, 10*time.Millisecond)
+		}
+	}
+
+	t.Run("successful learner addition with metadata", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testhelper.Context(t)
+		raftCfg := raftConfigsForTest(t)
+		metrics := NewMetrics()
+		partitionID := storage.PartitionID(1)
+
+		replica, socketPath, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		replicaAddress := "unix://" + socketPath
+		defer func() {
+			srv.Stop()
+			require.NoError(t, replica.Close())
+		}()
+
+		waitForLeadership(t, replica, waitTimeout)
+
+		raftEnabledStorage := replica.raftEnabledStorage
+		require.NotNil(t, raftEnabledStorage, "storage should be a RaftEnabledStorage")
+
+		routingTable := raftEnabledStorage.GetRoutingTable()
+		partitionKey := replica.partitionKey
+
+		// Create second node for learner
+		replicaTwo, socketPathTwo, srvTwo := createTestNode(t, ctx, 3, partitionID, raftCfg, metrics)
+		replicaTwoAddress := "unix://" + socketPathTwo
+		defer func() {
+			srvTwo.Stop()
+			require.NoError(t, replicaTwo.Close())
+		}()
+
+		registryTwo := replicaTwo.raftEnabledStorage.GetReplicaRegistry()
+		registryTwo.RegisterReplica(partitionKey, replicaTwo)
+
+		routingTableTwo := replicaTwo.raftEnabledStorage.GetRoutingTable()
+		err := routingTableTwo.UpsertEntry(RoutingTableEntry{
+			Replicas: []*gitalypb.ReplicaID{
+				{
+					PartitionKey: partitionKey,
+					Type:         gitalypb.ReplicaID_REPLICA_TYPE_VOTER,
+					MemberId:     1,
+					Metadata: &gitalypb.ReplicaID_Metadata{
+						Address: replicaAddress,
+					},
+				},
+			},
+			Term:  1,
+			Index: 2,
+		})
+
+		require.NoError(t, err)
+		destination := "default"
+
+		err = replica.AddLearner(ctx, replicaTwoAddress, destination)
+		require.NoError(t, err, "adding learner should succeed when leader")
+
+		// Verify learner was added with correct type
+		require.Eventually(t, func() bool {
+			entry, err := routingTable.GetEntry(partitionKey)
+			if err != nil {
+				return false
+			}
+			return slices.ContainsFunc(entry.Replicas, func(r *gitalypb.ReplicaID) bool {
+				return r.GetMetadata().GetAddress() == replicaTwoAddress &&
+					r.GetType() == gitalypb.ReplicaID_REPLICA_TYPE_LEARNER
+			})
+		}, waitTimeout, 5*time.Millisecond, "routing table should be updated with learner")
+
+		// Verify learner has RelativePath in metadata
+		entry, err := routingTable.GetEntry(partitionKey)
+		require.NoError(t, err)
+
+		learnerIdx := slices.IndexFunc(entry.Replicas, func(r *gitalypb.ReplicaID) bool {
+			return r.GetType() == gitalypb.ReplicaID_REPLICA_TYPE_LEARNER
+		})
+		require.NotEqual(t, -1, learnerIdx, "learner should be in routing table")
+
+		learnerReplica := entry.Replicas[learnerIdx]
+		require.NotNil(t, learnerReplica.GetMetadata(), "learner should have metadata")
+		require.NotEmpty(t, learnerReplica.GetMetadata().GetAddress(), "learner should have Address in metadata")
+		require.Equal(t, replica.relativePath, learnerReplica.GetMetadata().GetAddress(), "learner Address should match leader's")
+
+		drainNotificationQueues(t, replica, replicaTwo)
+
+		testhelper.RequirePromMetrics(t, metrics, `
+			# HELP gitaly_raft_membership_changes_total Counter of Raft membership changes by type
+			# TYPE gitaly_raft_membership_changes_total counter
+			gitaly_raft_membership_changes_total{change_type="add_learner"} 1
+		`,
+			"gitaly_raft_membership_changes_total",
+		)
+	})
+
+	t.Run("fails when node is not leader", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testhelper.Context(t)
+		raftCfg := raftConfigsForTest(t)
+		metrics := NewMetrics()
+		partitionID := storage.PartitionID(1)
+
+		replica, _, srv := createTestNode(t, ctx, 1, partitionID, raftCfg, metrics)
+		defer func() {
+			srv.Stop()
+			require.NoError(t, replica.Close())
+		}()
+
+		// Set a random leader ID to simulate a non-leader
+		replica.leadership.SetLeader(999, false)
+
+		err := replica.AddLearner(ctx, "gitaly-node-2:8075", storageName)
+		require.EqualError(t, err, "replica is not the leader", "adding learner should fail when not leader")
+
+		testhelper.RequirePromMetrics(t, metrics, `
+			# HELP gitaly_raft_membership_errors_total Counter of Raft membership operation errors
+			# TYPE gitaly_raft_membership_errors_total counter
+			gitaly_raft_membership_errors_total{change_type="add_learner",reason="not_leader"} 1
+		`)
+	})
+}
