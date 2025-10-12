@@ -18,6 +18,7 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
@@ -450,6 +451,75 @@ func (mgr *Manager) logDryRunStatistics(ctx context.Context, stats RepositorySta
 			"has_logs_directory":            stats.HasLogsDirectory,
 		},
 	}).InfoContext(ctx, "collected dry-run snapshot statistics")
+}
+
+// PendUpperLayer link an upper layer to <storage root>+"stacked-overlayfs"+/relativepath/appendedLSN/pending/
+func (mgr *Manager) PendUpperLayer(upperLayerPath, originalRelativePath string, lsn storage.LSN) error {
+	if mgr.driver.Name() == "stacked-overlayfs" {
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "pending")
+		if err := os.MkdirAll(pendingUpperLayerPath, mode.Directory); err != nil {
+			return fmt.Errorf("create pending upper layer layer directory: %w", err)
+		}
+		if err := filepath.Walk(upperLayerPath, func(path string, info fs.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			relativePath, err := filepath.Rel(upperLayerPath, path)
+			if err != nil {
+				return fmt.Errorf("pending layer link: %w", err)
+			}
+			targetPath := filepath.Join(pendingUpperLayerPath, relativePath)
+			if info.IsDir() {
+				if err := os.MkdirAll(targetPath, mode.Directory); err != nil {
+					return err
+				}
+				return nil
+			}
+			if err := os.Link(path, targetPath); err != nil {
+				return err
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("pending layer: %w", err)
+		}
+	}
+	return nil
+}
+
+// SealUpperLayer seals an overlayfs pending upper layer
+func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN) error {
+	if mgr.driver.Name() == "stacked-overlayfs" {
+		// seal layer
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "pending")
+		if _, err := os.Stat(pendingUpperLayerPath); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				// If the pending dir doesn't exist, it can be a repo creation
+				return nil
+			}
+			return fmt.Errorf("check pending upper layer: %w", err)
+		}
+		sealedUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "sealed")
+		if err := os.MkdirAll(filepath.Dir(sealedUpperLayerPath), mode.Directory); err != nil {
+			return fmt.Errorf("create sealed layer directory: %w", err)
+		}
+
+		if err := os.Rename(pendingUpperLayerPath, sealedUpperLayerPath); err != nil {
+			return fmt.Errorf("seal upper layer: %w", err)
+		}
+
+		fd, err := os.Open(filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String()))
+		if err != nil {
+			return fmt.Errorf("open stacked overlayfs: %w", err)
+		}
+		defer fd.Close()
+
+		err = fd.Sync() // Force journal commit NOW
+		if err != nil {
+			return fmt.Errorf("sync stacked overlayfs: %w", err)
+		}
+		mgr.logger.Info(fmt.Sprintf("sealed upper layer: %s, %s", originalRelativePath, lsn.String()))
+	}
+	return nil
 }
 
 // WalkPathForStats walks a repository path and counts files and directories
