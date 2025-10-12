@@ -91,7 +91,7 @@ func TestOverlayFSDriver_Registration(t *testing.T) {
 	drivers := GetRegisteredDrivers()
 	require.Contains(t, drivers, "overlayfs")
 
-	driver, err := NewDriver("overlayfs")
+	driver, err := NewDriver("overlayfs", "")
 	if runtime.GOOS != "linux" {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "overlayfs driver requires Linux")

@@ -45,21 +45,21 @@ type Driver interface {
 }
 
 // driverRegistry holds all registered snapshot drivers.
-var driverRegistry = make(map[string]func() Driver)
+var driverRegistry = make(map[string]func(string) Driver)
 
 // RegisterDriver registers a snapshot driver with the given name.
-func RegisterDriver(name string, factory func() Driver) {
+func RegisterDriver(name string, factory func(string) Driver) {
 	driverRegistry[name] = factory
 }
 
 // NewDriver creates a new driver instance by name and performs compatibility checks.
-func NewDriver(name string) (Driver, error) {
+func NewDriver(name string, storageRoot string) (Driver, error) {
 	factory, exists := driverRegistry[name]
 	if !exists {
 		return nil, fmt.Errorf("unknown snapshot driver: %q", name)
 	}
 
-	driver := factory()
+	driver := factory(storageRoot)
 	if err := driver.CheckCompatibility(); err != nil {
 		return nil, fmt.Errorf("driver %q compatibility check failed: %w", name, err)
 	}
@@ -78,7 +78,7 @@ func GetRegisteredDrivers() []string {
 
 func init() {
 	// Register the deepclone driver as the default
-	RegisterDriver("deepclone", func() Driver {
+	RegisterDriver("deepclone", func(string) Driver {
 		return &DeepCloneDriver{}
 	})
 }

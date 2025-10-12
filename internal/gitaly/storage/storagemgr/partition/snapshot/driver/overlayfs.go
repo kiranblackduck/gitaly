@@ -139,5 +139,5 @@ func (d *OverlayFSDriver) PathForStageFile(snapshotDirectory string) string {
 }
 
 func init() {
-	RegisterDriver("overlayfs", func() Driver { return &OverlayFSDriver{} })
+	RegisterDriver("overlayfs", func(string) Driver { return &OverlayFSDriver{} })
 }
