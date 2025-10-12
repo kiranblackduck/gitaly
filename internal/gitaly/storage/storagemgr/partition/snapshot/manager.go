@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime/trace"
 	"slices"
@@ -367,4 +369,50 @@ func (mgr *Manager) key(relativePaths []string) string {
 	// not change the key.
 	slices.Sort(relativePaths)
 	return strings.Join(relativePaths, ",")
+}
+
+// PendUpperLayer link an upper layer to <storage root>+"stacked-overlayfs"+/relativepath/pending/appendedLSN
+func (mgr *Manager) PendUpperLayer(upperLayerPath, originalRelativePath string, lsn storage.LSN) error {
+	if mgr.driver.Name() == "stacked-overlayfs" {
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "pending", lsn.String())
+		if err := os.MkdirAll(pendingUpperLayerPath, 0755); err != nil {
+			return fmt.Errorf("create pending upper layer layer directory: %w", err)
+		}
+		if err := filepath.Walk(upperLayerPath, func(path string, info fs.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			relativePath, err := filepath.Rel(upperLayerPath, path)
+			if err != nil {
+				return fmt.Errorf("pending layer link: %w", err)
+			}
+			targetPath := filepath.Join(pendingUpperLayerPath, relativePath)
+			if info.IsDir() {
+				if err := os.MkdirAll(targetPath, 0755); err != nil {
+					return err
+				}
+				return nil
+			}
+			if err := os.Link(path, targetPath); err != nil {
+				return err
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("pending layer: %w", err)
+		}
+	}
+	return nil
+}
+
+// SealUpperLayer seals an overlayfs pending upper layer
+func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN) error {
+	if mgr.driver.Name() == "stacked-overlayfs" {
+		// seal layer
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "pending", lsn.String())
+		sealedUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "sealed", lsn.String())
+		if err := os.Rename(pendingUpperLayerPath, sealedUpperLayerPath); err != nil {
+			return fmt.Errorf("seal upper layer: %w", err)
+		}
+	}
+	return nil
 }

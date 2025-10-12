@@ -56,6 +56,9 @@ func (s *snapshot) RelativePath(relativePath string) string {
 // PathForStageFile returns the path for a staged file within the snapshot.
 func (s *snapshot) PathForStageFile(path string) string {
 	for snapshotPath := range s.paths {
+		if s.driver.Name() == "stacked-overlayfs" {
+			return s.driver.PathForStageFile(snapshotPath)
+		}
 		if strings.HasPrefix(path, snapshotPath) {
 			rewrittenPrefix := s.driver.PathForStageFile(snapshotPath)
 			return filepath.Join(rewrittenPrefix, strings.TrimPrefix(path, snapshotPath))

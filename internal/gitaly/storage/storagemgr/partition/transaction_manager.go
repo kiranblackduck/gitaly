@@ -1870,7 +1870,9 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 		}
 
 		mgr.testHooks.beforeAppendLogEntry(mgr.logManager.AppendedLSN() + 1)
-		if err := mgr.appendLogEntry(ctx, transaction.objectDependencies, transaction.manifest, transaction.walFilesPath()); err != nil {
+
+		if err := mgr.appendLogEntry(ctx, transaction.objectDependencies, transaction.manifest, transaction.walFilesPath(),
+			transaction.snapshot.PathForStageFile("place_holder_overlayfs")); err != nil {
 			return commitResult{error: fmt.Errorf("append log entry: %w", err)}
 		}
 
@@ -2135,7 +2137,7 @@ func packFilePath(walFiles string) string {
 
 // appendLogEntry appends a log entry of a transaction to the write-ahead log. After the log entry is appended to WAL,
 // the corresponding snapshot lock and in-memory reference for the latest appended LSN is created.
-func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDependencies map[git.ObjectID]struct{}, logEntry *gitalypb.LogEntry, logEntryPath string) error {
+func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDependencies map[git.ObjectID]struct{}, logEntry *gitalypb.LogEntry, logEntryPath string, stagedFileDir string) error {
 	defer trace.StartRegion(ctx, "appendLogEntry").End()
 
 	// After this latch block, the transaction is committed and all subsequent transactions
@@ -2143,6 +2145,10 @@ func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDepende
 	appendedLSN, err := mgr.logManager.AppendLogEntry(logEntryPath)
 	if err != nil {
 		return fmt.Errorf("append log entry: %w", err)
+	}
+
+	if err := mgr.snapshotManager.PendUpperLayer(stagedFileDir, logEntry.RelativePath, appendedLSN); err != nil {
+		return fmt.Errorf("pending upper layer: %w", err)
 	}
 
 	mgr.mutex.Lock()
@@ -2199,7 +2205,10 @@ func (mgr *TransactionManager) applyLogEntry(ctx context.Context, lsn storage.LS
 		return fmt.Errorf("set applied LSN: %w", err)
 	}
 	mgr.snapshotManager.SetLSN(lsn)
-
+	// seal layer
+	if err := mgr.snapshotManager.SealUpperLayer(manifest.RelativePath, lsn); err != nil {
+		return fmt.Errorf("seal upper layer with LSN %s: %w", lsn.String(), err)
+	}
 	// Notify the transactions waiting for this log entry to be applied prior to take their
 	// snapshot.
 	mgr.mutex.Lock()
