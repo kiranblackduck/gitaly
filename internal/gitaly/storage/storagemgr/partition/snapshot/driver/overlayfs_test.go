@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
-	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/testhelper"
 )
 
 func TestOverlayFSDriver_Name(t *testing.T) {
@@ -88,10 +88,11 @@ func TestOverlayFSDriver_CreateDirectorySnapshot(t *testing.T) {
 }
 
 func TestOverlayFSDriver_Registration(t *testing.T) {
+	logger := testhelper.NewLogger(t)
 	drivers := GetRegisteredDrivers()
 	require.Contains(t, drivers, "overlayfs")
 
-	driver, err := NewDriver("overlayfs")
+	driver, err := NewDriver("overlayfs", "", logger)
 	if runtime.GOOS != "linux" {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "overlayfs driver requires Linux")
