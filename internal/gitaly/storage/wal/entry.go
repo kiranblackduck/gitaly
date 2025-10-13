@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 
@@ -26,6 +27,38 @@ type Entry struct {
 func newIrregularFileStagedError(mode fs.FileMode) error {
 	return structerr.NewInvalidArgument("irregular file staged").WithMetadata("mode", mode.String())
 }
+func copyWithReflink(src, dst string) error {
+    // Get source info
+    srcInfo, err := os.Stat(src)
+    if err != nil {
+        return err
+    }
+    
+    // If source is a directory, copy its contents
+    if srcInfo.IsDir() {
+        // Create destination if it doesn't exist
+        err = os.MkdirAll(dst, srcInfo.Mode())
+        if err != nil {
+            return err
+        }
+        
+        cmd := exec.Command("cp", "--reflink=auto", "-a", src+"/.", dst)
+        output, err := cmd.CombinedOutput()
+        if err != nil {
+            return fmt.Errorf("copy failed: %v, output: %s", err, output)
+        }
+    } else {
+        // Single file copy
+        cmd := exec.Command("cp", "--reflink=auto", "-a", src, dst)
+        output, err := cmd.CombinedOutput()
+        if err != nil {
+            return fmt.Errorf("copy failed: %v, output: %s", err, output)
+        }
+    }
+    
+    return os.RemoveAll(src)
+}
+
 
 // NewEntry returns a new Entry that can be used to construct a write-ahead
 // log entry.
@@ -76,8 +109,9 @@ func (e *Entry) stageFile(path string) (string, error) {
 	// The file names within the log entry are not important as the manifest records the
 	// actual name the file will be linked as.
 	fileName := strconv.FormatUint(e.fileIDSequence, 36)
-	if err := os.Symlink(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
-		return "", fmt.Errorf("link: %w", err)
+	dstPath := filepath.Join(e.stateDirectory, fileName)
+	if err := copyWithReflink(path, dstPath); err != nil {
+		return "", fmt.Errorf("copy: %w", err)
 	}
 
 	return fileName, nil

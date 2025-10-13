@@ -193,7 +193,7 @@ func SetCustomHooks(
 
 	// If the `custom_hooks` directory exists in the repository, move the
 	// current hooks to `previous_hooks` in the temporary directory.
-	if err := os.Rename(repoHooksPath, prevHooksPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := copyWithReflink(repoHooksPath, prevHooksPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("moving current hooks to temp: %w", err)
 	}
 
@@ -323,12 +323,36 @@ func voteCustomHooks(
 }
 
 
+
+
 func copyWithReflink(src, dst string) error {
-    cmd := exec.Command("cp", "--reflink=always", "-ax", src, dst)
-    output, err := cmd.CombinedOutput()
+    // Get source info
+    srcInfo, err := os.Stat(src)
     if err != nil {
-        return fmt.Errorf("copy failed: %v, output: %s", err, output)
+        return err
     }
-     // Remove the source (like rename would do)
+    
+    // If source is a directory, copy its contents
+    if srcInfo.IsDir() {
+        // Create destination if it doesn't exist
+        err = os.MkdirAll(dst, srcInfo.Mode())
+        if err != nil {
+            return err
+        }
+        
+        cmd := exec.Command("cp", "--reflink=auto", "-a", src+"/.", dst)
+        output, err := cmd.CombinedOutput()
+        if err != nil {
+            return fmt.Errorf("copy failed: %v, output: %s", err, output)
+        }
+    } else {
+        // Single file copy
+        cmd := exec.Command("cp", "--reflink=auto", "-a", src, dst)
+        output, err := cmd.CombinedOutput()
+        if err != nil {
+            return fmt.Errorf("copy failed: %v, output: %s", err, output)
+        }
+    }
+    
     return os.RemoveAll(src)
 }

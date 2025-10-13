@@ -66,7 +66,7 @@ func New(logger log.Logger, locator storage.Locator, gitCmdFactory gitcmd.Comman
 			detectObjectHashOnce.Do(func() {
 				path, err := locator.GetRepoPath(ctx, repo)
 				if err != nil {
-					objectHashErr = fmt.Errorf("get repo path: %w", err)
+					objectHashErr = fmt.Errorf("get repo path %s: %w", repo.GetRelativePath(),  err)
 					return
 				}
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -65,8 +66,8 @@ func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePat
 
 	preImagePackedRefsPath := filepath.Join(tmpDir, "packed-refs")
 	postImagePackedRefsPath := filepath.Join(repoRoot, "packed-refs")
-	if err := os.Link(postImagePackedRefsPath, preImagePackedRefsPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("record pre-image packed-refs: %w", err)
+	if err := os.Symlink(postImagePackedRefsPath, preImagePackedRefsPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("btrfs link record pre-image packed-refs: %w", err)
 	}
 
 	return &ReferenceRecorder{
@@ -283,4 +284,21 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	}
 
 	return nil
+}
+
+func btrfsLink(src, dst string) error {
+    // Try hard link first
+    err := os.Link(src, dst)
+    if err == nil {
+        return nil
+    }
+    
+    // For Btrfs, use reflink copy
+    // This is the Btrfs equivalent of hard linking
+    cmd := exec.Command("cp", "--reflink=always", "--sparse=auto", src, dst)
+    output, err := cmd.CombinedOutput()
+    if err != nil {
+        return fmt.Errorf("btrfs link failed: %v, output: %s", err, output)
+    }
+    return nil
 }
