@@ -80,49 +80,49 @@ func (s *snapshot) RelativePath(relativePath string) string {
 
 // Closes removes the snapshot.
 func (s *snapshot) Close() error {
-    var errs []error
+	var errs []error
 
-    // If this was a read-only snapshot, we need to restore write permissions
-    // before we can delete anything
-    if s.readOnly {
-        // First, make all btrfs subvolumes writable
-        for _, repoPath := range s.repositoryPaths {
-            // Make the subvolume writable
-            _ = setBtrfsReadOnly(context.Background(), repoPath, false)
-            
-            // Restore write permissions to directories inside the subvolume
-            // so we can delete files
-            _ = storage.SetDirectoryMode(repoPath, mode.Directory)
-        }
-        
-        // Restore write permissions to parent directories
-        _ = os.Chmod(s.root, mode.Directory)
-        for _, repoPath := range s.repositoryPaths {
-            dir := filepath.Dir(repoPath)
-            for dir != s.root && dir != "." && dir != "/" {
-                _ = os.Chmod(dir, mode.Directory)
-                dir = filepath.Dir(dir)
-            }
-        }
-    }
+	// If this was a read-only snapshot, we need to restore write permissions
+	// before we can delete anything
+	if s.readOnly {
+		// First, make all btrfs subvolumes writable
+		for _, repoPath := range s.repositoryPaths {
+			// Make the subvolume writable
+			_ = setBtrfsReadOnly(context.Background(), repoPath, false)
 
-    // Now delete individual repository subvolumes
-    for _, repoPath := range s.repositoryPaths {
-        if err := deleteBtrfsSnapshot(context.Background(), repoPath, false); err != nil {
-            errs = append(errs, fmt.Errorf("delete repository snapshot %s: %w", repoPath, err))
-        }
-    }
+			// Restore write permissions to directories inside the subvolume
+			// so we can delete files
+			_ = storage.SetDirectoryMode(repoPath, mode.Directory)
+		}
 
-    // Finally delete the root
-    if err := os.RemoveAll(s.root); err != nil {
-        errs = append(errs, fmt.Errorf("delete snapshot root %s: %w", s.root, err))
-    }
-    
-    if len(errs) > 0 {
-        return errors.Join(errs...)
-    }
+		// Restore write permissions to parent directories
+		_ = os.Chmod(s.root, mode.Directory)
+		for _, repoPath := range s.repositoryPaths {
+			dir := filepath.Dir(repoPath)
+			for dir != s.root && dir != "." && dir != "/" {
+				_ = os.Chmod(dir, mode.Directory)
+				dir = filepath.Dir(dir)
+			}
+		}
+	}
 
-    return nil
+	// Now delete individual repository subvolumes
+	for _, repoPath := range s.repositoryPaths {
+		if err := deleteBtrfsSnapshot(context.Background(), repoPath, false); err != nil {
+			errs = append(errs, fmt.Errorf("delete repository snapshot %s: %w", repoPath, err))
+		}
+	}
+
+	// Finally delete the root
+	if err := os.RemoveAll(s.root); err != nil {
+		errs = append(errs, fmt.Errorf("delete snapshot root %s: %w", s.root, err))
+	}
+
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
+	return nil
 }
 
 // newSnapshot creates a new file system snapshot of the given root directory. The snapshot is created by:
@@ -132,64 +132,64 @@ func (s *snapshot) Close() error {
 // snapshotRoot must be a subdirectory within storageRoot. The prefix of the snapshot within the root file system
 // can be retrieved by calling Prefix.
 func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string, snapshotFilter Filter, readOnly bool) (_ *snapshot, returnedErr error) {
-    began := time.Now()
+	began := time.Now()
 
-    snapshotPrefix, err := filepath.Rel(storageRoot, snapshotRoot)
-    if err != nil {
-        return nil, fmt.Errorf("rel snapshot prefix: %w", err)
-    }
+	snapshotPrefix, err := filepath.Rel(storageRoot, snapshotRoot)
+	if err != nil {
+		return nil, fmt.Errorf("rel snapshot prefix: %w", err)
+	}
 
-    s := &snapshot{
-        root:     snapshotRoot,
-        prefix:   snapshotPrefix,
-        readOnly: readOnly,
-    }
+	s := &snapshot{
+		root:     snapshotRoot,
+		prefix:   snapshotPrefix,
+		readOnly: readOnly,
+	}
 
-    defer func() {
-        if returnedErr != nil {
-            if err := s.Close(); err != nil {
-                returnedErr = errors.Join(returnedErr, fmt.Errorf("close: %w", err))
-            }
-        }
-    }()
+	defer func() {
+		if returnedErr != nil {
+			if err := s.Close(); err != nil {
+				returnedErr = errors.Join(returnedErr, fmt.Errorf("close: %w", err))
+			}
+		}
+	}()
 
-    // Create the snapshot root directory
-    s.stats.directoryCount++
-    if err := os.Mkdir(snapshotRoot, mode.Directory); err != nil {
-        return nil, fmt.Errorf("mkdir snapshot root: %w", err)
-    }
+	// Create the snapshot root directory
+	s.stats.directoryCount++
+	if err := os.Mkdir(snapshotRoot, mode.Directory); err != nil {
+		return nil, fmt.Errorf("mkdir snapshot root: %w", err)
+	}
 
-    // Create all repository snapshots (they handle their own read-only conversion internally)
-    if err := createRepositorySnapshots(ctx, storageRoot, snapshotRoot, relativePaths, snapshotFilter, readOnly, s, &s.stats); err != nil {
-        return nil, fmt.Errorf("create repository snapshots: %w", err)
-    }
+	// Create all repository snapshots (they handle their own read-only conversion internally)
+	if err := createRepositorySnapshots(ctx, storageRoot, snapshotRoot, relativePaths, snapshotFilter, readOnly, s, &s.stats); err != nil {
+		return nil, fmt.Errorf("create repository snapshots: %w", err)
+	}
 
-    // For read-only snapshots, set permissions on parent directories only
-    // The subvolumes have already been handled in createBtrfsSnapshotAndFilter
-    if readOnly {
-        // Set the root directory permission
-        if err := os.Chmod(snapshotRoot, ModeReadOnlyDirectory); err != nil {
-            return nil, fmt.Errorf("chmod snapshot root: %w", err)
-        }
+	// For read-only snapshots, set permissions on parent directories only
+	// The subvolumes have already been handled in createBtrfsSnapshotAndFilter
+	if readOnly {
+		// Set the root directory permission
+		if err := os.Chmod(snapshotRoot, ModeReadOnlyDirectory); err != nil {
+			return nil, fmt.Errorf("chmod snapshot root: %w", err)
+		}
 
-        // Set permissions on intermediate directories (between root and subvolumes)
-        // These are the directories created by createParentDirectories
-        for _, repoPath := range s.repositoryPaths {
-            // Walk up from each repository to the root, setting directory permissions
-            dir := filepath.Dir(repoPath)
-            for dir != snapshotRoot && dir != "." && dir != "/" {
-                if err := os.Chmod(dir, ModeReadOnlyDirectory); err != nil {
-                    // Ignore errors - directory might have already been processed
-                    // from another repository path
-                    _ = err
-                }
-                dir = filepath.Dir(dir)
-            }
-        }
-    }
+		// Set permissions on intermediate directories (between root and subvolumes)
+		// These are the directories created by createParentDirectories
+		for _, repoPath := range s.repositoryPaths {
+			// Walk up from each repository to the root, setting directory permissions
+			dir := filepath.Dir(repoPath)
+			for dir != snapshotRoot && dir != "." && dir != "/" {
+				if err := os.Chmod(dir, ModeReadOnlyDirectory); err != nil {
+					// Ignore errors - directory might have already been processed
+					// from another repository path
+					_ = err
+				}
+				dir = filepath.Dir(dir)
+			}
+		}
+	}
 
-    s.stats.creationDuration = time.Since(began)
-    return s, nil
+	s.stats.creationDuration = time.Since(began)
+	return s, nil
 }
 
 // setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
@@ -200,9 +200,6 @@ func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
 func (s *snapshot) setParentDirectoryMode(mode fs.FileMode) error {
 	return storage.SetDirectoryMode(filepath.Dir(s.root), mode)
 }
-
-
-
 
 // createRepositorySnapshots creates btrfs snapshots of all repositories at the given relative paths
 // and their alternates, then applies filtering to remove unwanted files.
@@ -364,13 +361,13 @@ func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, re
 // convertToSubvolume converts a regular directory to a btrfs subvolume in place.
 func convertToSubvolume(ctx context.Context, path string) error {
 	tempPath := path + ".subvol-temp"
-	
+
 	// Create new subvolume with temporary name
 	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "create", tempPath)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("create subvolume: %w, output: %s", err, string(output))
 	}
-	
+
 	// Copy contents from old directory to new subvolume
 	cmd = exec.CommandContext(ctx, "cp", "-a", path+"/.", tempPath+"/")
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -378,19 +375,19 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		_ = deleteBtrfsSnapshot(ctx, tempPath, false)
 		return fmt.Errorf("copy contents: %w, output: %s", err, string(output))
 	}
-	
+
 	// Remove old directory
 	if err := os.RemoveAll(path); err != nil {
 		// Clean up the temp subvolume if removal fails
 		_ = deleteBtrfsSnapshot(ctx, tempPath, false)
 		return fmt.Errorf("remove old directory: %w", err)
 	}
-	
+
 	// Rename subvolume to original path
 	if err := os.Rename(tempPath, path); err != nil {
 		return fmt.Errorf("rename subvolume: %w", err)
 	}
-	
+
 	return nil
 }
 
@@ -407,32 +404,32 @@ func isBtrfsSubvolume(ctx context.Context, path string) (bool, error) {
 
 // createBtrfsSnapshotAndFilter creates a btrfs snapshot and applies filtering.
 func createBtrfsSnapshotAndFilter(ctx context.Context, originalPath, snapshotPath string,
-    snapshotFilter Filter, readOnly bool, stats *snapshotStatistics,
+	snapshotFilter Filter, readOnly bool, stats *snapshotStatistics,
 ) error {
-    // Create btrfs snapshot - always create as writable initially
-    if err := createBtrfsSnapshot(ctx, originalPath, snapshotPath, false); err != nil {
-        return fmt.Errorf("create btrfs snapshot: %w", err)
-    }
+	// Create btrfs snapshot - always create as writable initially
+	if err := createBtrfsSnapshot(ctx, originalPath, snapshotPath, false); err != nil {
+		return fmt.Errorf("create btrfs snapshot: %w", err)
+	}
 
-    // Apply the filter by removing unwanted files/directories from the snapshot
-    if err := applyFilterToSnapshot(ctx, snapshotPath, snapshotFilter, stats); err != nil {
-        return fmt.Errorf("apply filter to snapshot: %w", err)
-    }
+	// Apply the filter by removing unwanted files/directories from the snapshot
+	if err := applyFilterToSnapshot(ctx, snapshotPath, snapshotFilter, stats); err != nil {
+		return fmt.Errorf("apply filter to snapshot: %w", err)
+	}
 
-    // If we're making a read-only snapshot, set directory permissions BEFORE making it read-only
-    if readOnly {
-        // Set all directories within this subvolume to read-only permissions
-        if err := storage.SetDirectoryMode(snapshotPath, ModeReadOnlyDirectory); err != nil {
-            return fmt.Errorf("set directory mode: %w", err)
-        }
+	// If we're making a read-only snapshot, set directory permissions BEFORE making it read-only
+	if readOnly {
+		// Set all directories within this subvolume to read-only permissions
+		if err := storage.SetDirectoryMode(snapshotPath, ModeReadOnlyDirectory); err != nil {
+			return fmt.Errorf("set directory mode: %w", err)
+		}
 
-        // NOW make the btrfs subvolume read-only
-        if err := setBtrfsReadOnly(ctx, snapshotPath, true); err != nil {
-            return fmt.Errorf("make snapshot read-only: %w", err)
-        }
-    }
+		// NOW make the btrfs subvolume read-only
+		if err := setBtrfsReadOnly(ctx, snapshotPath, true); err != nil {
+			return fmt.Errorf("make snapshot read-only: %w", err)
+		}
+	}
 
-    return nil
+	return nil
 }
 
 // createBtrfsSnapshot creates a btrfs subvolume snapshot from source to destination.
@@ -440,14 +437,14 @@ func createBtrfsSnapshotAndFilter(ctx context.Context, originalPath, snapshotPat
 func createBtrfsSnapshot(ctx context.Context, source, destination string, readOnly bool) error {
 	// Build the btrfs subvolume snapshot command
 	args := []string{"subvolume", "snapshot"}
-	
+
 	// Add read-only flag if requested
 	if readOnly {
 		args = append(args, "-r")
 	}
-	
+
 	args = append(args, source, destination)
-	
+
 	cmd := exec.CommandContext(ctx, "btrfs", args...)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -465,7 +462,7 @@ func setBtrfsReadOnly(ctx context.Context, path string, readOnly bool) error {
 	}
 
 	cmd := exec.CommandContext(ctx, "btrfs", "property", "set", "-ts", path, "ro", value)
-	
+
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("btrfs property set ro=%s failed: %w for path: %s, output: %s", value, err, path, string(output))
 	}
@@ -531,34 +528,34 @@ func applyFilterToSnapshot(ctx context.Context, snapshotPath string, matcher Fil
 // deleteBtrfsSnapshot deletes a btrfs subvolume snapshot.
 // If the snapshot is read-only, it first changes it to read-write before deletion.
 func deleteBtrfsSnapshot(ctx context.Context, snapshotPath string, wasReadOnly bool) error {
-    // Check if the snapshot exists
-    if _, err := os.Stat(snapshotPath); err != nil {
-        if errors.Is(err, fs.ErrNotExist) {
-            return nil
-        }
-        return fmt.Errorf("stat snapshot: %w", err)
-    }
+	// Check if the snapshot exists
+	if _, err := os.Stat(snapshotPath); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("stat snapshot: %w", err)
+	}
 
-    // If it was a read-only snapshot, ensure it's writable before deletion
-    if wasReadOnly {
-        // Try to make it writable (ignore errors - it might not be a subvolume)
-        _ = setBtrfsReadOnly(ctx, snapshotPath, false)
-        
-        // Also restore directory write permissions
-        _ = storage.SetDirectoryMode(snapshotPath, mode.Directory)
-    }
+	// If it was a read-only snapshot, ensure it's writable before deletion
+	if wasReadOnly {
+		// Try to make it writable (ignore errors - it might not be a subvolume)
+		_ = setBtrfsReadOnly(ctx, snapshotPath, false)
 
-    // Try to delete as a btrfs subvolume first
-    cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "delete", snapshotPath)
-    if err := cmd.Run(); err == nil {
-        // Successfully deleted as a subvolume
-        return nil
-    }
+		// Also restore directory write permissions
+		_ = storage.SetDirectoryMode(snapshotPath, mode.Directory)
+	}
 
-    // If that failed, try regular removal
-    if err := os.RemoveAll(snapshotPath); err != nil {
-        return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
-    }
+	// Try to delete as a btrfs subvolume first
+	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "delete", snapshotPath)
+	if err := cmd.Run(); err == nil {
+		// Successfully deleted as a subvolume
+		return nil
+	}
 
-    return nil
+	// If that failed, try regular removal
+	if err := os.RemoveAll(snapshotPath); err != nil {
+		return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
+	}
+
+	return nil
 }

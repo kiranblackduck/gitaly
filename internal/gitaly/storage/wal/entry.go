@@ -76,7 +76,7 @@ func (e *Entry) stageFile(path string) (string, error) {
 	// The file names within the log entry are not important as the manifest records the
 	// actual name the file will be linked as.
 	fileName := strconv.FormatUint(e.fileIDSequence, 36)
-	if err := os.Link(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
+	if err := os.Symlink(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
 		return "", fmt.Errorf("link: %w", err)
 	}
 

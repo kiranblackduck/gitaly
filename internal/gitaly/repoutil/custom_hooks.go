@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -209,7 +210,7 @@ func SetCustomHooks(
 	}
 
 	// Move `custom_hooks` from the temporary directory to the repository.
-	if err := os.Rename(tempHooksPath, repoHooksPath); err != nil {
+	if err := copyWithReflink(tempHooksPath, repoHooksPath); err != nil {
 		return fmt.Errorf("moving new hooks to repo: %w", err)
 	}
 
@@ -319,4 +320,15 @@ func voteCustomHooks(
 	}
 
 	return nil
+}
+
+
+func copyWithReflink(src, dst string) error {
+    cmd := exec.Command("cp", "--reflink=always", "-ax", src, dst)
+    output, err := cmd.CombinedOutput()
+    if err != nil {
+        return fmt.Errorf("copy failed: %v, output: %s", err, output)
+    }
+     // Remove the source (like rename would do)
+    return os.RemoveAll(src)
 }

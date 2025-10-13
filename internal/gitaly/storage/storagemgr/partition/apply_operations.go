@@ -34,11 +34,11 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			}
 
 			destinationPath := string(op.GetDestinationPath())
-			if err := os.Link(
+			if err := os.Symlink(
 				filepath.Join(basePath, string(op.GetSourcePath())),
 				filepath.Join(storageRoot, destinationPath),
 			); err != nil && !errors.Is(err, fs.ErrExist) {
-				return fmt.Errorf("link: %w", err)
+				return fmt.Errorf("symlink: %w", err)
 			}
 
 			// Sync the parent directory of the newly created directory entry.
