@@ -24,3 +24,10 @@ func (id *PartitionID) UnmarshalBinary(data []byte) {
 func (id PartitionID) String() string {
 	return strconv.FormatUint(uint64(id), 10)
 }
+
+// AtoPartitionID converts a string to a PartitionID
+func AtoPartitionID(str string) (PartitionID, error) {
+	num, err := strconv.ParseInt(str, 10, 64)
+
+	return PartitionID(num), err
+}

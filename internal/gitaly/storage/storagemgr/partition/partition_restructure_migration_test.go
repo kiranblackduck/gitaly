@@ -71,7 +71,8 @@ func TestPartitionRestructureMigration(t *testing.T) {
 			// Run the migration
 			require.NoError(t, migrator.partitionRestructureMigration())
 
-			_, expectedNewWalPath := pathForMigratedDir("testStorage", partitionsDir, tc.partitionID)
+			_, expectedNewWalPath, err := pathForMigratedDir("testStorage", partitionsDir, tc.partitionID)
+			require.NoError(t, err)
 			// Verify the directory structure exists if it should
 			if tc.numberOfFiles > 0 {
 				// Loop through each sequence directory based on numberOfFiles
@@ -102,25 +103,25 @@ func TestPartitionRestructureMigration(t *testing.T) {
 						"/59/94/12345/wal/0000000000000002":                      {Mode: mode.Directory},
 						"/59/94/12345/wal/0000000000000002/MANIFEST":             {Mode: mode.File, Content: content},
 						"/59/94/12345/wal/0000000000000002/RAFT":                 {Mode: mode.File, Content: content},
-						"/a8":                                                    {Mode: mode.Directory},
-						"/a8/42":                                                 {Mode: mode.Directory},
-						"/a8/42/testStorage_12345":                               {Mode: mode.Directory},
-						"/a8/42/testStorage_12345/wal":                           {Mode: mode.Directory},
-						"/a8/42/testStorage_12345/wal/0000000000000001":          {Mode: mode.Directory},
-						"/a8/42/testStorage_12345/wal/0000000000000001/RAFT":     {Mode: mode.File, Content: content},
-						"/a8/42/testStorage_12345/wal/0000000000000001/MANIFEST": {Mode: mode.File, Content: content},
-						"/a8/42/testStorage_12345/wal/0000000000000002":          {Mode: mode.Directory},
-						"/a8/42/testStorage_12345/wal/0000000000000002/RAFT":     {Mode: mode.File, Content: content},
-						"/a8/42/testStorage_12345/wal/0000000000000002/MANIFEST": {Mode: mode.File, Content: content},
+						"/53":                                                    {Mode: mode.Directory},
+						"/53/1a":                                                 {Mode: mode.Directory},
+						"/53/1a/testStorage_12345":                               {Mode: mode.Directory},
+						"/53/1a/testStorage_12345/wal":                           {Mode: mode.Directory},
+						"/53/1a/testStorage_12345/wal/0000000000000001":          {Mode: mode.Directory},
+						"/53/1a/testStorage_12345/wal/0000000000000001/RAFT":     {Mode: mode.File, Content: content},
+						"/53/1a/testStorage_12345/wal/0000000000000001/MANIFEST": {Mode: mode.File, Content: content},
+						"/53/1a/testStorage_12345/wal/0000000000000002":          {Mode: mode.Directory},
+						"/53/1a/testStorage_12345/wal/0000000000000002/RAFT":     {Mode: mode.File, Content: content},
+						"/53/1a/testStorage_12345/wal/0000000000000002/MANIFEST": {Mode: mode.File, Content: content},
 					})
 				}
 			} else {
 				testhelper.RequireDirectoryState(t, partitionsDir, "", testhelper.DirectoryState{
 					"/":                            {Mode: mode.Directory},
-					"/08":                          {Mode: mode.Directory},
-					"/08/10":                       {Mode: mode.Directory},
-					"/08/10/testStorage_99999":     {Mode: mode.Directory},
-					"/08/10/testStorage_99999/wal": {Mode: mode.Directory},
+					"/37":                          {Mode: mode.Directory},
+					"/37/3c":                       {Mode: mode.Directory},
+					"/37/3c/testStorage_99999":     {Mode: mode.Directory},
+					"/37/3c/testStorage_99999/wal": {Mode: mode.Directory},
 					"/fd":                          {Mode: mode.Directory},
 					"/fd/5f":                       {Mode: mode.Directory},
 					"/fd/5f/99999":                 {Mode: mode.Directory},
@@ -231,12 +232,12 @@ func TestCleanupOldPartitionStructure(t *testing.T) {
 		"/59/94/12345/wal":                       {Mode: mode.Directory},
 		"/59/94/12345/wal/0000000000000001":      {Mode: mode.Directory},
 		"/59/94/12345/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
-		"/a8":                                    {Mode: mode.Directory},
-		"/a8/42":                                 {Mode: mode.Directory},
-		"/a8/42/testStorage_12345":               {Mode: mode.Directory},
-		"/a8/42/testStorage_12345/wal":           {Mode: mode.Directory},
-		"/a8/42/testStorage_12345/wal/0000000000000001":      {Mode: mode.Directory},
-		"/a8/42/testStorage_12345/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
+		"/53":                                    {Mode: mode.Directory},
+		"/53/1a":                                 {Mode: mode.Directory},
+		"/53/1a/testStorage_12345":               {Mode: mode.Directory},
+		"/53/1a/testStorage_12345/wal":           {Mode: mode.Directory},
+		"/53/1a/testStorage_12345/wal/0000000000000001":      {Mode: mode.Directory},
+		"/53/1a/testStorage_12345/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
 	})
 
 	// Run the cleanup
@@ -247,12 +248,12 @@ func TestCleanupOldPartitionStructure(t *testing.T) {
 		"/":                            {Mode: mode.Directory},
 		"/59":                          {Mode: mode.Directory},
 		"/59/94":                       {Mode: mode.Directory}, // parent of partition 12345 still exists
-		"/a8":                          {Mode: mode.Directory},
-		"/a8/42":                       {Mode: mode.Directory},
-		"/a8/42/testStorage_12345":     {Mode: mode.Directory},
-		"/a8/42/testStorage_12345/wal": {Mode: mode.Directory},
-		"/a8/42/testStorage_12345/wal/0000000000000001":      {Mode: mode.Directory},
-		"/a8/42/testStorage_12345/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
+		"/53":                          {Mode: mode.Directory},
+		"/53/1a":                       {Mode: mode.Directory},
+		"/53/1a/testStorage_12345":     {Mode: mode.Directory},
+		"/53/1a/testStorage_12345/wal": {Mode: mode.Directory},
+		"/53/1a/testStorage_12345/wal/0000000000000001":      {Mode: mode.Directory},
+		"/53/1a/testStorage_12345/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
 	})
 }
 
@@ -479,18 +480,18 @@ func TestPartitionMigrator_Forward(t *testing.T) {
 			"/xx/yy":                     {Mode: mode.Directory}, // parent of partition 123 still remains
 			"/zz":                        {Mode: mode.Directory},
 			"/zz/yy":                     {Mode: mode.Directory}, // parent of partition 456 still remains
-			"/43":                        {Mode: mode.Directory},
-			"/43/02":                     {Mode: mode.Directory},
-			"/43/02/testStorage_456":     {Mode: mode.Directory},
-			"/43/02/testStorage_456/wal": {Mode: mode.Directory},
-			"/43/02/testStorage_456/wal/0000000000000001":      {Mode: mode.Directory},
-			"/43/02/testStorage_456/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
-			"/7e":                        {Mode: mode.Directory},
-			"/7e/8d":                     {Mode: mode.Directory},
-			"/7e/8d/testStorage_123":     {Mode: mode.Directory},
-			"/7e/8d/testStorage_123/wal": {Mode: mode.Directory},
-			"/7e/8d/testStorage_123/wal/0000000000000001":      {Mode: mode.Directory},
-			"/7e/8d/testStorage_123/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
+			"/9e":                        {Mode: mode.Directory},
+			"/9e/8a":                     {Mode: mode.Directory},
+			"/9e/8a/testStorage_456":     {Mode: mode.Directory},
+			"/9e/8a/testStorage_456/wal": {Mode: mode.Directory},
+			"/9e/8a/testStorage_456/wal/0000000000000001":      {Mode: mode.Directory},
+			"/9e/8a/testStorage_456/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
+			"/16":                        {Mode: mode.Directory},
+			"/16/87":                     {Mode: mode.Directory},
+			"/16/87/testStorage_123":     {Mode: mode.Directory},
+			"/16/87/testStorage_123/wal": {Mode: mode.Directory},
+			"/16/87/testStorage_123/wal/0000000000000001":      {Mode: mode.Directory},
+			"/16/87/testStorage_123/wal/0000000000000001/RAFT": {Mode: mode.File, Content: content},
 		})
 
 		assertKeyExists(t, migrator.db)
@@ -543,11 +544,11 @@ func TestPartitionMigrator_Forward(t *testing.T) {
 			"/xx":                        {Mode: mode.Directory},
 			"/xx/yy":                     {Mode: mode.Directory},
 			"/xx/yy/123":                 {Mode: mode.Directory}, // expected to not be cleaned up
-			"/7e":                        {Mode: mode.Directory},
-			"/7e/8d":                     {Mode: mode.Directory},
-			"/7e/8d/testStorage_123":     {Mode: mode.Directory},
-			"/7e/8d/testStorage_123/wal": {Mode: mode.Directory},
-			"/7e/8d/testStorage_123/wal/0000000000000001": {Mode: mode.Directory},
+			"/16":                        {Mode: mode.Directory},
+			"/16/87":                     {Mode: mode.Directory},
+			"/16/87/testStorage_123":     {Mode: mode.Directory},
+			"/16/87/testStorage_123/wal": {Mode: mode.Directory},
+			"/16/87/testStorage_123/wal/0000000000000001": {Mode: mode.Directory},
 		})
 		assertKeyAbsent(t, migrator.db)
 		migrated, err := migrator.CheckMigrationStatus()
@@ -560,11 +561,11 @@ func TestPartitionMigrator_Forward(t *testing.T) {
 			"/":                          {Mode: mode.Directory},
 			"/xx":                        {Mode: mode.Directory},
 			"/xx/yy":                     {Mode: mode.Directory},
-			"/7e":                        {Mode: mode.Directory},
-			"/7e/8d":                     {Mode: mode.Directory},
-			"/7e/8d/testStorage_123":     {Mode: mode.Directory},
-			"/7e/8d/testStorage_123/wal": {Mode: mode.Directory},
-			"/7e/8d/testStorage_123/wal/0000000000000001": {Mode: mode.Directory},
+			"/16":                        {Mode: mode.Directory},
+			"/16/87":                     {Mode: mode.Directory},
+			"/16/87/testStorage_123":     {Mode: mode.Directory},
+			"/16/87/testStorage_123/wal": {Mode: mode.Directory},
+			"/16/87/testStorage_123/wal/0000000000000001": {Mode: mode.Directory},
 		})
 		assertKeyExists(t, migrator.db)
 		migrated, err = migrator.CheckMigrationStatus()
