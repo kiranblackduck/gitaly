@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/git/localrepo"
@@ -126,7 +127,7 @@ func (s *Server) UserRevert(ctx context.Context, req *gitalypb.UserRevertRequest
 			CommitterEmail: committerSignature.Email,
 			CommitterDate:  committerSignature.When,
 			GitConfig:      s.gitConfig,
-			Sign:           true,
+			Sign:           featureflag.GPGSigning.IsEnabled(ctx) || req.GetSign(),
 		},
 	)
 	if err != nil {
