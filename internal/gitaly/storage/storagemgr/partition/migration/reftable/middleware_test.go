@@ -21,6 +21,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testcfg"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/testserver"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper/transactiontest"
 	"gitlab.com/gitlab-org/gitaly/v16/proto/go/gitalypb"
 	"google.golang.org/grpc"
 )
@@ -208,6 +209,8 @@ func testInterceptor(t *testing.T, ctx context.Context) {
 					gittest.TreeEntry{Mode: "100644", Path: "foo", Content: "bar"},
 				),
 			)
+
+			transactiontest.ForceWALSync(t, ctx, conn, repoProto)
 
 			tc.setup(repoProto, commitID)
 
