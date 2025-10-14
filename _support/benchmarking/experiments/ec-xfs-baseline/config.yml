@@ -118,7 +118,7 @@ gitaly_instances:
     gitaly_revision: HEAD
     disk_size: 100
     disk_type: "pd-balanced"
-    filesystem: "xfs"  # Options: ext4, xfs, btrfs
+    filesystem: "ext4"  # Options: ext4, xfs, btrfs
     fs_mount_opts: "noatime,nodiratime"
     fs_format_opts: ""
     config:
