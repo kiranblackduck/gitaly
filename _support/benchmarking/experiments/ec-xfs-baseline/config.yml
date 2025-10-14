@@ -63,7 +63,7 @@ gitaly_instances:
     disk_size: 100
     disk_type: "pd-balanced"
     filesystem: "xfs"  # Options: ext4, xfs, btrfs
-    fs_mount_opts: "noatime,nodiratime,logbufs=8,logbsize=256k,largeio,inode64,swalloc,nobarrier"
+    fs_mount_opts: "noatime,nodiratime,logbufs=8,logbsize=256k,largeio,inode64,swalloc"
     fs_format_opts: ""
     config:
       transactions: true
