@@ -140,7 +140,6 @@ func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 							setup.Commits.Second.OID,
 						},
@@ -245,7 +244,6 @@ func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 							},
 							CustomHooks: testhelper.DirectoryState{
@@ -301,7 +299,6 @@ func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 								},
 							),
 							Objects: []git.ObjectID{
-								setup.ObjectHash.EmptyTreeOID,
 								setup.Commits.First.OID,
 								setup.Commits.Second.OID,
 							},
@@ -353,7 +350,6 @@ func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 							setup.Commits.Second.OID,
 						},
@@ -481,7 +477,6 @@ func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 						},
 						Objects: []git.ObjectID{
 							setup.Commits.First.OID,
-							setup.ObjectHash.EmptyTreeOID,
 						},
 					},
 				},
@@ -579,7 +574,6 @@ func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 						},
 						CustomHooks: testhelper.DirectoryState{
@@ -624,7 +618,6 @@ func generateCreateRepositoryTests(t *testing.T, setup testTransactionSetup) []t
 							},
 						),
 						Objects: []git.ObjectID{
-							setup.ObjectHash.EmptyTreeOID,
 							setup.Commits.First.OID,
 							setup.Commits.Second.OID,
 							setup.Commits.Third.OID,
