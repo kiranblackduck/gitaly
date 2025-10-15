@@ -39,7 +39,8 @@ type ReferenceRecorder struct {
 }
 
 // NewReferenceRecorder returns a new reference recorder.
-func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePath string, zeroOID git.ObjectID) (*ReferenceRecorder, error) {
+func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePath string, zeroOID git.ObjectID,
+	finder func(string) (string, error)) (*ReferenceRecorder, error) {
 	preImage := reftree.New()
 
 	repoRoot := filepath.Join(snapshotRoot, relativePath)
@@ -65,6 +66,12 @@ func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePat
 
 	preImagePackedRefsPath := filepath.Join(tmpDir, "packed-refs")
 	postImagePackedRefsPath := filepath.Join(repoRoot, "packed-refs")
+
+	// TODO overlayfs hack:
+	postImagePackedRefsPath, err := finder(postImagePackedRefsPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("find pre-image packed-refs: %w", err)
+	}
 	if err := os.Link(postImagePackedRefsPath, preImagePackedRefsPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("record pre-image packed-refs: %w", err)
 	}

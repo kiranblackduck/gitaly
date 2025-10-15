@@ -409,7 +409,18 @@ func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN)
 	if mgr.driver.Name() == "stacked-overlayfs" {
 		// seal layer
 		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "pending", lsn.String())
+		if _, err := os.Stat(pendingUpperLayerPath); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				// If the pending dir doesn't exist, it can be a repo creation
+				return nil
+			}
+			return fmt.Errorf("check pending upper layer: %w", err)
+		}
 		sealedUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "sealed", lsn.String())
+		if err := os.MkdirAll(filepath.Dir(sealedUpperLayerPath), 0755); err != nil {
+			return fmt.Errorf("create sealed layer directory: %w", err)
+		}
+
 		if err := os.Rename(pendingUpperLayerPath, sealedUpperLayerPath); err != nil {
 			return fmt.Errorf("seal upper layer: %w", err)
 		}

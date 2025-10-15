@@ -74,6 +74,11 @@ func NewLeftoverFileMigration(locator storage.Locator) Migration {
 func moveToGarbageFolder(fs storage.FS, storagePath, relativePath, file string, isDir bool) error {
 	src := filepath.Join(relativePath, file)
 	srcAbsPath := filepath.Join(fs.Root(), src)
+
+	// TODO verlayfs hack:
+	// Link on the file in the orignal repo, since link on merged view will leas to an error
+	srcAbsPathInOriginal := filepath.Join(storagePath, src)
+
 	targetAbsPath := filepath.Join(storagePath, LostFoundPrefix, relativePath, file)
 
 	// The lost+found directory is outside the transaction scope, so we use
@@ -86,7 +91,7 @@ func moveToGarbageFolder(fs storage.FS, storagePath, relativePath, file string, 
 		if err := os.MkdirAll(filepath.Dir(targetAbsPath), mode.Directory); err != nil {
 			return fmt.Errorf("create directory %s: %w", filepath.Dir(targetAbsPath), err)
 		}
-		if err := os.Link(srcAbsPath, targetAbsPath); err != nil && !os.IsExist(err) {
+		if err := os.Link(srcAbsPathInOriginal, targetAbsPath); err != nil && !os.IsExist(err) {
 			return fmt.Errorf("link file to %s: %w", targetAbsPath, err)
 		}
 

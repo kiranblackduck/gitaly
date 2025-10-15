@@ -447,7 +447,12 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 							return nil, fmt.Errorf("object hash: %w", err)
 						}
 
-						if txn.referenceRecorder, err = wal.NewReferenceRecorder(refRecorderTmpDir, txn.walEntry, txn.snapshot.Root(), txn.relativePath, objectHash.ZeroOID); err != nil {
+						if txn.referenceRecorder, err = wal.NewReferenceRecorder(refRecorderTmpDir, txn.walEntry, txn.snapshot.Root(), txn.relativePath, objectHash.ZeroOID,
+							func(file string) (string, error) {
+								// TODO overlayfs hack:
+								// loop from upperlayer to all lower dirs
+								return mgr.findFileInStackedOverlayFS(txn.snapshot, txn.relativePath, file)
+							}); err != nil {
 							return nil, fmt.Errorf("new reference recorder: %w", err)
 						}
 					}
@@ -1410,6 +1415,11 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 			defer packReader.CloseWithError(returnedErr)
 
 			// index-pack places the pack, index, and reverse index into the transaction's staging directory.
+			// TODO overlay fs hack:
+			// maybe use index-pack places the pack, index, and reverse index into the snapshot
+			// dir directly, so that upperlay would have those changes and later seal them. We are
+			// a bit hacking right now by placing them in transaction's staging directory first and them
+			// link back to merged view
 			var stdout, stderr bytes.Buffer
 			if err := quarantineOnlySnapshotRepository.ExecAndWait(ctx, gitcmd.Command{
 				Name:  "index-pack",
@@ -1435,6 +1445,20 @@ func (mgr *TransactionManager) packObjects(ctx context.Context, transaction *Tra
 				); err != nil {
 					return fmt.Errorf("record file creation: %w", err)
 				}
+
+				// TODO overlayfs hack:
+				// we also need to the snapshot so that upper layer can record it
+				if mgr.snapshotDriver == "stacked-overlayfs" {
+					upperLayer := mgr.findOverlayFsUpperLayer(transaction.snapshot, transaction.relativePath)
+					if err := os.MkdirAll(filepath.Join(upperLayer, "objects", "pack"), 0755); err != nil {
+						return fmt.Errorf("overlayfs create pack dir: %w", err)
+					}
+					if err := os.Link(filepath.Join(transaction.stagingDirectory, "objects"+fileExtension),
+						filepath.Join(upperLayer, "objects", "pack", packPrefix+fileExtension)); err != nil {
+						return fmt.Errorf("overlayfs record file creation: %w", err)
+					}
+				}
+
 			}
 
 			return nil
@@ -1559,6 +1583,9 @@ func (mgr *TransactionManager) preparePackRefsReftable(ctx context.Context, tran
 		); err != nil {
 			return fmt.Errorf("creating new table: %w", err)
 		}
+
+		// TODO overlayfs hack:
+		// Similar to packObject there ...
 	}
 
 	runPackRefs.reftablesAfter = tablesListPost
@@ -1767,6 +1794,8 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 
 	transaction.result <- func() commitResult {
 		var zeroOID git.ObjectID
+		creatingNewRepo := true
+
 		if transaction.repositoryTarget() {
 			repositoryExists, err := mgr.doesRepositoryExist(ctx, transaction.relativePath)
 			if err != nil {
@@ -1780,6 +1809,7 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 			}
 
 			if repositoryExists {
+				creatingNewRepo = false
 				targetRepository := mgr.repositoryFactory.Build(transaction.relativePath)
 
 				objectHash, err := targetRepository.ObjectHash(ctx)
@@ -1871,8 +1901,10 @@ func (mgr *TransactionManager) processTransaction(ctx context.Context) (returned
 
 		mgr.testHooks.beforeAppendLogEntry(mgr.logManager.AppendedLSN() + 1)
 
+		// TODO overlayfs hack
+		upperLayer := mgr.findOverlayFsUpperLayer(transaction.snapshot, transaction.relativePath)
 		if err := mgr.appendLogEntry(ctx, transaction.objectDependencies, transaction.manifest, transaction.walFilesPath(),
-			transaction.snapshot.PathForStageFile("place_holder_overlayfs")); err != nil {
+			upperLayer, creatingNewRepo); err != nil {
 			return commitResult{error: fmt.Errorf("append log entry: %w", err)}
 		}
 
@@ -2137,7 +2169,7 @@ func packFilePath(walFiles string) string {
 
 // appendLogEntry appends a log entry of a transaction to the write-ahead log. After the log entry is appended to WAL,
 // the corresponding snapshot lock and in-memory reference for the latest appended LSN is created.
-func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDependencies map[git.ObjectID]struct{}, logEntry *gitalypb.LogEntry, logEntryPath string, stagedFileDir string) error {
+func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDependencies map[git.ObjectID]struct{}, logEntry *gitalypb.LogEntry, logEntryPath string, stagedFileDir string, newRepo bool) error {
 	defer trace.StartRegion(ctx, "appendLogEntry").End()
 
 	// After this latch block, the transaction is committed and all subsequent transactions
@@ -2147,8 +2179,12 @@ func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDepende
 		return fmt.Errorf("append log entry: %w", err)
 	}
 
-	if err := mgr.snapshotManager.PendUpperLayer(stagedFileDir, logEntry.RelativePath, appendedLSN); err != nil {
-		return fmt.Errorf("pending upper layer: %w", err)
+	// TODO overlayfs hack:
+	// creating a new repo, we didn't call driver's create new snapshot to create snapshot
+	if !newRepo {
+		if err := mgr.snapshotManager.PendUpperLayer(stagedFileDir, logEntry.RelativePath, appendedLSN); err != nil {
+			return fmt.Errorf("pending upper layer: %w", err)
+		}
 	}
 
 	mgr.mutex.Lock()
@@ -2205,10 +2241,19 @@ func (mgr *TransactionManager) applyLogEntry(ctx context.Context, lsn storage.LS
 		return fmt.Errorf("set applied LSN: %w", err)
 	}
 	mgr.snapshotManager.SetLSN(lsn)
+
 	// seal layer
-	if err := mgr.snapshotManager.SealUpperLayer(manifest.RelativePath, lsn); err != nil {
-		return fmt.Errorf("seal upper layer with LSN %s: %w", lsn.String(), err)
+	if len(manifest.Operations) > 0 {
+		// it seems some operation creates a new refs/heads, but it is empty and there is no logic
+		// change, overlay fs think there are changes because the dir time is different
+		// so double check manifest.Operations to see if there is real operations
+		if err := mgr.snapshotManager.SealUpperLayer(manifest.RelativePath, lsn); err != nil {
+			return fmt.Errorf("seal upper layer with LSN %s: %w", lsn.String(), err)
+		}
+	} else {
+		// should I remove pending layers that should not be sealed?
 	}
+
 	// Notify the transactions waiting for this log entry to be applied prior to take their
 	// snapshot.
 	mgr.mutex.Lock()

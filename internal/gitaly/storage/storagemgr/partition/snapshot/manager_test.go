@@ -9,10 +9,12 @@ import (
 	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/testhelper"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sys/unix"
 )
 
 func TestManager(t *testing.T) {
@@ -584,4 +586,50 @@ gitaly_shared_snapshots_destroyed_total{storage="storage-name"} %d
 			require.Empty(t, mgr.activeSharedSnapshots)
 		})
 	}
+}
+
+func TestOverlayFsUpperLayerOperations(t *testing.T) {
+	tmpDir := t.TempDir()
+	storageDir := filepath.Join(tmpDir, "storage-dir")
+	require.NoError(t, os.MkdirAll(storageDir, mode.Directory))
+	workingDir := filepath.Join(storageDir, "working-dir")
+	require.NoError(t, os.MkdirAll(workingDir, mode.Directory))
+	upperLayerPath := filepath.Join(storageDir, "upper-layer")
+
+	testhelper.CreateFS(t, upperLayerPath, fstest.MapFS{
+		".":          {Mode: fs.ModeDir | fs.ModePerm},
+		"dir1":       {Mode: fs.ModeDir | fs.ModePerm},
+		"dir1/file1": {Mode: fs.ModePerm, Data: []byte("a content")},
+		"file2":      {Mode: fs.ModePerm, Data: []byte("c content")},
+	})
+	whMode := unix.S_IFCHR | 0000
+	whDev := unix.Mkdev(0, 0)
+	require.NoError(t, unix.Mknod(filepath.Join(upperLayerPath, "file-deleted"), uint32(whMode), int(whDev)))
+
+	metrics := NewMetrics()
+	mgr, err := NewManager(testhelper.SharedLogger(t), storageDir, workingDir, "stacked-overlayfs", metrics.Scope("storage-name"))
+	require.NoError(t, err)
+
+	relativePath := "aa/bb/cc/my_repo"
+	var lsn = storage.LSN(12)
+	require.NoError(t, mgr.PendUpperLayer(upperLayerPath, relativePath, lsn))
+
+	pendingUpperLayerPath := filepath.Join(storageDir, "stacked-overlayfs", relativePath, "pending", lsn.String())
+	sealedLayerPath := filepath.Join(storageDir, "stacked-overlayfs", relativePath, "sealed", lsn.String())
+
+	require.DirExists(t, pendingUpperLayerPath)
+	require.NoDirExists(t, sealedLayerPath)
+	require.DirExists(t, filepath.Join(pendingUpperLayerPath, "dir1"))
+	require.FileExists(t, filepath.Join(pendingUpperLayerPath, "dir1", "file1"))
+	require.FileExists(t, filepath.Join(pendingUpperLayerPath, "file2"))
+	require.FileExists(t, filepath.Join(pendingUpperLayerPath, "file-deleted"))
+
+	require.NoError(t, mgr.SealUpperLayer(relativePath, lsn))
+	require.DirExists(t, sealedLayerPath)
+	require.NoDirExists(t, pendingUpperLayerPath)
+	require.DirExists(t, filepath.Join(sealedLayerPath, "dir1"))
+	require.FileExists(t, filepath.Join(sealedLayerPath, "dir1", "file1"))
+	require.FileExists(t, filepath.Join(sealedLayerPath, "file2"))
+	require.FileExists(t, filepath.Join(sealedLayerPath, "file-deleted"))
+
 }

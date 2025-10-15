@@ -37,9 +37,9 @@ func TestRepositoryInfo(t *testing.T) {
 		return path
 	}
 
-	f := filter.NewDefaultFilter()
+	f := filter.NewDefaultFilter(ctx)
 	if testhelper.IsWALEnabled() {
-		f = filter.NewRegexSnapshotFilter()
+		f = filter.NewRegexSnapshotFilter(ctx)
 	}
 
 	emptyRepoSize := func() uint64 {

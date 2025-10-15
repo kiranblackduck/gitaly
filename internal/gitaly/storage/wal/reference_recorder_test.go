@@ -420,7 +420,9 @@ func TestRecorderRecordReferenceUpdates(t *testing.T) {
 			snapshotRoot := filepath.Join(storageRoot, "snapshot")
 			stateDir := t.TempDir()
 			entry := NewEntry(stateDir)
-			recorder, err := NewReferenceRecorder(t.TempDir(), entry, snapshotRoot, relativePath, gittest.DefaultObjectHash.ZeroOID)
+			recorder, err := NewReferenceRecorder(t.TempDir(), entry, snapshotRoot, relativePath, gittest.DefaultObjectHash.ZeroOID, func(file string) (string, error) {
+				return file, nil
+			})
 			require.NoError(t, err)
 
 			for _, refTX := range setupData.referenceTransactions {

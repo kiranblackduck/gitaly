@@ -56,9 +56,6 @@ func (s *snapshot) RelativePath(relativePath string) string {
 // PathForStageFile returns the path for a staged file within the snapshot.
 func (s *snapshot) PathForStageFile(path string) string {
 	for snapshotPath := range s.paths {
-		if s.driver.Name() == "stacked-overlayfs" {
-			return s.driver.PathForStageFile(snapshotPath)
-		}
 		if strings.HasPrefix(path, snapshotPath) {
 			rewrittenPrefix := s.driver.PathForStageFile(snapshotPath)
 			return filepath.Join(rewrittenPrefix, strings.TrimPrefix(path, snapshotPath))
@@ -69,11 +66,19 @@ func (s *snapshot) PathForStageFile(path string) string {
 
 // Closes removes the snapshot.
 func (s *snapshot) Close() error {
-	// Make the directories writable again so we can remove the snapshot.
-	// This is needed when snapshots are created in read-only mode.
-	if err := storage.SetDirectoryMode(s.root, mode.Directory); err != nil {
-		return fmt.Errorf("make writable: %w", err)
+	// TODO overlay fs hack:
+	// this is related to the packObjects hack, we add hardlink file in upperlayer directly without
+	// go througn the upper layer. This lead to the path.Walk think the dir is not empty but can't set
+	// its data to wriable, the true fix is when calling packObject, index-pack command should write file
+	// to the merged view, see (mgr *TransactionManager) packObjects's overlay fs hack:
+	if s.driver.Name() != "stacked-overlayfs" {
+		// Make the directories writable again so we can remove the snapshot.
+		// This is needed when snapshots are created in read-only mode.
+		if err := storage.SetDirectoryMode(s.root, mode.Directory); err != nil {
+			return fmt.Errorf("make writable: %w", err)
+		}
 	}
+
 	// Let the driver close snapshosts first to ensure all resources are released.
 	if err := s.driver.Close(slices.Collect(maps.Keys(s.paths))); err != nil {
 		return fmt.Errorf("close snapshot: %w", err)

@@ -64,6 +64,10 @@ func remove(
 		if err := tx.KV().Delete(storage.RepositoryKey(originalRelativePath)); err != nil {
 			return fmt.Errorf("delete repository key: %w", err)
 		}
+
+		// TODO overlyfs hack
+		// the logic of rename and remove is not working on overlayfs
+		return nil
 	}
 
 	tempDir, err := locator.TempDir(repository.GetStorageName())
