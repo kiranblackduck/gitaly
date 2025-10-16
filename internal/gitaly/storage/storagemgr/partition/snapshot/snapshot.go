@@ -85,6 +85,10 @@ func (s *snapshot) PathForStageFile(path string) string {
 	return path
 }
 
+func (s *snapshot) DriverName() string {
+	return s.driver.Name()
+}
+
 // Closes removes the snapshot.
 func (s *snapshot) Close() error {
 	// TODO overlay fs hack:

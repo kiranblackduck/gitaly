@@ -837,6 +837,10 @@ func (txn *Transaction) walFilesPath() string {
 	return filepath.Join(txn.stagingDirectory, "wal-files")
 }
 
+func (txn *Transaction) SnapshotDriverName() string {
+	return txn.snapshot.DriverName()
+}
+
 // snapshotLock contains state used to synchronize snapshotters and the log application with each other.
 // Snapshotters wait on the applied channel until all of the committed writes in the read snapshot have
 // been applied on the repository. The log application waits until all activeSnapshotters have managed to
