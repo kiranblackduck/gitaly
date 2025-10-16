@@ -126,6 +126,31 @@ func SetCustomHooks(
 		); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("record custom hook removal: %w", err)
 		}
+
+		// TODO overlayfs hack
+		// When using overlay fs as snapshot driver, we can just delete originalCustomHooksRelativePath
+		// and extract the new hooks to it.
+		// Then record the changes
+		if tx.SnapshotDriverName() == "stacked-overlayfs" {
+
+			originalCustomHooksAbsPath := filepath.Join(repoPath, CustomHooksDir)
+			if err := os.RemoveAll(originalCustomHooksAbsPath); err != nil {
+				return fmt.Errorf("custom hook removal in overlayfs: %w", err)
+			}
+			if err := os.MkdirAll(originalCustomHooksAbsPath, mode.Directory); err != nil {
+				return fmt.Errorf("custom hook removal in overlayfs: %w", err)
+			}
+			if err := ExtractHooks(ctx, logger, reader, originalCustomHooksAbsPath, true); err != nil {
+				return fmt.Errorf("extracting hooks: %w", err)
+			}
+
+			if err := storage.RecordDirectoryCreation(
+				tx.FS(), originalCustomHooksRelativePath,
+			); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("record custom hook creation: %w", err)
+			}
+			return nil
+		}
 	}
 
 	// The `custom_hooks` directory in the repository is locked to prevent

@@ -18,6 +18,7 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
@@ -375,7 +376,7 @@ func (mgr *Manager) key(relativePaths []string) string {
 func (mgr *Manager) PendUpperLayer(upperLayerPath, originalRelativePath string, lsn storage.LSN) error {
 	if mgr.driver.Name() == "stacked-overlayfs" {
 		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "pending", lsn.String())
-		if err := os.MkdirAll(pendingUpperLayerPath, 0755); err != nil {
+		if err := os.MkdirAll(pendingUpperLayerPath, mode.Directory); err != nil {
 			return fmt.Errorf("create pending upper layer layer directory: %w", err)
 		}
 		if err := filepath.Walk(upperLayerPath, func(path string, info fs.FileInfo, err error) error {
@@ -388,7 +389,7 @@ func (mgr *Manager) PendUpperLayer(upperLayerPath, originalRelativePath string, 
 			}
 			targetPath := filepath.Join(pendingUpperLayerPath, relativePath)
 			if info.IsDir() {
-				if err := os.MkdirAll(targetPath, 0755); err != nil {
+				if err := os.MkdirAll(targetPath, mode.Directory); err != nil {
 					return err
 				}
 				return nil
@@ -417,7 +418,7 @@ func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN)
 			return fmt.Errorf("check pending upper layer: %w", err)
 		}
 		sealedUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "sealed", lsn.String())
-		if err := os.MkdirAll(filepath.Dir(sealedUpperLayerPath), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(sealedUpperLayerPath), mode.Directory); err != nil {
 			return fmt.Errorf("create sealed layer directory: %w", err)
 		}
 

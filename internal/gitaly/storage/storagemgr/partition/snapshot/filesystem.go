@@ -13,4 +13,6 @@ type FileSystem interface {
 	Close() error
 	// PathForStageFile returns the path where a file should be staged within the snapshot.
 	PathForStageFile(relativePath string) string
+
+	DriverName() string
 }
