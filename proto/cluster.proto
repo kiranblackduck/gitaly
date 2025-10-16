@@ -264,6 +264,52 @@ message RaftClusterInfoResponse {
   ClusterStatistics statistics = 2;
 }
 
+// GossipRoutingTableUpdate represents a routing table update propagated via gossip protocol.
+// This message is used to broadcast partition routing information across all Gitaly nodes
+// in a Raft cluster, enabling cluster-wide discovery of partitions regardless of which
+// Raft group manages them.
+message GossipRoutingTableUpdate {
+  // UpdateType indicates the nature of the routing table change.
+  enum UpdateType {
+    // UPDATE_TYPE_UNSPECIFIED is the default value and should not be used.
+    UPDATE_TYPE_UNSPECIFIED = 0;
+    // UPDATE_TYPE_CREATED indicates a new partition was created.
+    UPDATE_TYPE_CREATED = 1;
+    // UPDATE_TYPE_UPDATED indicates an existing partition's membership changed.
+    UPDATE_TYPE_UPDATED = 2;
+    // UPDATE_TYPE_REMOVED indicates a partition was removed.
+    UPDATE_TYPE_REMOVED = 3;
+  }
+
+  // partition_key uniquely identifies the partition being updated.
+  RaftPartitionKey partition_key = 1;
+
+  // replicas contains the current list of all replicas in the partition.
+  // Empty for UPDATE_TYPE_REMOVED.
+  repeated ReplicaID replicas = 2;
+
+  // term is the current Raft term for this partition.
+  // Used for conflict resolution when merging updates.
+  uint64 term = 3;
+
+  // index is the current Raft log index for this partition.
+  // Used for conflict resolution when merging updates.
+  uint64 index = 4;
+
+  // leader_id is the member ID of the current leader (0 if no leader).
+  uint64 leader_id = 5;
+
+  // relative_path is the repository path within the storage.
+  string relative_path = 6;
+
+  // update_type indicates the type of update being propagated.
+  UpdateType update_type = 7;
+
+  // timestamp_nanos is the Unix timestamp (in nanoseconds) when this update was created.
+  // Used for debugging and monitoring propagation delays.
+  int64 timestamp_nanos = 8;
+}
+
 // RaftService manages the sending of Raft messages to peers.
 service RaftService {
   // SendMessage processes Raft messages and ensures they are handled by
