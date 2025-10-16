@@ -1,6 +1,7 @@
 package gitaly
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -16,6 +17,13 @@ const (
 	flagTargetStorage = "target-storage"
 	flagTargetAddress = "target-address"
 	flagReplicaType   = "replica-type"
+	flagDryRun        = "dry-run"
+	flagForce         = "force"
+	flagSyncTimeout   = "sync-timeout"
+
+	syncThreshold  = 10              // Consider synced when within 10 log entries
+	pollInterval   = 2 * time.Second // Poll every 2 seconds
+	defaultTimeout = 5 * time.Minute // Default sync timeout
 )
 
 func newClusterAddReplicaCommand() *cli.Command {
@@ -73,6 +81,19 @@ The operation will fail if:
 				Usage: "type of replica to add: 'voter' or 'learner' (default: learner)",
 				Value: "learner",
 			},
+			&cli.BoolFlag{
+				Name:  flagDryRun,
+				Usage: "show what would happen without executing the operation",
+			},
+			&cli.BoolFlag{
+				Name:  flagForce,
+				Usage: "skip confirmation prompt",
+			},
+			&cli.DurationFlag{
+				Name:  flagSyncTimeout,
+				Usage: "maximum time to wait for replica synchronization (default: 5m)",
+				Value: defaultTimeout,
+			},
 			gitalyConfigFlag(),
 		},
 	}
@@ -128,17 +149,61 @@ func addReplicaAction(ctx context.Context, cmd *cli.Command) error {
 	// Create RaftService client
 	client := gitalypb.NewRaftServiceClient(conn)
 
+	// Build partition key
+	partitionKey := &gitalypb.RaftPartitionKey{
+		Value: partitionKeyValue,
+	}
+
+	// Get current partition state
+	currentState, err := getPartitionInfo(ctx, client, partitionKey)
+	if err != nil {
+		return fmt.Errorf("get partition info: %w", err)
+	}
+
+	// Display current partition state
+	fmt.Fprintf(cmd.Writer, "\nCurrent Partition State:\n")
+	if err := displayCurrentPartitionState(cmd.Writer, currentState); err != nil {
+		return fmt.Errorf("display partition state: %w", err)
+	}
+
+	// Build confirmation message
+	confirmMsg := buildConfirmationMessage(
+		partitionKeyValue,
+		targetStorage,
+		targetAddress,
+		replicaType,
+	)
+
+	// Handle dry-run mode
+	if cmd.Bool(flagDryRun) {
+		fmt.Fprintf(cmd.Writer, "\n[DRY RUN] Would execute:\n%s\n", confirmMsg)
+		fmt.Fprintln(cmd.Writer, "No changes made (dry-run mode).")
+		return nil
+	}
+
+	// Prompt for confirmation unless --force is set
+	if !cmd.Bool(flagForce) {
+		fmt.Fprintf(cmd.Writer, "%s", confirmMsg)
+		confirmed, err := promptConfirmation(cmd.Reader, cmd.Writer, "Do you want to proceed?")
+		if err != nil {
+			return fmt.Errorf("confirmation: %w", err)
+		}
+		if !confirmed {
+			fmt.Fprintln(cmd.Writer, "\nOperation cancelled.")
+			return nil
+		}
+	}
+
 	// Build AddReplicaRequest
 	req := &gitalypb.AddReplicaRequest{
-		PartitionKey: &gitalypb.RaftPartitionKey{
-			Value: partitionKeyValue,
-		},
+		PartitionKey:  partitionKey,
 		TargetStorage: targetStorage,
 		TargetAddress: targetAddress,
 		ReplicaType:   replicaType,
 	}
 
 	// Call AddReplica RPC
+	fmt.Fprintln(cmd.Writer, "\nAdding replica to partition...")
 	resp, err := client.AddReplica(ctx, req)
 	if err != nil {
 		return enhanceAddReplicaError(err)
@@ -146,7 +211,22 @@ func addReplicaAction(ctx context.Context, cmd *cli.Command) error {
 
 	// Display success message
 	fmt.Fprintf(cmd.Writer, "\n✓ Replica added successfully!\n\n")
-	return displayAddReplicaResult(cmd.Writer, resp)
+	if err := displayAddReplicaResult(cmd.Writer, resp); err != nil {
+		return fmt.Errorf("display result: %w", err)
+	}
+
+	// Wait for replica to synchronize
+	fmt.Fprintf(cmd.Writer, "\nWaiting for replica to synchronize...\n")
+	syncTimeout := cmd.Duration(flagSyncTimeout)
+	if err := waitForReplicaSync(ctx, client, partitionKey, targetStorage, syncTimeout, cmd.Writer); err != nil {
+		fmt.Fprintf(cmd.Writer, "\n\nWarning: %v\n", err)
+		fmt.Fprintln(cmd.Writer, "Replica was added but may not be fully synchronized.")
+		fmt.Fprintln(cmd.Writer, "You can check the sync status using 'gitaly cluster info'.")
+	} else {
+		fmt.Fprintf(cmd.Writer, "\n\n✓ Replica fully synchronized!\n")
+	}
+
+	return nil
 }
 
 // parseReplicaType converts a string replica type to the protobuf enum.
@@ -251,4 +331,177 @@ func enhanceAddReplicaError(err error) error {
 	default:
 		return err
 	}
+}
+
+// getPartitionInfo retrieves the current partition information using GetClusterInfo RPC.
+func getPartitionInfo(ctx context.Context, client gitalypb.RaftServiceClient, partitionKey *gitalypb.RaftPartitionKey) (*gitalypb.RaftClusterInfoResponse, error) {
+	req := &gitalypb.RaftClusterInfoRequest{
+		PartitionKey: partitionKey,
+	}
+
+	stream, err := client.GetClusterInfo(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("get cluster info: %w", err)
+	}
+
+	// Read the first (and only) partition info from the stream
+	resp, err := stream.Recv()
+	if err != nil {
+		return nil, fmt.Errorf("receive cluster info: %w", err)
+	}
+
+	return resp, nil
+}
+
+// displayCurrentPartitionState formats and displays the current partition state.
+func displayCurrentPartitionState(w io.Writer, info *gitalypb.RaftClusterInfoResponse) error {
+	if info == nil {
+		return fmt.Errorf("nil cluster info")
+	}
+
+	fmt.Fprintf(w, "  Partition Key: %s\n", info.GetPartitionKey().GetValue())
+	fmt.Fprintf(w, "  Cluster ID: %s\n", info.GetClusterId())
+	fmt.Fprintf(w, "  Term: %d\n", info.GetTerm())
+	fmt.Fprintf(w, "  Index: %d\n", info.GetIndex())
+	fmt.Fprintf(w, "  Leader Member ID: %d\n", info.GetLeaderId())
+	fmt.Fprintf(w, "  Total Replicas: %d\n\n", len(info.GetReplicas()))
+
+	if len(info.GetReplicas()) > 0 {
+		fmt.Fprintf(w, "  Replicas:\n")
+		for _, replica := range info.GetReplicas() {
+			replicaID := replica.GetReplicaId()
+			if replicaID == nil {
+				continue
+			}
+
+			role := "Follower"
+			if replica.GetIsLeader() {
+				role = "Leader"
+			}
+
+			health := "Healthy"
+			if !replica.GetIsHealthy() {
+				health = "Unhealthy"
+			}
+
+			fmt.Fprintf(w, "    - %s (member-%d) [%s] - %s, %s\n",
+				replicaID.GetStorageName(),
+				replicaID.GetMemberId(),
+				formatReplicaType(replicaID.GetType()),
+				role,
+				health)
+		}
+	}
+
+	return nil
+}
+
+// buildConfirmationMessage creates a summary message for user confirmation.
+func buildConfirmationMessage(partitionKey, targetStorage, targetAddress string, replicaType gitalypb.ReplicaID_ReplicaType) string {
+	var msg strings.Builder
+
+	msg.WriteString("\nOperation Summary:\n")
+	msg.WriteString(fmt.Sprintf("  Partition: %s\n", partitionKey))
+	msg.WriteString(fmt.Sprintf("  Target Storage: %s\n", targetStorage))
+	msg.WriteString(fmt.Sprintf("  Target Address: %s\n", targetAddress))
+	msg.WriteString(fmt.Sprintf("  Replica Type: %s\n", formatReplicaType(replicaType)))
+
+	return msg.String()
+}
+
+// promptConfirmation prompts the user for yes/no confirmation.
+// Returns true if the user confirms (yes/y), false otherwise.
+func promptConfirmation(r io.Reader, w io.Writer, message string) (bool, error) {
+	fmt.Fprintf(w, "\n%s (yes/no): ", message)
+
+	scanner := bufio.NewScanner(r)
+	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return false, fmt.Errorf("read input: %w", err)
+		}
+		return false, fmt.Errorf("no input received")
+	}
+
+	response := strings.ToLower(strings.TrimSpace(scanner.Text()))
+	switch response {
+	case "yes", "y":
+		return true, nil
+	case "no", "n":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid response %q: please answer 'yes' or 'no'", response)
+	}
+}
+
+// waitForReplicaSync waits for the newly added replica to synchronize with the leader.
+// It polls GetClusterInfo until the replica's match_index is within syncThreshold of the leader's index.
+func waitForReplicaSync(ctx context.Context, client gitalypb.RaftServiceClient,
+	partitionKey *gitalypb.RaftPartitionKey, targetStorage string,
+	timeout time.Duration, w io.Writer,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("sync timeout after %v", timeout)
+
+		case <-ticker.C:
+			info, err := getPartitionInfo(ctx, client, partitionKey)
+			if err != nil {
+				return fmt.Errorf("get partition info: %w", err)
+			}
+
+			status := findReplicaStatus(info, targetStorage)
+			if status == nil {
+				return fmt.Errorf("replica not found in partition")
+			}
+
+			if isReplicaSynced(status, info.GetIndex()) {
+				return nil
+			}
+
+			// Display sync progress (ignore error since it's non-critical)
+			_ = displaySyncProgress(w, status.GetMatchIndex(), info.GetIndex())
+		}
+	}
+}
+
+// isReplicaSynced checks if a replica is considered synchronized.
+// A replica is synced when its match_index is within syncThreshold of the leader's last index.
+func isReplicaSynced(status *gitalypb.RaftClusterInfoResponse_ReplicaStatus, leaderIndex uint64) bool {
+	matchIndex := status.GetMatchIndex()
+
+	if leaderIndex <= syncThreshold {
+		return matchIndex >= leaderIndex
+	}
+
+	return matchIndex >= leaderIndex-syncThreshold
+}
+
+// findReplicaStatus finds a replica's status by storage name in the cluster info response.
+func findReplicaStatus(info *gitalypb.RaftClusterInfoResponse, storageName string) *gitalypb.RaftClusterInfoResponse_ReplicaStatus {
+	for _, replica := range info.GetReplicas() {
+		replicaID := replica.GetReplicaId()
+		if replicaID != nil && replicaID.GetStorageName() == storageName {
+			return replica
+		}
+	}
+	return nil
+}
+
+// displaySyncProgress displays the synchronization progress.
+func displaySyncProgress(w io.Writer, current, total uint64) error {
+	if total == 0 {
+		fmt.Fprintf(w, "  Syncing... 0/0 (100.0%%)\r")
+		return nil
+	}
+
+	percentage := float64(current) / float64(total) * 100.0
+	fmt.Fprintf(w, "  Syncing... %d/%d (%.1f%%)\r", current, total, percentage)
+	return nil
 }
