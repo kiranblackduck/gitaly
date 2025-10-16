@@ -24,6 +24,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/config/cgroups"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/config/prometheus"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/config/sentry"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gossip"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/helper/duration"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
@@ -1365,6 +1366,9 @@ type Raft struct {
 	ProposalConfChangeTimeout uint64 `json:"proposal_conf_change_timeout" toml:"proposal_conf_change_timeout"`
 	// SnapshotDir is the directory where raft snapshots are stored.
 	SnapshotDir string `json:"snapshot_dir" toml:"snapshot_dir"` // Default: <FIRST STORAGE PATH>/+gitaly/raft/snapshots
+	// Gossip contains configuration for the gossip protocol used to propagate routing table updates.
+	// All fields are optional and will use sensible defaults if not specified.
+	Gossip *gossip.Config `json:"gossip,omitempty" toml:"gossip,omitempty"`
 }
 
 const (
@@ -1431,6 +1435,11 @@ func (r Raft) Validate(transactions Transactions) error {
 		if _, err := uuid.Parse(r.ClusterID); err != nil {
 			cfgErr = cfgErr.Append(fmt.Errorf("invalid UUID format for ClusterID: %s", err.Error()), "cluster_id")
 		}
+	}
+
+	// Validate gossip configuration if provided
+	if r.Gossip != nil {
+		cfgErr = cfgErr.Append(r.Gossip.Validate(), "gossip")
 	}
 
 	return cfgErr.AsError()
