@@ -9,44 +9,27 @@ const gitalyProtoDir = __ENV.GITALY_PROTO_DIR
 const runName = __ENV.RUN_NAME
 const workloadDuration = __ENV.WORKLOAD_DURATION
 
-
-// optionsStatic returns a test scenario where constant load is offered to Gitaly
-const optionsStatic = () => {
-  const SCENARIO_DEFAULTS = {
-    executor: 'constant-arrival-rate',
-    duration: workloadDuration,
-    timeUnit: '1s',
-    gracefulStop: '0s',
-    preAllocatedVUs: 200
-  }
-
-  return {
-    scenarios: {
-      listRefs: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'listRefs' },
-      writeAndDeleteRefs: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'writeAndDeleteRefs' }
-    },
-    setupTimeout: '5m'
-  }
-}
+// Total reads:   18,104 req/m = 302 req/s ~= 500 req/s
+// Total writes:     225 req/m =   4 req/s ~=   5 req/s
 
 // optionsRamping returns a test scenario where a ramping workload is offered to Gitaly
 const optionsRamping = () => {
-  const SCENARIO_DEFAULTS = {
-    executor: 'ramping-arrival-rate',
-    timeUnit: '1s',
-    preAllocatedVUs: 200
-  }
+    const SCENARIO_DEFAULTS = {
+        executor: 'ramping-arrival-rate',
+        timeUnit: '1s',
+        preAllocatedVUs: 1000
+    }
 
-  const stages_read = [{target: 50, duration: '20s'}, {target: 100, duration: '10s'}, {target: 200, duration: '20s'}, {target: 50, duration: '10s'}]
-  const stages_write = [{target: 25, duration: '20s'}, {target: 50, duration: '10s'}, {target: 100, duration: '20s'}, {target: 25, duration: '10s'}]
+    const stages_read = [{target: 125, duration: '20s'}, {target: 250, duration: '10s'}, {target: 500, duration: '20s'}, {target: 250, duration: '10s'}]
+    const stages_write = [{target: 2, duration: '20s'}, {target: 4, duration: '10s'}, {target: 5, duration: '20s'}, {target: 4, duration: '20s'}]
 
-  return {
-    scenarios: {
-      listRefs: { ...SCENARIO_DEFAULTS, stages: stages_read, exec: 'listRefs' },
-      writeAndDeleteRefs: { ...SCENARIO_DEFAULTS, stages: stages_write, exec: 'writeAndDeleteRefs' }
-    },
-    setupTimeout: '5m'
-  }
+    return {
+        scenarios: {
+            listRefs: { ...SCENARIO_DEFAULTS, stages: stages_read, exec: 'listRefs', tags: { rpc: 'ListRefs' } },
+            deleteRefs: { ...SCENARIO_DEFAULTS, stages: stages_write, exec: 'deleteRefs', tags: { rpc: 'DeleteRefs' } },
+        },
+        setupTimeout: '15m'
+    }
 
 }
 
@@ -55,101 +38,106 @@ export const options = optionsRamping()
 const repos = JSON.parse(open("/opt/benchmark-gitaly/repositories.json"));
 
 const selectTestRepo = () => {
-  const active = repos.filter(r => r.include_in_test);
-  const repo = active[Math.floor(Math.random() * active.length)];
+    const active = repos.filter(r => r.include_in_test);
+    const repo = active[Math.floor(Math.random() * active.length)];
 
-  return {
-    repository: {
-      storageName: 'default',
-      relativePath: `${repo.name}`,
-      glRepository: repo.name,                // irrelevant but mandatory
-      glProjectPath: `foo/bar/${repo.name}`,  // irrelevant but mandatory
-    },
-    commit: repo.testdata.commits[Math.floor(Math.random() * repo.testdata.commits.length)],
-    ref: repo.testdata.refs[Math.floor(Math.random() * repo.testdata.refs.length)],
-    file: repo.testdata.files[Math.floor(Math.random() * repo.testdata.files.length)],
-    directory: repo.testdata.directories[Math.floor(Math.random() * repo.testdata.directories.length)],
-  }
+    return {
+        repository: {
+            storageName: 'default',
+            relativePath: `${repo.name}`,
+            glRepository: repo.name,                // irrelevant but mandatory
+            glProjectPath: `foo/bar/${repo.name}`,  // irrelevant but mandatory
+        },
+        commit: repo.testdata.commits[Math.floor(Math.random() * repo.testdata.commits.length)],
+        ref: repo.testdata.refs[Math.floor(Math.random() * repo.testdata.refs.length)],
+        file: repo.testdata.files[Math.floor(Math.random() * repo.testdata.files.length)],
+        directory: repo.testdata.directories[Math.floor(Math.random() * repo.testdata.directories.length)],
+    }
 }
 
 const generateRandom = () => Math.random().toString(36).substring(2, 15) + Math.random().toString(23).substring(2, 5)
 
 export function setup () {
-  const setupCompletionSentinel = `/tmp/${runName}-setup-complete`
-  // Signal to Ansible that setup is complete, in a very hacky way.
-  exec.command('touch', [setupCompletionSentinel])
+    const setupCompletionSentinel = `/tmp/${runName}-setup-complete`
+    // Signal to Ansible that setup is complete, in a very hacky way.
+    exec.command('touch', [setupCompletionSentinel])
 
-  return {
-    setupCompletionSentinel
-  }
+    return {
+        setupCompletionSentinel
+    }
 }
 
 export function teardown (context) {
-  exec.command('rm', [context.setupCompletionSentinel])
+    exec.command('rm', [context.setupCompletionSentinel])
 }
 
 const client = new Client()
 // k6 provides no easy way to list directory contents.
 client.load([gitalyProtoDir], 'commit.proto', 'blob.proto', 'ref.proto', 'repository.proto')
 
+
 export function listRefs () {
-  client.connect(gitalyAddress, {
-    plaintext: true
-  })
-
-  const testRepo = selectTestRepo();
-
-  const listRefsReq = {
-    repository: testRepo.repository,
-      patterns: [ encoding.b64encode("refs/*") ],
-  }
-
-  const stream = new Stream(client, 'gitaly.RefService/ListRefs')
-  stream.on('data', data => {
-    check(data, {
-      'List Refs - refs present in response': r => r && r.references
+    client.connect(gitalyAddress, {
+        plaintext: true
     })
-  })
 
-  stream.on('end', function () {
-    client.close()
-  })
+    const testRepo = selectTestRepo();
+    const req = {
+        repository: testRepo.repository,
+        patterns: [ encoding.b64encode("refs/heads/*") ],
+        pagination_params: {
+            limit: 20,
+        },
+    }
 
-  stream.on('error', function(err) {
-    console.error(err)
-  })
+    const stream = new Stream(client, 'gitaly.RefService/ListRefs')
+    stream.on('data', data => {
+        check(data, {
+            'ListRefs - references present in response': r => r && r.references
+        })
+    })
 
-  stream.write(listRefsReq)
+    stream.on('end', function () {
+        client.close()
+    })
+
+    stream.on('error', function(err) {
+        console.error(err)
+    })
+
+    stream.write(req)
 }
 
-export function writeAndDeleteRefs () {
+export function deleteRefs () {
   client.connect(gitalyAddress, {
     plaintext: true
   })
 
   const testRepo = selectTestRepo();
-  const generatedRef = 'refs/test/' + generateRandom()
+
+  // Select a random ref from the first 100,000 refs
+  const refNum = Math.floor(Math.random() * 100000) + 1;
+  const refToDelete = `refs/heads/zzz-${refNum}`;
+
+  // Delete the ref using DeleteRefs
+  const deleteRefsReq = {
+    repository: testRepo.repository,
+    refs: [encoding.b64encode(refToDelete)]
+  }
+
+  const deleteRefsRes = client.invoke('gitaly.RefService/DeleteRefs', deleteRefsReq)
+  check(deleteRefsRes, {
+    'DeleteRefs - StatusOK': r => r && r.status === StatusOK,
+  })
 
   const writeRefReq = {
     repository: testRepo.repository,
-    ref: encoding.b64encode(generatedRef),
+    ref: encoding.b64encode(refToDelete),
     revision: encoding.b64encode(testRepo.commit)
   }
 
   const writeRefRes = client.invoke('gitaly.RepositoryService/WriteRef', writeRefReq)
   check(writeRefRes, {
-    'WriteRef - StatusOK': r => r && r.status === StatusOK
+    'WriteRefs - recreate StatusOK': r => r && r.status === StatusOK
   })
-
-  const deleteRefsReq = {
-    repository: testRepo.repository,
-    refs: [encoding.b64encode(generatedRef)]
-  }
-
-  const deleteRefsRes = client.invoke('gitaly.RefService/DeleteRefs', deleteRefsReq)
-  check(deleteRefsRes, {
-    'DeleteRefs - StatusOK': r => r && r.status === StatusOK
-  })
-
-  client.close()
 }
