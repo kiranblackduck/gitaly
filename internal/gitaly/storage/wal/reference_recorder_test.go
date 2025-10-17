@@ -433,7 +433,7 @@ func TestRecorderRecordReferenceUpdates(t *testing.T) {
 				}
 			}
 
-			require.NoError(t, recorder.StagePackedRefs())
+			require.NoError(t, recorder.StagePackedRefs(func(file string) (string, error) { return file, nil }))
 
 			require.Nil(t, setupData.expectedError)
 			testhelper.ProtoEqual(t, setupData.expectedOperations, entry.operations)

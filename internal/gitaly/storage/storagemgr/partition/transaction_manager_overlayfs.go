@@ -7,10 +7,11 @@ import (
 	"os"
 	"path/filepath"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot"
 )
 
-func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.FileSystem, originalRelativePath, absFilePath string) (string, error) {
+func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.FileSystem, snapshotLSN storage.LSN, originalRelativePath, absFilePath string) (string, error) {
 	if mgr.snapshotDriver != "stacked-overlayfs" {
 		return absFilePath, nil
 	}
@@ -41,10 +42,11 @@ func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.File
 		}
 		// Read only base lies on the rightmost, since it should be the lowest
 		// the larger the LSN, the left it stays. The rightmost is the smallest and closest to readOnlyBase
-		for i := len(sealedLayers) - 1; i >= 0; i-- {
+		// Only iterate on the layers when the snapshot is taken, that is with the range of base and snapshotLSN
+		for i := uint64(len(sealedLayers)) - 1; i >= 0 && i < uint64(snapshotLSN); i-- {
 			_, err := os.Stat(filepath.Join(sealedLayerDir, sealedLayers[i].Name(), relFilePath))
 			if err == nil {
-				return filepath.Join(sealedLayerDir, sealedLayers[i].Name()), nil
+				return filepath.Join(sealedLayerDir, sealedLayers[i].Name(), relFilePath), nil
 			}
 			if !errors.Is(err, os.ErrNotExist) {
 				return "", fmt.Errorf("find file in sealed layer %w", err)
