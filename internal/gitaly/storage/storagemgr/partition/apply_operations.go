@@ -44,25 +44,27 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 				// - symbolic link ??
 				sourceFile, err := os.Open(filepath.Join(basePath, string(op.GetSourcePath())))
 				if err != nil {
-					return err
+					return fmt.Errorf("open source file: %w", err)
 				}
 				defer sourceFile.Close()
 
 				// Create destination file
 				destFile, err := os.Create(filepath.Join(storageRoot, destinationPath))
 				if err != nil {
-					return err
+					return fmt.Errorf("open destination file: %w", err)
 				}
 				defer destFile.Close()
 
 				// Copy content
 				_, err = io.Copy(destFile, sourceFile)
 				if err != nil {
-					return err
+					return fmt.Errorf("copy file: %w", err)
 				}
 
 				// Flush to disk
-				return destFile.Sync()
+				if err = destFile.Sync(); err != nil {
+					return fmt.Errorf("flush to disk: %w", err)
+				}
 			} else {
 				if err := os.Link(
 					filepath.Join(basePath, string(op.GetSourcePath())),
