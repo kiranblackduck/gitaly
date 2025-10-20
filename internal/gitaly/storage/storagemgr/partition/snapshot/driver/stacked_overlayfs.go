@@ -101,11 +101,11 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 
 	for _, dir := range []string{upperDir, workDir, snapshotDirectory} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
-			return fmt.Errorf("create directory %s: %w", dir, err)
+			return fmt.Errorf("create upper and work directory %s: %w", dir, err)
 		}
 	}
 
-	if err := d.mountOverlay(lower, upperDir, workDir, snapshotDirectory); err != nil {
+	if err := d.mountOverlay(lower, upperDir, workDir, snapshotDirectory, len(lowerDirs)); err != nil {
 		return fmt.Errorf("mount overlay: %w", err)
 	}
 
@@ -184,14 +184,18 @@ func (d *StackedOverlayFSDriver) getPathLock(path string) *sync.RWMutex {
 }
 
 // only mount, no namespace juggling
-func (d *StackedOverlayFSDriver) mountOverlay(lower, upper, work, merged string) error {
+func (d *StackedOverlayFSDriver) mountOverlay(lower, upper, work, merged string, layerCount int) error {
 	// opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off,userxattr", lower, upper, work)
-	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lower, upper, work)
+	//opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lower, upper, work)
+	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s", lower, upper, work)
 	maxOptBytes := 4096
 	if len(opts) > maxOptBytes {
-		return fmt.Errorf("mount opts too long (%d), max is %d", len(opts), maxOptBytes)
+		return fmt.Errorf("mount opts too long (%d, %d layers), max is %d", len(opts), layerCount, maxOptBytes)
 	}
-	return unix.Mount("overlay", merged, "overlay", 0, opts)
+	if err := unix.Mount("overlay", merged, "overlay", 0, opts); err != nil {
+		return fmt.Errorf("mount overlay: %w, opts is %s, merged layer is %s", err, opts, merged)
+	}
+	return nil
 }
 
 // testOverlayMount creates a temporary overlay mount to verify overlayfs functionality
