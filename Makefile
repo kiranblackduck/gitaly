@@ -156,9 +156,9 @@ GIT_VERSION ?=
 # GIT_VERSION_MASTER is a commit hash from Git’s master branch, typically between 7–14 days old.
 # Do not modify the format, it's automatically updated by renovate-gitlab-bot. The timestamp
 # is used for version comparison by renovate.
-# renovate: 1759951075000
-GIT_VERSION_MASTER ?= 75f8dfabaa2f071ac2b527d225b0312d70f94e64
-GIT_VERSION_PREV ?= d5518d52b23dc4d7d001b0725c5faab4063a3598
+# renovate: 1760125906000
+GIT_VERSION_MASTER ?= 472c3f5607b79fa1b2d228334b607a870924d6e4
+GIT_VERSION_PREV ?= 75f8dfabaa2f071ac2b527d225b0312d70f94e64
 #
 # GIT_VERSION_x_xx defines versions for each instance of bundled Git we ship. When a new
 # major version is added, be sure to update GIT_PACKED_EXECUTABLES, the *-bundled-git targets,
