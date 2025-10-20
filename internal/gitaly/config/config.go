@@ -159,6 +159,9 @@ type Transactions struct {
 	// MaxInactivePartitions specifies the maximum number of standby partitions. Defaults to 100 if not set.
 	// It does not depend on whether Transactions is enabled.
 	MaxInactivePartitions uint `json:"max_inactive_partitions,omitempty" toml:"max_inactive_partitions,omitempty"`
+
+	// Driver of snapshot, default is deepclone
+	Driver string `json:"driver,omitempty" toml:"driver,omitempty"`
 }
 
 // TimeoutConfig represents negotiation timeouts for remote Git operations
