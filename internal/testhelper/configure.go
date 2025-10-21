@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -183,10 +184,17 @@ func configureTestDirectory(logger log.Logger) (_ func(), returnedErr error) {
 		tempDirLocation = "/tmp"
 	}
 
+	currentUser, userErr  := user.Current()
+   	if userErr != nil {
+      return nil ,fmt.Errorf("could not get user: %w", userErr)
+   	}
+    name := currentUser.Name
+	id := currentUser.Uid
+
 	var err error
 	testDirectory, err = os.MkdirTemp(tempDirLocation, "gitaly-")
 	if err != nil {
-		return nil, fmt.Errorf("creating test directory: %w", err)
+		return nil, fmt.Errorf("user %s %s creating test directory: %w", name,id, err)
 	}
 
 	cleanup := func() {

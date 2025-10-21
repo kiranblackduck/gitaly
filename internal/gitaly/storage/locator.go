@@ -185,18 +185,24 @@ func ValidateGitDirectory(path string) error {
 		return errors.New("not a directory")
 	}
 
+	missingFiles := []string{}
+	
 	for _, file := range []string{"objects", "refs", "HEAD"} {
 		if _, err := os.Stat(filepath.Join(path, file)); err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("stat %q: %w", file, err)
 			}
-
-			return InvalidGitDirectoryError{MissingEntry: file}
+			missingFiles = append(missingFiles, file)
 		}
+	}
+
+	if len(missingFiles) > 0 {
+		return fmt.Errorf("invalid git directory: missing files/directories: %s", strings.Join(missingFiles, ", "))
 	}
 
 	return nil
 }
+
 
 // QuarantineDirectoryPrefix returns a prefix for use in the temporary directory. The prefix is
 // based on the relative repository path and will stay stable for any given repository. This allows

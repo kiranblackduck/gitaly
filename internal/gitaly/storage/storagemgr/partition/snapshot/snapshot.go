@@ -354,6 +354,9 @@ func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, re
 
 	// Track this repository subvolume for cleanup
 	s.repositoryPaths = append(s.repositoryPaths, snapshotPath)
+	if !isBtrfsSubvolume { 
+		s.repositoryPaths = append(s.repositoryPaths, originalPath)
+	}
 
 	return nil
 }
@@ -369,7 +372,7 @@ func convertToSubvolume(ctx context.Context, path string) error {
 	}
 
 	// Copy contents from old directory to new subvolume
-	cmd = exec.CommandContext(ctx, "cp", "-a", path+"/.", tempPath+"/")
+	cmd = exec.CommandContext(ctx, "cp", "-R", "-a", path+"/.", tempPath+"/")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		// Clean up the temp subvolume if copy fails
 		_ = deleteBtrfsSnapshot(ctx, tempPath, false)

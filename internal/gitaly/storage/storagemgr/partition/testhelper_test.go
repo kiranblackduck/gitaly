@@ -629,6 +629,7 @@ func RequireRepositories(tb testing.TB, ctx context.Context, cfg config.Cfg, sto
 		}
 
 		if err := storage.ValidateGitDirectory(path); err != nil {
+			fmt.Printf("not vlaid git repo: %v\n", err)
 			require.ErrorAs(tb, err, &storage.InvalidGitDirectoryError{})
 			return nil
 		}

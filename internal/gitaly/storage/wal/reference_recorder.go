@@ -66,7 +66,7 @@ func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePat
 
 	preImagePackedRefsPath := filepath.Join(tmpDir, "packed-refs")
 	postImagePackedRefsPath := filepath.Join(repoRoot, "packed-refs")
-	if err := os.Symlink(postImagePackedRefsPath, preImagePackedRefsPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := copyWithReflink(postImagePackedRefsPath, preImagePackedRefsPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("btrfs link record pre-image packed-refs: %w", err)
 	}
 

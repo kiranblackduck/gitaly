@@ -60,6 +60,31 @@ func copyWithReflink(src, dst string) error {
 }
 
 
+func copyWithReflink(src, dst string) error {
+    srcInfo, err := os.Stat(src)
+    if err != nil {
+        return fmt.Errorf("stat source: %w", err)
+    }
+
+    var cmd *exec.Cmd
+    if srcInfo.IsDir() {
+        if err = os.MkdirAll(dst, srcInfo.Mode()); err != nil {
+            return fmt.Errorf("creating destination %q: %w", dst, err)
+        }
+        cmd = exec.Command("cp", "-R", "--reflink=auto", "-a", src+"/.", dst)
+    } else {
+        cmd = exec.Command("cp", "--reflink=auto", "-a", src, dst)
+    }
+
+    // Use CombinedOutput OR explicit pipes, not both
+    output, err := cmd.CombinedOutput()
+    if err != nil {
+        return fmt.Errorf("copy failed src=%q dst=%q: %w, output: %s", src, dst, err, output)
+    }
+
+    return nil
+}
+
 // NewEntry returns a new Entry that can be used to construct a write-ahead
 // log entry.
 func NewEntry(stateDirectory string) *Entry {

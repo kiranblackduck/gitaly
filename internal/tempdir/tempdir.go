@@ -3,8 +3,11 @@ package tempdir
 import (
 	"context"
 	"fmt"
+	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
@@ -40,6 +43,12 @@ func NewWithPrefix(ctx context.Context, storageName, prefix string, logger log.L
 	}
 
 	cleanup := func() {
+		// First try to delete as btrfs subvolume
+		cmd := exec.Command("btrfs", "subvolume", "delete", dir.path)
+		if err := cmd.Run(); err == nil {
+			// Successfully deleted as subvolume
+			logger.WithError(err).WithField("temporary_directory", dir.path).ErrorContext(ctx, "failed to cleanup btrfs subvolume  temp dir")
+		}
 		if err := os.RemoveAll(dir.path); err != nil {
 			logger.WithError(err).WithField("temporary_directory", dir.path).ErrorContext(ctx, "failed to cleanup temp dir")
 		}
@@ -54,7 +63,6 @@ func NewWithoutContext(storageName string, logger log.Logger, locator storage.Lo
 	prefix := fmt.Sprintf("%s-repositories.old.%d.", storageName, time.Now().Unix())
 	return newDirectory(context.Background(), storageName, prefix, logger, locator)
 }
-
 // NewRepository is the same as New, but it returns a *gitalypb.Repository for the created directory
 // as well as the bare path as a string, and a cleanup function that must be called to remove the directory.
 func NewRepository(ctx context.Context, storageName string, logger log.Logger, locator storage.Locator) (*gitalypb.Repository, Dir, func(), error) {
@@ -89,13 +97,62 @@ func newDirectory(ctx context.Context, storageName string, prefix string, logger
 		return Dir{}, err
 	}
 
-	tempDir, err := os.MkdirTemp(root, prefix)
+	// Try to create as btrfs subvolume first, fall back to regular directory
+	tempDir, err := createTempDirAsBtrfsSubvolume(ctx, root, prefix)
 	if err != nil {
-		return Dir{}, err
+		// If btrfs creation fails (not on btrfs, or btrfs not available),
+		// fall back to regular directory creation
+		tempDir, err = os.MkdirTemp(root, prefix)
+		if err != nil {
+			return Dir{}, err
+		}
 	}
 
 	return Dir{
 		logger: logger,
 		path:   tempDir,
-	}, err
+	}, nil
+}
+
+// createTempDirAsBtrfsSubvolume creates a temporary directory as a btrfs subvolume.
+// It returns an error if btrfs is not available or the operation fails.
+func createTempDirAsBtrfsSubvolume(ctx context.Context, root, prefix string) (string, error) {
+	// Check if we're on a btrfs filesystem
+	cmd := exec.CommandContext(ctx, "stat", "-f", "-c", "%T", root)
+	output, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(output)) != "btrfs" {
+		return "", fmt.Errorf("not a btrfs filesystem")
+	}
+
+	// Generate a unique name similar to os.MkdirTemp
+	// Try up to 10000 times to create a unique subvolume
+	for i := 0; i < 10000; i++ {
+		// Create a name with random suffix
+		name := prefix + randomString(10)
+		path := filepath.Join(root, name)
+
+		// Try to create the subvolume
+		cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "create", path)
+		if err := cmd.Run(); err != nil {
+			// If it already exists, try again with a new name
+			if strings.Contains(err.Error(), "already exists") {
+				continue
+			}
+			return "", fmt.Errorf("create btrfs subvolume: %w", err)
+		}
+
+		return path, nil
+	}
+
+	return "", fmt.Errorf("could not create unique btrfs subvolume after 10000 attempts")
+}
+
+// randomString generates a random string of the given length
+func randomString(length int) string {
+	const charset = "abcdefghijklmnopqrstuvwxyz0123456789"
+	b := make([]byte, length)
+	for i := range b {
+		b[i] = charset[rand.Intn(len(charset))]
+	}
+	return string(b)
 }

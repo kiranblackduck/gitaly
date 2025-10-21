@@ -278,7 +278,7 @@ func PerformRepack(ctx context.Context, repo *localrepo.Repo, cfg config.RepackO
 			return structerr.New("repack failed with error code %d", exitErr.ExitCode()).WithMetadata("stderr", stderr.String())
 		}
 
-		return fmt.Errorf("repack failed: %w", err)
+		return fmt.Errorf("repack failed: %w", err.Error())
 	}
 
 	return nil
