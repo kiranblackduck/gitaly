@@ -76,7 +76,7 @@ func Link(ctx context.Context, pool, repo *localrepo.Repo, txManager transaction
 		}
 
 		if err := tx.FS().RecordFile(alternatesRelativePath); err != nil {
-			return fmt.Errorf("record alternates file")
+			return fmt.Errorf("record alternates file: %w", err)
 		}
 	}
 

@@ -1,15 +1,20 @@
 package wal
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 
+	// "syscall"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"golang.org/x/sys/unix"
 )
 
 // Entry represents a write-ahead log entry.
@@ -76,7 +81,7 @@ func (e *Entry) stageFile(path string) (string, error) {
 	// The file names within the log entry are not important as the manifest records the
 	// actual name the file will be linked as.
 	fileName := strconv.FormatUint(e.fileIDSequence, 36)
-	if err := os.Link(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
+	if err := LinkOrReflink(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
 		return "", fmt.Errorf("link: %w", err)
 	}
 
@@ -118,4 +123,54 @@ func (e *Entry) CreateLink(sourceRelativePath, destinationRelativePath string) {
 // RemoveDirectoryEntry records the removal of the directory entry at the given path.
 func (e *Entry) RemoveDirectoryEntry(relativePath string) {
 	e.operations.removeDirectoryEntry(relativePath)
+}
+// LinkOrReflink attempts to create a hard link, and if that fails due to cross-device,
+// falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
+func LinkOrReflink(src, dst string) error {
+	// Try hard link first (works within same subvolume)
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	} else if !errors.Is(err, syscall.EXDEV) {
+		// Some other error, not cross-device
+		return err
+	}
+
+	// Hard link failed due to cross-device - try reflink
+	if err := reflink(src, dst); err != nil {
+		return fmt.Errorf("reflink: %w", err)
+	}
+
+	return nil
+}
+
+// reflink creates a copy-on-write copy of src to dst using btrfs reflink.
+// This is space-efficient like hard links but works across subvolumes.
+func reflink(src, dst string) error {
+	srcFile, err := os.Open(src)
+	if err != nil {
+		return fmt.Errorf("open source: %w", err)
+	}
+	defer srcFile.Close()
+
+	srcInfo, err := srcFile.Stat()
+	if err != nil {
+		return fmt.Errorf("stat source: %w", err)
+	}
+
+	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
+	if err != nil {
+		return fmt.Errorf("create destination: %w", err)
+	}
+	defer dstFile.Close()
+
+	// Use FICLONE ioctl to create a reflink (COW copy)
+	err = unix.IoctlFileClone(int(dstFile.Fd()), int(srcFile.Fd()))
+	if err != nil {
+		// Reflink failed - fall back to regular copy
+		if _, err := io.Copy(dstFile, srcFile); err != nil {
+			return fmt.Errorf("copy data: %w", err)
+		}
+	}
+
+	return nil
 }
