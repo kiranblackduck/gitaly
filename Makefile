@@ -8,7 +8,7 @@
 # for development environment "development". Presently "build" mode eliminates
 # dependency on host to have "git" installed and utilizes "git" compiled
 # within this project
-BUILD_MODE			=development
+BUILD_MODE ?= development
 
 # Unexport environment variables which have an effect on Git itself.
 # We need to keep GIT_PREFIX because it's used to determine where our
