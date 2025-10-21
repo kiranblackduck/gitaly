@@ -1,0 +1,6 @@
+{
+    "go.testEnvVars": {
+        "TEST_TMP_DIR": "/mnt/git-repositories/tmp"
+    },
+    "go.testFlags": ["-v"]
+}
