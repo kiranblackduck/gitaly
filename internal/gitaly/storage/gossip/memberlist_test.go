@@ -106,9 +106,9 @@ func TestMemberlistManager_StartAndShutdown(t *testing.T) {
 		// Start once
 		err = manager.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager.Shutdown(ctx)
-		}()
+		})
 
 		// Try to start again
 		err = manager.Start(ctx)
@@ -193,9 +193,9 @@ func TestMemberlistManager_JoinCluster(t *testing.T) {
 		// Should start successfully even without seeds
 		err = manager.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager.Shutdown(ctx)
-		}()
+		})
 
 		assert.True(t, manager.IsAlive())
 		assert.Equal(t, 1, manager.NumMembers(), "should only have local node")
@@ -214,9 +214,9 @@ func TestMemberlistManager_JoinCluster(t *testing.T) {
 		// Should start successfully but log warning about failed join
 		err = manager.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager.Shutdown(ctx)
-		}()
+		})
 
 		assert.True(t, manager.IsAlive())
 		// Should still work standalone
@@ -238,9 +238,9 @@ func TestMemberlistManager_JoinCluster(t *testing.T) {
 
 		err = manager1.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager1.Shutdown(ctx)
-		}()
+		})
 
 		// Start second node with first node as seed
 		cfg2 := DefaultConfig(&Config{
@@ -253,9 +253,9 @@ func TestMemberlistManager_JoinCluster(t *testing.T) {
 
 		err = manager2.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager2.Shutdown(ctx)
-		}()
+		})
 
 		// Wait for gossip to propagate
 		require.Eventually(t, func() bool {
@@ -298,9 +298,9 @@ func TestMemberlistManager_WithMetrics(t *testing.T) {
 
 		err = manager.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager.Shutdown(ctx)
-		}()
+		})
 
 		// Wait for metrics to be initialized
 		require.Eventually(t, func() bool {
@@ -345,9 +345,9 @@ func TestMemberlistManager_EventCallbacks(t *testing.T) {
 
 		err = manager1.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager1.Shutdown(ctx)
-		}()
+		})
 
 		// Start second node
 		cfg2 := DefaultConfig(&Config{
@@ -360,9 +360,9 @@ func TestMemberlistManager_EventCallbacks(t *testing.T) {
 
 		err = manager2.Start(ctx)
 		require.NoError(t, err)
-		defer func() {
+		t.Cleanup(func() {
 			_ = manager2.Shutdown(ctx)
-		}()
+		})
 
 		// Wait for join callback
 		select {
@@ -397,9 +397,9 @@ func TestMemberlistManager_GetMethods(t *testing.T) {
 	// After start
 	err = manager.Start(ctx)
 	require.NoError(t, err)
-	defer func() {
+	t.Cleanup(func() {
 		_ = manager.Shutdown(ctx)
-	}()
+	})
 
 	assert.NotNil(t, manager.GetLocalNode())
 	assert.NotNil(t, manager.GetMembers())

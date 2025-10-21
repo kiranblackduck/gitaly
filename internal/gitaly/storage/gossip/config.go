@@ -52,7 +52,7 @@ func DefaultConfig(userConfig *Config) *Config {
 // detectAdvertiseAddr attempts to auto-detect a suitable advertise address.
 // It tries the following strategies in order:
 // 1. Use the provided listenAddr if it's a valid non-0.0.0.0 address
-// 2. Use the system hostname
+// 2. Use the system hostname's IP address
 // 3. Fall back to 127.0.0.1
 func detectAdvertiseAddr(listenAddr string) string {
 	// If listenAddr is provided and not 0.0.0.0, use it
@@ -65,12 +65,14 @@ func detectAdvertiseAddr(listenAddr string) string {
 		return listenAddr
 	}
 
-	// Try to get the hostname
+	// Try to get the hostname and resolve it to an IP address
 	hostname, err := os.Hostname()
 	if err == nil && hostname != "" {
-		// Verify the hostname is resolvable
+		// Verify the hostname is resolvable and return the first IP address
 		if addrs, err := net.LookupHost(hostname); err == nil && len(addrs) > 0 {
-			return hostname
+			// Return the first resolved IP address instead of the hostname
+			// This ensures memberlist receives a valid IP address
+			return addrs[0]
 		}
 	}
 
