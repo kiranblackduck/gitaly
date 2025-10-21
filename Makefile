@@ -777,8 +777,8 @@ ${DEPENDENCY_DIR}/git-filter-repo.version: dependency-version | ${DEPENDENCY_DIR
 # otherwise try to rebuild all targets depending on it whenever we build
 # something else. We thus depend on the Makefile instead.
 
-${DEPENDENCY_DIR}/git-master/Makefile: GIT_VERSION_REF=$(GIT_VERSION_MASTER)
-${DEPENDENCY_DIR}/git-2.50/Makefile: GIT_VERSION_REF=$(GIT_VERSION_2_50)
+${DEPENDENCY_DIR}/git-master/Makefile: GIT_VERSION_REF=${GIT_VERSION_MASTER}
+${DEPENDENCY_DIR}/git-2.50/Makefile: GIT_VERSION_REF=${GIT_VERSION_2_50}
 
 ${DEPENDENCY_DIR}/git-%/Makefile: ${DEPENDENCY_DIR}/git-%.version
 	@ # In builder mode we don't want to depend on git to build git
