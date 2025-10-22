@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
-
-	// "syscall"
+	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/keyvalue"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
-	"golang.org/x/sys/unix"
 )
 
 // applyOperations applies the operations from the log entry to the storage.
@@ -38,7 +34,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			}
 
 			destinationPath := string(op.GetDestinationPath())
-	
 			if err := LinkOrReflink(
 				filepath.Join(basePath, string(op.GetSourcePath())),
 				filepath.Join(storageRoot, destinationPath),
@@ -92,26 +87,37 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 
 	// Sync all the dirty directories.
 	for relativePath := range dirtyDirectories {
-		if err := sync(ctx, filepath.Join(storageRoot, relativePath)); err != nil {
+		absPath := filepath.Join(storageRoot, relativePath)
+
+		// If the target directory does not exist, skip syncing it.
+		if _, err := os.Stat(absPath); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return fmt.Errorf("stat: %w", err)
+		}
+
+		if err := sync(ctx, absPath); err != nil {
 			return fmt.Errorf("sync: %w", err)
+		}
+
+		parent := filepath.Dir(absPath)
+		if _, err := os.Stat(parent); err == nil {
+			if err := sync(ctx, parent); err != nil {
+				return fmt.Errorf("sync parent: %w", err)
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("stat parent: %w", err)
 		}
 	}
 
 	return nil
 }
+
 // LinkOrReflink attempts to create a hard link, and if that fails due to cross-device,
 // falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
 func LinkOrReflink(src, dst string) error {
-	// Try hard link first (works within same subvolume)
-	if err := os.Link(src, dst); err == nil {
-		return nil
-	} else if !errors.Is(err, syscall.EXDEV) {
-		// Some other error, not cross-device
-		return err
-	}
-
-	// Hard link failed due to cross-device - try reflink
-	if err := reflink(src, dst); err != nil {
+	if err := reflink.Auto(src, dst); err != nil {
 		return fmt.Errorf("reflink: %w", err)
 	}
 
@@ -120,32 +126,32 @@ func LinkOrReflink(src, dst string) error {
 
 // reflink creates a copy-on-write copy of src to dst using btrfs reflink.
 // This is space-efficient like hard links but works across subvolumes.
-func reflink(src, dst string) error {
-	srcFile, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("open source: %w", err)
-	}
-	defer srcFile.Close()
+// func reflink(src, dst string) error {
+// 	srcFile, err := os.Open(src)
+// 	if err != nil {
+// 		return fmt.Errorf("open source: %w", err)
+// 	}
+// 	defer srcFile.Close()
 
-	srcInfo, err := srcFile.Stat()
-	if err != nil {
-		return fmt.Errorf("stat source: %w", err)
-	}
+// 	srcInfo, err := srcFile.Stat()
+// 	if err != nil {
+// 		return fmt.Errorf("stat source: %w", err)
+// 	}
 
-	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
-	if err != nil {
-		return fmt.Errorf("create destination: %w", err)
-	}
-	defer dstFile.Close()
+// 	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
+// 	if err != nil {
+// 		return fmt.Errorf("create destination: %w", err)
+// 	}
+// 	defer dstFile.Close()
 
-	// Use FICLONE ioctl to create a reflink (COW copy)
-	err = unix.IoctlFileClone(int(dstFile.Fd()), int(srcFile.Fd()))
-	if err != nil {
-		// Reflink failed - fall back to regular copy
-		if _, err := io.Copy(dstFile, srcFile); err != nil {
-			return fmt.Errorf("copy data: %w", err)
-		}
-	}
+// 	// Use FICLONE ioctl to create a reflink (COW copy)
+// 	err = unix.IoctlFileClone(int(dstFile.Fd()), int(srcFile.Fd()))
+// 	if err != nil {
+// 		// Reflink failed - fall back to regular copy
+// 		if _, err := io.Copy(dstFile, srcFile); err != nil {
+// 			return fmt.Errorf("copy data: %w", err)
+// 		}
+// 	}
 
-	return nil
-}
+// 	return nil
+// }

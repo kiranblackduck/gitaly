@@ -1,20 +1,15 @@
 package wal
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
-
-	// "syscall"
+	rf "github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
-	"golang.org/x/sys/unix"
 )
 
 // Entry represents a write-ahead log entry.
@@ -82,7 +77,7 @@ func (e *Entry) stageFile(path string) (string, error) {
 	// actual name the file will be linked as.
 	fileName := strconv.FormatUint(e.fileIDSequence, 36)
 	if err := LinkOrReflink(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
-		return "", fmt.Errorf("link: %w", err)
+		return "", fmt.Errorf("LinkOrReflink: %w", err)
 	}
 
 	return fileName, nil
@@ -127,16 +122,7 @@ func (e *Entry) RemoveDirectoryEntry(relativePath string) {
 // LinkOrReflink attempts to create a hard link, and if that fails due to cross-device,
 // falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
 func LinkOrReflink(src, dst string) error {
-	// Try hard link first (works within same subvolume)
-	if err := os.Link(src, dst); err == nil {
-		return nil
-	} else if !errors.Is(err, syscall.EXDEV) {
-		// Some other error, not cross-device
-		return err
-	}
-
-	// Hard link failed due to cross-device - try reflink
-	if err := reflink(src, dst); err != nil {
+	if err := rf.Auto(src, dst); err != nil {
 		return fmt.Errorf("reflink: %w", err)
 	}
 
@@ -145,32 +131,64 @@ func LinkOrReflink(src, dst string) error {
 
 // reflink creates a copy-on-write copy of src to dst using btrfs reflink.
 // This is space-efficient like hard links but works across subvolumes.
-func reflink(src, dst string) error {
-	srcFile, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("open source: %w", err)
-	}
-	defer srcFile.Close()
+// func reflink(src, dst string) error {
+// 	srcFile, err := os.Open(src)
+// 	if err != nil {
+// 		return fmt.Errorf("open source: %w", err)
+// 	}
+// 	defer srcFile.Close()
 
-	srcInfo, err := srcFile.Stat()
-	if err != nil {
-		return fmt.Errorf("stat source: %w", err)
-	}
+// 	srcInfo, err := srcFile.Stat()
+// 	if err != nil {
+// 		return fmt.Errorf("stat source: %w", err)
+// 	}
 
-	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
-	if err != nil {
-		return fmt.Errorf("create destination: %w", err)
-	}
-	defer dstFile.Close()
+// 	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
+// 	if err != nil {
+// 		return fmt.Errorf("create destination: %w", err)
+// 	}
+// 	defer dstFile.Close()
 
-	// Use FICLONE ioctl to create a reflink (COW copy)
-	err = unix.IoctlFileClone(int(dstFile.Fd()), int(srcFile.Fd()))
-	if err != nil {
-		// Reflink failed - fall back to regular copy
-		if _, err := io.Copy(dstFile, srcFile); err != nil {
-			return fmt.Errorf("copy data: %w", err)
-		}
-	}
+// 	// Use FICLONE ioctl to create a reflink (COW copy)
+// 	err = unix.IoctlFileClone(int(dstFile.Fd()), int(srcFile.Fd()))
+// 	if err != nil {
+// 		// Reflink failed - fall back to regular copy
+// 		if _, err := io.Copy(dstFile, srcFile); err != nil {
+// 			return fmt.Errorf("copy data: %w", err)
+// 		}
+// 	}
 
-	return nil
-}
+// 	return nil
+// }
+
+// func copyWithReflink(src, dst string) error {
+//     // Get source info
+//     srcInfo, err := os.Stat(src)
+//     if err != nil {
+//         return err
+//     }
+    
+//     // If source is a directory, copy its contents
+//     if srcInfo.IsDir() {
+//         // Create destination if it doesn't exist
+//         err = os.MkdirAll(dst, srcInfo.Mode())
+//         if err != nil {
+//             return err
+//         }
+        
+//         cmd := exec.Command("cp", "-R", "--reflink=auto", "-a", src+"/.", dst)
+//         output, err := cmd.CombinedOutput()
+//         if err != nil {
+//             return fmt.Errorf("copy failed: %v, output: %s", err, output)
+//         }
+//     } else {
+//         // Single file copy
+//         cmd := exec.Command("cp", "--reflink=auto", "-a", src, dst)
+//         output, err := cmd.CombinedOutput()
+//         if err != nil {
+//             return fmt.Errorf("copy failed: %v, output: %s", err, output)
+//         }
+//     }
+    
+//     return os.RemoveAll(src)
+// }

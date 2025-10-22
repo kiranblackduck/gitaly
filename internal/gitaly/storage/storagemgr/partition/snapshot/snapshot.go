@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
@@ -665,7 +666,7 @@ func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDir
 			}
 		} else if info.Mode().IsRegular() {
 			stats.fileCount++
-			if err := os.Link(oldPath, newPath); err != nil {
+			if err := reflink.Auto(oldPath, newPath); err != nil {
 				return fmt.Errorf("link file: %w", err)
 			}
 		} else {
