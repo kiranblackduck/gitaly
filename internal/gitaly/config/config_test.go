@@ -3225,3 +3225,96 @@ func TestLoadDefaults(t *testing.T) {
 		},
 	}, cfg)
 }
+
+func TestLoadRaftWithGossip(t *testing.T) {
+	t.Parallel()
+
+	t.Run("raft without gossip config", func(t *testing.T) {
+		cfg, err := Load(strings.NewReader(`
+[transactions]
+enabled = true
+
+[raft]
+enabled = true
+cluster_id = "4f04a0e2-0db8-4bfa-b846-01b5b4a093fb"
+snapshot_dir = "` + testhelper.TempDir(t) + `"
+	`))
+		require.NoError(t, err)
+
+		require.True(t, cfg.Raft.Enabled)
+		require.Nil(t, cfg.Raft.Gossip, "gossip config should be nil when not specified")
+	})
+
+	t.Run("raft with minimal gossip config", func(t *testing.T) {
+		cfg, err := Load(strings.NewReader(`
+[transactions]
+enabled = true
+
+[raft]
+enabled = true
+cluster_id = "4f04a0e2-0db8-4bfa-b846-01b5b4a093fb"
+snapshot_dir = "` + testhelper.TempDir(t) + `"
+
+  [raft.gossip]
+	`))
+		require.NoError(t, err)
+
+		require.True(t, cfg.Raft.Enabled)
+		require.NotNil(t, cfg.Raft.Gossip)
+		// Fields should be zero values, defaults are applied later
+		require.Equal(t, "", cfg.Raft.Gossip.BindAddr)
+		require.Equal(t, 0, cfg.Raft.Gossip.BindPort)
+	})
+
+	t.Run("raft with full gossip config", func(t *testing.T) {
+		cfg, err := Load(strings.NewReader(`
+[transactions]
+enabled = true
+
+[raft]
+enabled = true
+cluster_id = "4f04a0e2-0db8-4bfa-b846-01b5b4a093fb"
+snapshot_dir = "` + testhelper.TempDir(t) + `"
+
+  [raft.gossip]
+  bind_addr = "192.168.1.100"
+  bind_port = 8000
+  advertise_addr = "10.0.1.5"
+  advertise_port = 9000
+  seeds = ["node1:7946", "node2:7946"]
+	`))
+		require.NoError(t, err)
+
+		require.True(t, cfg.Raft.Enabled)
+		require.NotNil(t, cfg.Raft.Gossip)
+		require.Equal(t, "192.168.1.100", cfg.Raft.Gossip.BindAddr)
+		require.Equal(t, 8000, cfg.Raft.Gossip.BindPort)
+		require.Equal(t, "10.0.1.5", cfg.Raft.Gossip.AdvertiseAddr)
+		require.Equal(t, 9000, cfg.Raft.Gossip.AdvertisePort)
+		require.Len(t, cfg.Raft.Gossip.Seeds, 2)
+		require.Contains(t, cfg.Raft.Gossip.Seeds, "node1:7946")
+		require.Contains(t, cfg.Raft.Gossip.Seeds, "node2:7946")
+	})
+
+	t.Run("raft with partial gossip config", func(t *testing.T) {
+		cfg, err := Load(strings.NewReader(`
+[transactions]
+enabled = true
+
+[raft]
+enabled = true
+cluster_id = "4f04a0e2-0db8-4bfa-b846-01b5b4a093fb"
+snapshot_dir = "` + testhelper.TempDir(t) + `"
+
+  [raft.gossip]
+  advertise_addr = "10.0.1.5"
+  seeds = ["node1:7946"]
+	`))
+		require.NoError(t, err)
+
+		require.True(t, cfg.Raft.Enabled)
+		require.NotNil(t, cfg.Raft.Gossip)
+		require.Equal(t, "10.0.1.5", cfg.Raft.Gossip.AdvertiseAddr)
+		require.Len(t, cfg.Raft.Gossip.Seeds, 1)
+	})
+}
