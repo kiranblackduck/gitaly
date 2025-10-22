@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/gitcmd"
@@ -406,7 +407,7 @@ func (s *server) extractTarToDirectory(ctx context.Context, reader io.Reader, ta
 				return fmt.Errorf("removing existing file for hard link %s: %w", targetPath, err)
 			}
 
-			if err := os.Link(linkTarget, targetPath); err != nil {
+			if err := reflink.Auto(linkTarget, targetPath); err != nil {
 				return fmt.Errorf("creating hard link %s -> %s: %w", targetPath, linkTarget, err)
 			}
 

@@ -9,8 +9,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/safe"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
@@ -178,12 +180,12 @@ func migrate(ctx context.Context, sourcePath, targetPath string) error {
 func finalizeObjectFile(sourcePath, targetPath string) error {
 	// We first try to link the file via a hardlink. The benefit compared to doing a rename is
 	// that in case of a collision, we do not replace the target.
-	err := os.Link(sourcePath, targetPath)
+	err := reflink.Auto(sourcePath, targetPath)
 
 	// In case the hardlink failed, we fall back to a rename.
 	renamed := false
 	if err != nil && !errors.Is(err, os.ErrExist) {
-		err = os.Rename(sourcePath, targetPath)
+		err = helper.RenameDirectoryWithReflink(sourcePath, targetPath)
 		renamed = err == nil
 	}
 

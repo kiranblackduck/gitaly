@@ -17,6 +17,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/transaction"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/safe"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
@@ -107,7 +108,7 @@ func SetCustomHooks(
 ) error {
 	repoPath, err := locator.GetRepoPath(ctx, repo)
 	if err != nil {
-		return fmt.Errorf("getting repo path: %w", err)
+		return fmt.Errorf("getting repo path %s: %w", repo.GetRelativePath(), err)
 	}
 
 	var originalCustomHooksRelativePath string
@@ -192,7 +193,7 @@ func SetCustomHooks(
 
 	// If the `custom_hooks` directory exists in the repository, move the
 	// current hooks to `previous_hooks` in the temporary directory.
-	if err := os.Rename(repoHooksPath, prevHooksPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := helper.RenameDirectoryWithReflink(repoHooksPath, prevHooksPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("moving current hooks to temp: %w", err)
 	}
 
@@ -209,7 +210,7 @@ func SetCustomHooks(
 	}
 
 	// Move `custom_hooks` from the temporary directory to the repository.
-	if err := os.Rename(tempHooksPath, repoHooksPath); err != nil {
+	if err := helper.RenameDirectoryWithReflink(tempHooksPath, repoHooksPath); err != nil {
 		return fmt.Errorf("moving new hooks to repo: %w", err)
 	}
 
@@ -320,3 +321,63 @@ func voteCustomHooks(
 
 	return nil
 }
+// moveDirectory moves a directory from src to dst, working across btrfs subvolumes.
+// func moveDirectory(ctx context.Context, src, dst string) error {
+// 	// Check if source exists
+// 	if _, err := os.Stat(src); err != nil {
+// 		return err
+// 	}
+
+// 	// Try simple rename first (fast path for same subvolume)
+// 	if err := os.Rename(src, dst); err == nil {
+// 		return nil
+// 	} else if !errors.Is(err, syscall.EXDEV) {
+// 		return err
+// 	}
+
+// 	// Cross-device move - ensure parent dir exists
+// 	if err := os.MkdirAll(filepath.Dir(dst), mode.Directory); err != nil {
+// 		return fmt.Errorf("create destination parent: %w", err)
+// 	}
+
+// 	// Use cp -r -a with reflinks
+// 	cmd := exec.CommandContext(ctx, "cp", "-r", "-a", "--reflink=auto", src, dst)
+// 	if output, err := cmd.CombinedOutput(); err != nil {
+// 		return fmt.Errorf("cp failed: %w, output: %s", err, string(output))
+// 	}
+
+// 	// Remove source after successful copy
+// 	return os.RemoveAll(src)
+// }
+
+// func copyWithReflink(src, dst string) error {
+// 	// Get source info
+// 	srcInfo, err := os.Stat(src)
+// 	if err != nil {
+// 		return err
+// 	}
+
+// 	// If source is a directory, copy its contents
+// 	if srcInfo.IsDir() {
+// 		// Create destination if it doesn't exist
+// 		err = os.MkdirAll(dst, srcInfo.Mode())
+// 		if err != nil {
+// 			return err
+// 		}
+
+// 		cmd := exec.Command("cp", "--reflink=always", "-a", "-T", src+"/.", dst)
+// 		output, err := cmd.CombinedOutput()
+// 		if err != nil {
+// 			return fmt.Errorf("copy failed: %v, output: %s", err, output)
+// 		}
+// 	} else {
+// 		// Single file copy
+// 		cmd := exec.Command("cp", "--reflink=auto", "-a", src, dst)
+// 		output, err := cmd.CombinedOutput()
+// 		if err != nil {
+// 			return fmt.Errorf("copy failed: %v, output: %s", err, output)
+// 		}
+// 	}
+
+// 	return os.RemoveAll(src)
+// }
