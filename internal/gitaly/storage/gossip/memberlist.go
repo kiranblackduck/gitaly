@@ -130,7 +130,7 @@ func (m *MemberlistManager) Start(ctx context.Context) error {
 	}
 
 	// Start periodic health updates with a cancellable context
-	healthCtx, cancel := context.WithCancel(context.Background())
+	healthCtx, cancel := context.WithCancel(ctx)
 	m.cancel = cancel
 	go m.periodicHealthUpdate(healthCtx)
 
@@ -357,6 +357,8 @@ func newMemberlistLogger(logger log.Logger) *stdlog.Logger {
 	if logrusLogger, ok := logger.(log.LogrusLogger); ok {
 		return stdlog.New(logrusLogger.Output(), "[memberlist] ", 0)
 	}
-	// Fallback to stderr if we can't get the output writer
+	// Fallback to stderr for defensive programming in case of unexpected logger types.
+	// This should not be reached in practice since all Gitaly loggers are LogrusLogger instances,
+	// but provides a safe default rather than panicking.
 	return stdlog.New(stdlog.Writer(), "[memberlist] ", 0)
 }

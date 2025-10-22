@@ -170,7 +170,7 @@ func NewRoutingUpdate(
 }
 
 // IsNewer returns true if this update is newer than the other update based on term/index comparison.
-// This implements the same conflict resolution logic as routing_table.go:90-95.
+// This implements the same conflict resolution logic as RoutingTable.SetEntry.
 func IsNewer(update, other *gitalypb.GossipRoutingTableUpdate) bool {
 	if update.GetTerm() > other.GetTerm() {
 		return true

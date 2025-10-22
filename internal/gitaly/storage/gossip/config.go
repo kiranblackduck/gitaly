@@ -21,6 +21,7 @@ func DefaultConfig(userConfig *Config) *Config {
 
 	// Auto-detect advertise address if not provided
 	cfg.AdvertiseAddr = detectAdvertiseAddr("")
+	// Default AdvertisePort to BindPort
 	cfg.AdvertisePort = cfg.BindPort
 
 	// Apply user overrides if provided
@@ -30,16 +31,15 @@ func DefaultConfig(userConfig *Config) *Config {
 		}
 		if userConfig.BindPort != 0 {
 			cfg.BindPort = userConfig.BindPort
-			// Update AdvertisePort default to match custom BindPort
-			if userConfig.AdvertisePort == 0 {
-				cfg.AdvertisePort = userConfig.BindPort
-			}
 		}
 		if userConfig.AdvertiseAddr != "" {
 			cfg.AdvertiseAddr = userConfig.AdvertiseAddr
 		}
 		if userConfig.AdvertisePort != 0 {
 			cfg.AdvertisePort = userConfig.AdvertisePort
+		} else {
+			// Update AdvertisePort to match custom BindPort when not explicitly set
+			cfg.AdvertisePort = cfg.BindPort
 		}
 		if len(userConfig.Seeds) > 0 {
 			cfg.Seeds = userConfig.Seeds
@@ -52,8 +52,10 @@ func DefaultConfig(userConfig *Config) *Config {
 // detectAdvertiseAddr attempts to auto-detect a suitable advertise address.
 // It tries the following strategies in order:
 // 1. Use the provided listenAddr if it's a valid non-0.0.0.0 address
-// 2. Use the system hostname's IP address
+// 2. Resolve the system hostname to its first IP address
 // 3. Fall back to 127.0.0.1
+//
+// Note: Returns IP addresses rather than hostnames for memberlist compatibility.
 func detectAdvertiseAddr(listenAddr string) string {
 	// If listenAddr is provided and not 0.0.0.0, use it
 	if listenAddr != "" && listenAddr != "0.0.0.0" && listenAddr != "[::]" {
