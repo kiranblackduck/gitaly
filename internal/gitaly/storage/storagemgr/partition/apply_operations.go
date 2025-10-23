@@ -7,8 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
+
 	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/keyvalue"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
 )
 
@@ -47,7 +50,7 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			op := wrapper.CreateDirectory
 
 			path := string(op.GetPath())
-			if err := os.Mkdir(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
+			if err := os.MkdirAll(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
 				return fmt.Errorf("mkdir: %w", err)
 			}
 
@@ -66,8 +69,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			// Remove the dirty marker from the removed directory entry if it exists. There's
 			// no need to sync it anymore as it doesn't exist.
 			delete(dirtyDirectories, path)
-			// Sync the parent directory where directory entry was removed from.
-			dirtyDirectories[filepath.Dir(path)] = struct{}{}
 		case *gitalypb.LogEntry_Operation_SetKey_:
 			op := wrapper.SetKey
 
@@ -100,15 +101,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 		if err := sync(ctx, absPath); err != nil {
 			return fmt.Errorf("sync: %w", err)
 		}
-
-		parent := filepath.Dir(absPath)
-		if _, err := os.Stat(parent); err == nil {
-			if err := sync(ctx, parent); err != nil {
-				return fmt.Errorf("sync parent: %w", err)
-			}
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("stat parent: %w", err)
-		}
 	}
 
 	return nil
@@ -117,6 +109,21 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 // LinkOrReflink attempts to create a hard link, and if that fails due to cross-device,
 // falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
 func LinkOrReflink(src, dst string) error {
+	// Ensure the parent directory exists
+	dstDir := filepath.Dir(dst)
+	if err := os.MkdirAll(dstDir, mode.Directory); err != nil {
+		return fmt.Errorf("create parent directory: %w", err)
+	}
+
+	// Try hard link first (fast path for same subvolume)
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	} else if !errors.Is(err, syscall.EXDEV) && !errors.Is(err, fs.ErrExist) {
+		// Some error other than cross-device or already exists
+		return fmt.Errorf("link: %w", err)
+	}
+
+	// Hard link failed due to cross-device - use reflink
 	if err := reflink.Auto(src, dst); err != nil {
 		return fmt.Errorf("reflink: %w", err)
 	}
