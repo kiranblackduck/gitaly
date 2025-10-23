@@ -20,8 +20,8 @@ const optionsRamping = () => {
         preAllocatedVUs: 1000
     }
 
-    const stages_read = [{target: 125, duration: '20s'}, {target: 250, duration: '10s'}, {target: 500, duration: '20s'}, {target: 250, duration: '10s'}]
-    const stages_write = [{target: 2, duration: '20s'}, {target: 4, duration: '10s'}, {target: 5, duration: '20s'}, {target: 4, duration: '20s'}]
+    const stages_read = [{target: 125, duration: '100s'}, {target: 250, duration: '50s'}, {target: 500, duration: '100s'}, {target: 250, duration: '50s'}]
+    const stages_write = [{target: 2, duration: '100s'}, {target: 4, duration: '50s'}, {target: 5, duration: '100s'}, {target: 4, duration: '50s'}]
 
     return {
         scenarios: {

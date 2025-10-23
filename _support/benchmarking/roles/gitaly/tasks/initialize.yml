@@ -80,6 +80,7 @@
       if [[ "{{ item.name }}" = "files" ]]; then
         git -C {{ item.name }} pack-refs --all --auto
       fi
+    
       rm base_refs
     fi
   args:
