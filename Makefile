@@ -14,7 +14,9 @@ BUILD_MODE ?= development
 # We need to keep GIT_PREFIX because it's used to determine where our
 # self-built Git should be installed into. It's probably not going to
 # matter much though.
+ifeq ($(BUILD_MODE),development)
 unexport $(filter-out GIT_PREFIX,$(shell git rev-parse --local-env-vars))
+endif
 
 # Call `make V=1` in order to print commands verbosely.
 ifeq ($(V),1)
@@ -173,7 +175,8 @@ GIT_VERSION_PREV ?= d5518d52b23dc4d7d001b0725c5faab4063a3598
 # GIT_VERSION_x_xx defines versions for each instance of bundled Git we ship. When a new
 # major version is added, be sure to update GIT_PACKED_EXECUTABLES, the *-bundled-git targets,
 # and add new targets under the "# These targets build specific releases of Git." section.
-GIT_VERSION_2_50 ?= v2.50.1.gl1
+# GIT_VERSION_2_50 ?= v2.50.1.gl1
+GIT_VERSION_2_50 ?= 828736d9bd3aee91ed98ec4024eb09ad25aefceb
 #
 # OVERRIDE_GIT_VERSION allows you to specify a custom semver value to be reported by the
 # `git --version` command. This affects bundled and non-bundled Git, and can be used whenever
@@ -224,6 +227,11 @@ ifeq ($(origin GIT_BUILD_OPTIONS),undefined)
     GIT_MESON_BUILD_OPTIONS += -Dpython=disabled
     GIT_MESON_BUILD_OPTIONS += -Dtests=false
     GIT_MESON_BUILD_OPTIONS += -Dwrap_mode=nofallback
+    GIT_MESON_BUILD_OPTIONS += -Dc_args="${CFLAGS}"
+    GIT_MESON_BUILD_OPTIONS += -Dcpp_args="${CXXFLAGS}"
+    GIT_MESON_BUILD_OPTIONS += -Dc_link_args="${LDFLAGS}"
+    GIT_MESON_BUILD_OPTIONS += -Dcpp_link_args="${LDFLAGS}"
+
 
     # Use non-collision-detecting SHA1 implementation in non-cryptographic scenarios
     # to improve performance. This is only enabled for Linux platforms.
@@ -778,7 +786,8 @@ ${DEPENDENCY_DIR}/git-filter-repo.version: dependency-version | ${DEPENDENCY_DIR
 # something else. We thus depend on the Makefile instead.
 
 ${DEPENDENCY_DIR}/git-master/Makefile: GIT_VERSION_REF=${GIT_VERSION_MASTER}
-${DEPENDENCY_DIR}/git-2.50/Makefile: GIT_VERSION_REF=${GIT_VERSION_2_50}
+${DEPENDENCY_DIR}/git-v2.50/Makefile: GIT_VERSION_REF=${GIT_VERSION_2_50}
+${DEPENDENCY_DIR}/git-distribution/Makefile: GIT_VERSION_REF=${GIT_VERSION_MASTER}
 
 ${DEPENDENCY_DIR}/git-%/Makefile: ${DEPENDENCY_DIR}/git-%.version
 	@ # In builder mode we don't want to depend on git to build git
