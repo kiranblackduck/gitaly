@@ -7,11 +7,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	// "sort"
+	// "strings"
 	"syscall"
 
-	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/keyvalue"
-	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
+
+	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
 )
 
@@ -50,7 +52,9 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			op := wrapper.CreateDirectory
 
 			path := string(op.GetPath())
-			if err := os.MkdirAll(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
+			fmt.Printf("applyOperations: CreateDirectory for path: %s\n", path)
+
+			if err := os.Mkdir(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
 				return fmt.Errorf("mkdir: %w", err)
 			}
 
@@ -62,6 +66,7 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			op := wrapper.RemoveDirectoryEntry
 
 			path := string(op.GetPath())
+			fmt.Println("apply ops: Removing" , filepath.Join(storageRoot, path))
 			if err := os.Remove(filepath.Join(storageRoot, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("remove: %w", err)
 			}
@@ -90,14 +95,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 	for relativePath := range dirtyDirectories {
 		absPath := filepath.Join(storageRoot, relativePath)
 
-		// If the target directory does not exist, skip syncing it.
-		if _, err := os.Stat(absPath); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			return fmt.Errorf("stat: %w", err)
-		}
-
 		if err := sync(ctx, absPath); err != nil {
 			return fmt.Errorf("sync: %w", err)
 		}
@@ -111,8 +108,9 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 func LinkOrReflink(src, dst string) error {
 	// Ensure the parent directory exists
 	dstDir := filepath.Dir(dst)
-	if err := os.MkdirAll(dstDir, mode.Directory); err != nil {
-		return fmt.Errorf("create parent directory: %w", err)
+	fmt.Println("ensuring parent directory exists", dstDir)
+	if _, err := os.Stat(dstDir); err != nil {
+		return fmt.Errorf("parent directory does not exist: %w", err)
 	}
 
 	// Try hard link first (fast path for same subvolume)
@@ -124,7 +122,7 @@ func LinkOrReflink(src, dst string) error {
 	}
 
 	// Hard link failed due to cross-device - use reflink
-	if err := reflink.Auto(src, dst); err != nil {
+	if err := helper.ReflinkWithPermissions(src, dst); err != nil {
 		return fmt.Errorf("reflink: %w", err)
 	}
 

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/stats"
@@ -211,7 +210,7 @@ func removeAlternatesIfOk(ctx context.Context, repo *localrepo.Repo, altFile, ba
 		return fmt.Errorf("preparatory vote for disconnecting alternate: %w", err)
 	}
 
-	if err := os.Rename(altFile, backupFile); err != nil {
+	if err := helper.RenameDirectoryWithReflink(altFile, backupFile); err != nil {
 		return err
 	}
 
@@ -227,7 +226,7 @@ func removeAlternatesIfOk(ctx context.Context, repo *localrepo.Repo, altFile, ba
 		// preserved for possible forensic use.
 		tmp := backupFile + ".2"
 
-		if err := reflink.Auto(backupFile, tmp); err != nil {
+		if err := helper.ReflinkWithPermissions(backupFile, tmp); err != nil {
 			logger.WithError(err).ErrorContext(ctx, "copy backup alternates file")
 			return
 		}

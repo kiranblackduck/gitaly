@@ -2183,7 +2183,7 @@ func (mgr *TransactionManager) applyLogEntry(ctx context.Context, lsn storage.LS
 
 	if err := mgr.db.Update(func(tx keyvalue.ReadWriter) error {
 		if err := applyOperations(ctx, safe.NewSyncer().Sync, mgr.storagePath, mgr.logManager.GetEntryPath(lsn), manifest.GetOperations(), tx); err != nil {
-			return fmt.Errorf("apply operations: %w", err)
+			return fmt.Errorf("apply operations for lsn %d: %w", lsn, err)
 		}
 
 		return nil

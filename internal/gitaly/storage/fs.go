@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
 )
 
@@ -41,8 +41,8 @@ func newTargetIsFileError(path string) error {
 
 // Link creates a hard link from source to destination and records the operation.
 func Link(f FS, source, destination string) error {
-	if err := reflink.Auto(filepath.Join(f.Root(), source), filepath.Join(f.Root(), destination)); err != nil {
-		return fmt.Errorf("link: %w", err)
+	if err := helper.ReflinkWithPermissions(filepath.Join(f.Root(), source), filepath.Join(f.Root(), destination)); err != nil {
+		return fmt.Errorf("reflink auto: %w", err)
 	}
 
 	if err := f.RecordLink(source, destination); err != nil {

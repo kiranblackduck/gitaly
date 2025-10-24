@@ -11,6 +11,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/counter"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/transaction"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/safe"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
@@ -126,7 +127,7 @@ func remove(
 	// We move the repository into our temporary directory first before we start to
 	// delete it. This is done such that we don't leave behind a partially-removed and
 	// thus likely corrupt repository.
-	if err := os.Rename(path, filepath.Join(destDir, "repo")); err != nil {
+	if err := helper.RenameDirectoryWithReflink(path, filepath.Join(destDir, "repo")); err != nil {
 		return structerr.NewInternal("staging repository for removal: %w", err)
 	}
 
