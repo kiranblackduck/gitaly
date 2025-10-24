@@ -108,7 +108,14 @@ func SetCustomHooks(
 ) error {
 	repoPath, err := locator.GetRepoPath(ctx, repo)
 	if err != nil {
-		return fmt.Errorf("getting repo path %s: %w", repo.GetRelativePath(), err)
+		return fmt.Errorf("getting repo path: %s::  %w", repo.GetRelativePath(), err)
+	}
+
+
+	// Ensure the repository directory exists - it might not exist yet in snapshots
+	// This is safe because we're just creating the directory structure, not the repo itself
+	if err := os.MkdirAll(repoPath, mode.Directory); err != nil {
+		return fmt.Errorf("ensuring repo path exists: %w", err)
 	}
 
 	var originalCustomHooksRelativePath string
@@ -127,6 +134,19 @@ func SetCustomHooks(
 		); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("record custom hook removal: %w", err)
 		}
+	}
+
+	// Create the entire directory structure for the repository path (including parent
+	// directories like @hashed/xx/yy/) so the locking directory can be created
+	// in transaction snapshot paths that don't exist on disk yet
+	repoDir := filepath.Dir(repoPath) // Get the directory containing the .git folder
+	if err := os.MkdirAll(repoDir, mode.Directory); err != nil {
+		return fmt.Errorf("creating repo parent directories for hooks lock: %w", err)
+	}
+	
+	// Create the repository directory itself
+	if err := os.MkdirAll(repoPath, mode.Directory); err != nil {
+		return fmt.Errorf("creating repo path for hooks lock: %w", err)
 	}
 
 	// The `custom_hooks` directory in the repository is locked to prevent
@@ -199,13 +219,20 @@ func SetCustomHooks(
 
 	syncer := safe.NewSyncer()
 
+	// Ensure parent directories exist before syncing
+	if err := os.MkdirAll(filepath.Dir(tempHooksPath), mode.Directory); err != nil {
+		return fmt.Errorf("making repo hooks parent directories: %w", err)
+	}
+
 	if storage.NeedsSync(ctx) {
-		// Sync the custom hooks in the temporary directory before being moved into
-		// the repository. This makes the move atomic as there is no state where the
-		// move succeeds, but the hook files themselves are not yet on the disk, or
-		// are partially written.
+		
+		// Then sync all the hook files recursively
 		if err := syncer.SyncRecursive(ctx, tempHooksPath); err != nil {
 			return fmt.Errorf("syncing extracted custom hooks: %w", err)
+		}
+		// First sync the parent directory structure
+		if err := syncer.SyncParent(ctx, filepath.Dir(tempHooksPath)); err != nil {
+			return fmt.Errorf("syncing repo hooks parent directory: %w", err)
 		}
 	}
 
@@ -321,63 +348,3 @@ func voteCustomHooks(
 
 	return nil
 }
-// moveDirectory moves a directory from src to dst, working across btrfs subvolumes.
-// func moveDirectory(ctx context.Context, src, dst string) error {
-// 	// Check if source exists
-// 	if _, err := os.Stat(src); err != nil {
-// 		return err
-// 	}
-
-// 	// Try simple rename first (fast path for same subvolume)
-// 	if err := os.Rename(src, dst); err == nil {
-// 		return nil
-// 	} else if !errors.Is(err, syscall.EXDEV) {
-// 		return err
-// 	}
-
-// 	// Cross-device move - ensure parent dir exists
-// 	if err := os.MkdirAll(filepath.Dir(dst), mode.Directory); err != nil {
-// 		return fmt.Errorf("create destination parent: %w", err)
-// 	}
-
-// 	// Use cp -r -a with reflinks
-// 	cmd := exec.CommandContext(ctx, "cp", "-r", "-a", "--reflink=auto", src, dst)
-// 	if output, err := cmd.CombinedOutput(); err != nil {
-// 		return fmt.Errorf("cp failed: %w, output: %s", err, string(output))
-// 	}
-
-// 	// Remove source after successful copy
-// 	return os.RemoveAll(src)
-// }
-
-// func copyWithReflink(src, dst string) error {
-// 	// Get source info
-// 	srcInfo, err := os.Stat(src)
-// 	if err != nil {
-// 		return err
-// 	}
-
-// 	// If source is a directory, copy its contents
-// 	if srcInfo.IsDir() {
-// 		// Create destination if it doesn't exist
-// 		err = os.MkdirAll(dst, srcInfo.Mode())
-// 		if err != nil {
-// 			return err
-// 		}
-
-// 		cmd := exec.Command("cp", "--reflink=always", "-a", "-T", src+"/.", dst)
-// 		output, err := cmd.CombinedOutput()
-// 		if err != nil {
-// 			return fmt.Errorf("copy failed: %v, output: %s", err, output)
-// 		}
-// 	} else {
-// 		// Single file copy
-// 		cmd := exec.Command("cp", "--reflink=auto", "-a", src, dst)
-// 		output, err := cmd.CombinedOutput()
-// 		if err != nil {
-// 			return fmt.Errorf("copy failed: %v, output: %s", err, output)
-// 		}
-// 	}
-
-// 	return os.RemoveAll(src)
-// }

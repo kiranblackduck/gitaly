@@ -41,8 +41,8 @@ func newTargetIsFileError(path string) error {
 
 // Link creates a hard link from source to destination and records the operation.
 func Link(f FS, source, destination string) error {
-	if err := reflink.Auto(filepath.Join(f.Root(), source), filepath.Join(f.Root(), destination)); err != nil {
-		return fmt.Errorf("link: %w", err)
+	if err := reflink.Always(filepath.Join(f.Root(), source), filepath.Join(f.Root(), destination)); err != nil {
+		return fmt.Errorf("reflink auto: %w", err)
 	}
 
 	if err := f.RecordLink(source, destination); err != nil {

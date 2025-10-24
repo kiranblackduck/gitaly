@@ -358,22 +358,22 @@ func TestTransactionManager(t *testing.T) {
 	setup := setupTest(t, ctx, testPartitionID, relativePath)
 
 	subTests := map[string][]transactionTestCase{
-		// "Common":                           generateCommonTests(t, ctx, setup),
-		// "CommittedEntries":                 generateCommittedEntriesTests(t, setup),
-		// "ModifyReferences":                 generateModifyReferencesTests(t, setup),
-		// "CreateRepository":                 generateCreateRepositoryTests(t, setup),
-		// "DeleteRepository":                 generateDeleteRepositoryTests(t, setup),
-		// "DefaultBranch":                    generateDefaultBranchTests(t, setup),
-		// "Alternate":                        generateAlternateTests(t, setup),
+		"Common":                           generateCommonTests(t, ctx, setup),
+		"CommittedEntries":                 generateCommittedEntriesTests(t, setup),
+		"ModifyReferences":                 generateModifyReferencesTests(t, setup),
+		"CreateRepository":                 generateCreateRepositoryTests(t, setup),
+		"DeleteRepository":                 generateDeleteRepositoryTests(t, setup),
+		"DefaultBranch":                    generateDefaultBranchTests(t, setup),
+		"Alternate":                        generateAlternateTests(t, setup),
 		"CustomHooks":                      generateCustomHooksTests(t, setup),
-		// "Housekeeping/PackRefs":            generateHousekeepingPackRefsTests(t, ctx, testPartitionID, relativePath),
-		// "Housekeeping/RepackingStrategy":   generateHousekeepingRepackingStrategyTests(t, ctx, testPartitionID, relativePath),
-		// "Housekeeping/RepackingConcurrent": generateHousekeepingRepackingConcurrentTests(t, ctx, setup),
-		// "Housekeeping/CommitGraphs":        generateHousekeepingCommitGraphsTests(t, ctx, setup),
-		// "Consumer":                         generateConsumerTests(t, setup),
-		// "KeyValue":                         generateKeyValueTests(t, setup),
-		// "Offloading":                       generateOffloadingTests(t, ctx, testPartitionID, relativePath),
-		// "Rehydrating":                      generateRehydratingTests(t, ctx, testPartitionID, relativePath),
+		"Housekeeping/PackRefs":            generateHousekeepingPackRefsTests(t, ctx, testPartitionID, relativePath),
+		"Housekeeping/RepackingStrategy":   generateHousekeepingRepackingStrategyTests(t, ctx, testPartitionID, relativePath),
+		"Housekeeping/RepackingConcurrent": generateHousekeepingRepackingConcurrentTests(t, ctx, setup),
+		"Housekeeping/CommitGraphs":        generateHousekeepingCommitGraphsTests(t, ctx, setup),
+		"Consumer":                         generateConsumerTests(t, setup),
+		"KeyValue":                         generateKeyValueTests(t, setup),
+		"Offloading":                       generateOffloadingTests(t, ctx, testPartitionID, relativePath),
+		"Rehydrating":                      generateRehydratingTests(t, ctx, testPartitionID, relativePath),
 	}
 
 	for desc, tests := range subTests {

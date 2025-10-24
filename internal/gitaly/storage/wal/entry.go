@@ -1,11 +1,14 @@
 package wal
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
+
 	rf "github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
@@ -95,6 +98,7 @@ func (e *Entry) DeleteKey(key []byte) {
 
 // CreateDirectory records creation of a single directory.
 func (e *Entry) CreateDirectory(relativePath string) {
+	fmt.Printf("create directory %s\n", relativePath)
 	e.operations.createDirectory(relativePath)
 }
 
@@ -105,24 +109,42 @@ func (e *Entry) CreateFile(sourceAbsolutePath string, relativePath string) error
 	if err != nil {
 		return fmt.Errorf("stage file: %w", err)
 	}
-
+	fmt.Printf("create file hardlinking %s to %s\n", sourceAbsolutePath, relativePath)
 	e.operations.createHardLink(stagedFile, relativePath, false)
 	return nil
 }
 
 // CreateLink records a creation of a hard link to an exisiting file in the partition.
 func (e *Entry) CreateLink(sourceRelativePath, destinationRelativePath string) {
+	fmt.Printf("hardlinking %s to %s\n", sourceRelativePath, destinationRelativePath)
 	e.operations.createHardLink(sourceRelativePath, destinationRelativePath, true)
 }
 
 // RemoveDirectoryEntry records the removal of the directory entry at the given path.
 func (e *Entry) RemoveDirectoryEntry(relativePath string) {
+	fmt.Printf("removing directory entry %s\n", relativePath)
 	e.operations.removeDirectoryEntry(relativePath)
 }
+
 // LinkOrReflink attempts to create a hard link, and if that fails due to cross-device,
 // falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
 func LinkOrReflink(src, dst string) error {
-	if err := rf.Auto(src, dst); err != nil {
+	// Ensure the parent directory exists
+	dstDir := filepath.Dir(dst)
+	if err := os.MkdirAll(dstDir, mode.Directory); err != nil {
+		return fmt.Errorf("create parent directory: %w", err)
+	}
+
+	// Try hard link first (fast path for same subvolume)
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	} else if !errors.Is(err, syscall.EXDEV) && !errors.Is(err, fs.ErrExist) {
+		// Some error other than cross-device or already exists
+		return fmt.Errorf("link: %w", err)
+	}
+
+	// Hard link failed due to cross-device - use reflink
+	if err := rf.Always(src, dst); err != nil {
 		return fmt.Errorf("reflink: %w", err)
 	}
 
@@ -167,7 +189,7 @@ func LinkOrReflink(src, dst string) error {
 //     if err != nil {
 //         return err
 //     }
-    
+
 //     // If source is a directory, copy its contents
 //     if srcInfo.IsDir() {
 //         // Create destination if it doesn't exist
@@ -175,7 +197,7 @@ func LinkOrReflink(src, dst string) error {
 //         if err != nil {
 //             return err
 //         }
-        
+
 //         cmd := exec.Command("cp", "-R", "--reflink=auto", "-a", src+"/.", dst)
 //         output, err := cmd.CombinedOutput()
 //         if err != nil {
@@ -189,6 +211,6 @@ func LinkOrReflink(src, dst string) error {
 //             return fmt.Errorf("copy failed: %v, output: %s", err, output)
 //         }
 //     }
-    
+
 //     return os.RemoveAll(src)
 // }

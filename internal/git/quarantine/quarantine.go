@@ -180,7 +180,7 @@ func migrate(ctx context.Context, sourcePath, targetPath string) error {
 func finalizeObjectFile(sourcePath, targetPath string) error {
 	// We first try to link the file via a hardlink. The benefit compared to doing a rename is
 	// that in case of a collision, we do not replace the target.
-	err := reflink.Auto(sourcePath, targetPath)
+	err := reflink.Always(sourcePath, targetPath)
 
 	// In case the hardlink failed, we fall back to a rename.
 	renamed := false

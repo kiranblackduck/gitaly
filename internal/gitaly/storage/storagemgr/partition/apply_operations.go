@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"syscall"
 
 	"github.com/KarpelesLab/reflink"
@@ -50,7 +52,7 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			op := wrapper.CreateDirectory
 
 			path := string(op.GetPath())
-			if err := os.MkdirAll(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
+			if err := os.Mkdir(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
 				return fmt.Errorf("mkdir: %w", err)
 			}
 
@@ -86,20 +88,41 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 		}
 	}
 
-	// Sync all the dirty directories.
+	// // Sync all the dirty directories.
+	// for relativePath := range dirtyDirectories {
+	// 	absPath := filepath.Join(storageRoot, relativePath)
+
+	// 	if err := sync(ctx, absPath); err != nil {
+	// 		return fmt.Errorf("sync: %w", err)
+	// 	}
+	// }
+	// Sync all the dirty directories in order (shallowest first, then deeper).
+	// This ensures parent directories are synced before their children.
+	sortedPaths := make([]string, 0, len(dirtyDirectories))
 	for relativePath := range dirtyDirectories {
+		sortedPaths = append(sortedPaths, relativePath)
+	}
+
+	// Sort by depth (shallowest first) - fewer path separators = shallower
+	sort.Slice(sortedPaths, func(i, j int) bool {
+		depthI := strings.Count(sortedPaths[i], string(filepath.Separator))
+		depthJ := strings.Count(sortedPaths[j], string(filepath.Separator))
+		return depthI < depthJ // Shallow first
+	})
+
+	for _, relativePath := range sortedPaths {
 		absPath := filepath.Join(storageRoot, relativePath)
 
-		// If the target directory does not exist, skip syncing it.
-		if _, err := os.Stat(absPath); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			return fmt.Errorf("stat: %w", err)
-		}
-
+		// // If the target directory does not exist, skip syncing it.
+		// if _, err := os.Stat(absPath); err != nil {
+		// 	if errors.Is(err, fs.ErrNotExist) {
+		// 		continue
+		// 	}
+		// 	return fmt.Errorf("stat: %w", err)
+		// }
+		fmt.Println("synced path", absPath)
 		if err := sync(ctx, absPath); err != nil {
-			return fmt.Errorf("sync: %w", err)
+			return fmt.Errorf("sync %s: %w", relativePath, err)
 		}
 	}
 
@@ -124,7 +147,7 @@ func LinkOrReflink(src, dst string) error {
 	}
 
 	// Hard link failed due to cross-device - use reflink
-	if err := reflink.Auto(src, dst); err != nil {
+	if err := reflink.Always(src, dst); err != nil {
 		return fmt.Errorf("reflink: %w", err)
 	}
 

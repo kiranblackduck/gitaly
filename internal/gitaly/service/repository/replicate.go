@@ -407,7 +407,7 @@ func (s *server) extractTarToDirectory(ctx context.Context, reader io.Reader, ta
 				return fmt.Errorf("removing existing file for hard link %s: %w", targetPath, err)
 			}
 
-			if err := reflink.Auto(linkTarget, targetPath); err != nil {
+			if err := reflink.Always(linkTarget, targetPath); err != nil {
 				return fmt.Errorf("creating hard link %s -> %s: %w", targetPath, linkTarget, err)
 			}
 
