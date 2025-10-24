@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"syscall"
 
-	rf "github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
 )
@@ -144,7 +144,7 @@ func LinkOrReflink(src, dst string) error {
 	}
 
 	// Hard link failed due to cross-device - use reflink
-	if err := rf.Always(src, dst); err != nil {
+	if err := helper.ReflinkWithPermissions(src, dst); err != nil {
 		return fmt.Errorf("reflink: %w", err)
 	}
 

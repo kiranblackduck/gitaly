@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode/permission"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 )
 
 // ModeReadOnlyDirectory is the mode given to directories in read-only snapshots.
@@ -655,7 +655,7 @@ func createDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDir
 			}
 		} else if info.Mode().IsRegular() {
 			stats.fileCount++
-			if err := reflink.Always(oldPath, newPath); err != nil {
+			if err := helper.ReflinkWithPermissions(oldPath, newPath); err != nil {
 				return fmt.Errorf("link file: %w", err)
 			}
 		} else {

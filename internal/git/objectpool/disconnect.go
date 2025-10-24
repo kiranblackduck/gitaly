@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/gitcmd"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/localrepo"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/stats"
@@ -227,7 +226,7 @@ func removeAlternatesIfOk(ctx context.Context, repo *localrepo.Repo, altFile, ba
 		// preserved for possible forensic use.
 		tmp := backupFile + ".2"
 
-		if err := reflink.Always(backupFile, tmp); err != nil {
+		if err := helper.ReflinkWithPermissions(backupFile, tmp); err != nil {
 			logger.WithError(err).ErrorContext(ctx, "copy backup alternates file")
 			return
 		}

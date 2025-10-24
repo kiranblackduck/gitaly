@@ -56,12 +56,44 @@ func RenameDirectoryWithReflink(src, dst string) error {
 	return nil
 }
 
-func reflinkRename(src, dst string) error {
-	//  cp to new loc on different subvolume
-	err := reflink.Always(src, dst)
+func ReflinkWithPermissions(src, dst string) error {
+	srcInfo, err := os.Stat(src)
 	if err != nil {
-		return fmt.Errorf("reflink copy failed: %w", err)
+		return fmt.Errorf("stat source: %w", err)
 	}
+
+	if err := reflink.Always(src, dst); err != nil {
+		return fmt.Errorf("reflink copy: %w", err)
+	}
+
+	if err := os.Chmod(dst, srcInfo.Mode()); err != nil {
+		return fmt.Errorf("chmod destination: %w", err)
+	}
+
+	return nil
+}
+
+func reflinkRename(src, dst string) error {
+	// Check source permissions before reflink
+	srcInfo, err := os.Stat(src)
+	if err != nil {
+		return fmt.Errorf("stat source before reflink: %w", err)
+	}
+	fmt.Printf("Source %s permissions before reflink: %v\n", src, srcInfo.Mode())
+
+	// cp to new loc on different subvolume with preserved permissions
+	err = ReflinkWithPermissions(src, dst)
+	if err != nil {
+		return fmt.Errorf("reflink with permissions failed: %w", err)
+	}
+
+	// Check destination permissions after reflink
+	dstInfo, err := os.Stat(dst)
+	if err != nil {
+		return fmt.Errorf("stat destination after reflink: %w", err)
+	}
+	fmt.Printf("Destination %s permissions after reflink: %v\n", dst, dstInfo.Mode())
+
 	// remove original after successful reflink
 	fmt.Println("Renamed src, removing ", src)
 	err = os.RemoveAll(src)
