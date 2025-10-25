@@ -130,10 +130,16 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 	}
 
 	if readOnly {
-		// Now that we've finished creating the snapshot, change the directory permissions to read-only
-		// to prevent writing in the snapshot.
-		if err := storage.SetDirectoryMode(snapshotRoot, driver.ModeReadOnlyDirectory); err != nil {
-			return nil, fmt.Errorf("make snapshot read-only: %w", err)
+		// TODO overlayfs hack
+		// Change the mode would cause system call ovl_copy_up, because change mod is actually a write operation
+		// CONFIG_OVERLAY_FS_METACOPY kernel option is useful here to avoid while file copy up, but only
+		// metadata, but copy_up can not be avoided
+		if snapshotDriver.Name() != "stacked-overlayfs" {
+			// Now that we've finished creating the snapshot, change the directory permissions to read-only
+			// to prevent writing in the snapshot.
+			if err := storage.SetDirectoryMode(snapshotRoot, driver.ModeReadOnlyDirectory); err != nil {
+				return nil, fmt.Errorf("make snapshot read-only: %w", err)
+			}
 		}
 	}
 
