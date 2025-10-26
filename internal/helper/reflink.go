@@ -10,7 +10,27 @@ import (
 
 // RenameDirectoryWithReflink recursively copies a directory or file using reflinks when possible
 // RenameDirectoryWithReflink recursively copies a directory or file using reflinks when possible
+// then deletes the source (simulating a rename operation)
 func RenameDirectoryWithReflink(src, dst string) error {
+	// Remove destination if it exists (not the source!)
+	if _, err := os.Lstat(dst); err == nil {
+		if err := os.RemoveAll(dst); err != nil {
+			return fmt.Errorf("remove existing destination: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat destination: %w", err)
+	}
+
+	// Copy source to destination
+	if err := copyWithReflink(src, dst); err != nil {
+		return err
+	}
+
+	// Delete the source after successful copy
+	return os.RemoveAll(src)
+}
+
+func copyWithReflink(src, dst string) error {
 	srcInfo, err := os.Stat(src)
 	if err != nil {
 		return fmt.Errorf("stat source: %w", err)
@@ -31,7 +51,7 @@ func RenameDirectoryWithReflink(src, dst string) error {
 			srcPath := filepath.Join(src, entry.Name())
 			dstPath := filepath.Join(dst, entry.Name())
 
-			if err := RenameDirectoryWithReflink(srcPath, dstPath); err != nil {
+			if err := copyWithReflink(srcPath, dstPath); err != nil {
 				return err
 			}
 		}

@@ -131,8 +131,9 @@ func (e *Entry) RemoveDirectoryEntry(relativePath string) {
 func LinkOrReflink(src, dst string) error {
 	// Ensure the parent directory exists
 	dstDir := filepath.Dir(dst)
-	if err := os.MkdirAll(dstDir, mode.Directory); err != nil {
-		return fmt.Errorf("create parent directory: %w", err)
+	if _, err := os.Stat(dstDir); err != nil {
+		fmt.Printf("LinkOrReflink: parent directory check failed: %v\n", err)
+		return fmt.Errorf("parent directory does not exist: %w", err)
 	}
 
 	// Try hard link first (fast path for same subvolume)

@@ -111,13 +111,6 @@ func SetCustomHooks(
 		return fmt.Errorf("getting repo path: %s::  %w", repo.GetRelativePath(), err)
 	}
 
-
-	// Ensure the repository directory exists - it might not exist yet in snapshots
-	// This is safe because we're just creating the directory structure, not the repo itself
-	if err := os.MkdirAll(repoPath, mode.Directory); err != nil {
-		return fmt.Errorf("ensuring repo path exists: %w", err)
-	}
-
 	var originalCustomHooksRelativePath string
 	if tx := storage.ExtractTransaction(ctx); tx != nil {
 		originalRelativePath, err := filepath.Rel(tx.FS().Root(), repoPath)
@@ -134,19 +127,6 @@ func SetCustomHooks(
 		); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("record custom hook removal: %w", err)
 		}
-	}
-
-	// Create the entire directory structure for the repository path (including parent
-	// directories like @hashed/xx/yy/) so the locking directory can be created
-	// in transaction snapshot paths that don't exist on disk yet
-	repoDir := filepath.Dir(repoPath) // Get the directory containing the .git folder
-	if err := os.MkdirAll(repoDir, mode.Directory); err != nil {
-		return fmt.Errorf("creating repo parent directories for hooks lock: %w", err)
-	}
-	
-	// Create the repository directory itself
-	if err := os.MkdirAll(repoPath, mode.Directory); err != nil {
-		return fmt.Errorf("creating repo path for hooks lock: %w", err)
 	}
 
 	// The `custom_hooks` directory in the repository is locked to prevent
@@ -229,10 +209,6 @@ func SetCustomHooks(
 		// Then sync all the hook files recursively
 		if err := syncer.SyncRecursive(ctx, tempHooksPath); err != nil {
 			return fmt.Errorf("syncing extracted custom hooks: %w", err)
-		}
-		// First sync the parent directory structure
-		if err := syncer.SyncParent(ctx, filepath.Dir(tempHooksPath)); err != nil {
-			return fmt.Errorf("syncing repo hooks parent directory: %w", err)
 		}
 	}
 
