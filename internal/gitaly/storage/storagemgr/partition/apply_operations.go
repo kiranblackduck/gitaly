@@ -64,9 +64,9 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			dirtyDirectories[filepath.Dir(path)] = struct{}{}
 		case *gitalypb.LogEntry_Operation_RemoveDirectoryEntry_:
 			op := wrapper.RemoveDirectoryEntry
-
 			path := string(op.GetPath())
 			fmt.Println("apply ops: Removing" , filepath.Join(storageRoot, path))
+
 			if err := os.Remove(filepath.Join(storageRoot, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("remove: %w", err)
 			}
@@ -93,6 +93,7 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 
 	// Sync all the dirty directories.
 	for relativePath := range dirtyDirectories {
+		fmt.Println("synced path", filepath.Join(storageRoot, relativePath))
 		absPath := filepath.Join(storageRoot, relativePath)
 
 		if err := sync(ctx, absPath); err != nil {
@@ -107,11 +108,11 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 // falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
 func LinkOrReflink(src, dst string) error {
 	// Ensure the parent directory exists
-	dstDir := filepath.Dir(dst)
-	fmt.Println("ensuring parent directory exists", dstDir)
-	if _, err := os.Stat(dstDir); err != nil {
-		return fmt.Errorf("parent directory does not exist: %w", err)
-	}
+	// dstDir := filepath.Dir(dst)
+	// fmt.Println("ensuring parent directory exists", dstDir)
+	// if _, err := os.Stat(dstDir); err != nil {
+	// 	return fmt.Errorf("parent directory does not exist: %w", err)
+	// }
 
 	// Try hard link first (fast path for same subvolume)
 	if err := os.Link(src, dst); err == nil {

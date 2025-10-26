@@ -1,6 +1,8 @@
 package fshistory
 
 import (
+	"fmt"
+
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
 )
@@ -14,8 +16,8 @@ type ReadWriteConflictError struct {
 }
 
 // Error returns the error message.
-func (ReadWriteConflictError) Error() string {
-	return "path was modified after read"
+func (r ReadWriteConflictError) Error() string {
+	return fmt.Sprintf("path %s was modified after read at lsn %d and write lsn %d\n", r.Path, r.ReadLSN.ToProto().Value, r.WriteLSN.ToProto().Value)
 }
 
 // NewReadWriteConflictError returns an error detailing a conflicting read.

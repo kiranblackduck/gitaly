@@ -605,17 +605,13 @@ func deleteBtrfsSnapshot(ctx context.Context, snapshotPath string, wasReadOnly b
 
 	// Try to delete as a btrfs subvolume first
 	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "delete", snapshotPath)
-	fmt.Println("Deleting btrfs subvolume:", snapshotPath)
-	if err := cmd.Run(); err == nil {
-		// Successfully deleted as a subvolume
-		fmt.Println("Successfully deleted btrfs subvolume:", snapshotPath)
-		return nil
-	}
-
+	// fmt.Println("Deleting btrfs subvolume:", snapshotPath)
+	if err := cmd.Run(); err != nil {
 	// If that failed, try regular removal
-	if err := os.RemoveAll(snapshotPath); err != nil {
-		return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
-	}
+		if err := os.RemoveAll(snapshotPath); err != nil {
+			return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
+		}
+	} 
 
 	return nil
 }
