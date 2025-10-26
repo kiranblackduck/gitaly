@@ -1572,6 +1572,7 @@ func (mgr *TransactionManager) preparePackRefsReftable(ctx context.Context, tran
 // https://gitlab.com/gitlab-org/git/-/issues/222
 func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transaction *Transaction) error {
 	runPackRefs := transaction.runHousekeeping.packRefs
+
 	for _, lock := range []string{".new", ".lock"} {
 		lockRelativePath := filepath.Join(transaction.relativePath, "packed-refs"+lock)
 		lockAbsolutePath := filepath.Join(transaction.snapshot.Root(), lockRelativePath)
@@ -1595,7 +1596,7 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 		if err != nil {
 			return err
 		}
-
+		fmt.Println("walking path:", path)
 		relPath, err := filepath.Rel(repoPath, path)
 		if err != nil {
 			return fmt.Errorf("extracting ref name: %w", err)
@@ -1617,6 +1618,7 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 	}); err != nil {
 		return fmt.Errorf("initial walking refs directory: %w", err)
 	}
+	fmt.Printf("loose refs %+v", looseReferences)
 
 	// Execute git-pack-refs command. The command runs in the scope of the snapshot repository. Thus, we can
 	// let it prune the ref references without causing any impact to other concurrent transactions.
@@ -1641,6 +1643,8 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 			}
 		}
 	}
+
+	fmt.Printf("pruned refs %+v", runPackRefs.PrunedRefs)
 
 	return nil
 }
@@ -1906,6 +1910,10 @@ func (mgr *TransactionManager) verifyFileSystemOperations(ctx context.Context, t
 	isTablesList := func(path string) bool {
 		return path == filepath.Join(tx.relativePath, "reftable", "tables.list")
 	}
+	// // isPackedRefs returns true if this is the packed-ref file
+	// isPackedRefs := func(path string) bool {
+	// 	return path == filepath.Join(tx.relativePath, "packed-refs")
+	// }
 
 	for _, op := range tx.walEntry.Operations() {
 		switch op.GetOperation().(type) {
@@ -1951,7 +1959,7 @@ func (mgr *TransactionManager) verifyFileSystemOperations(ctx context.Context, t
 			// been resolved at this point. Don't conflict check it.
 			if !isTablesList(path) {
 				if err := fsTX.Read(path); err != nil {
-					return nil, fmt.Errorf("read: %w", err)
+					return nil, fmt.Errorf("read path %s: %w", path,  err)
 				}
 			}
 
