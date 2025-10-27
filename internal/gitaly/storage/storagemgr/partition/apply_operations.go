@@ -52,7 +52,7 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			op := wrapper.CreateDirectory
 
 			path := string(op.GetPath())
-			fmt.Printf("applyOperations: CreateDirectory for path: %s\n", path)
+			// fmt.Printf("applyOperations: CreateDirectory for path: %s\n", path)
 
 			if err := os.Mkdir(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
 				return fmt.Errorf("mkdir: %w", err)
@@ -65,7 +65,7 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 		case *gitalypb.LogEntry_Operation_RemoveDirectoryEntry_:
 			op := wrapper.RemoveDirectoryEntry
 			path := string(op.GetPath())
-			fmt.Println("apply ops: Removing" , filepath.Join(storageRoot, path))
+			// fmt.Println("apply ops: Removing" , filepath.Join(storageRoot, path))
 
 			if err := os.Remove(filepath.Join(storageRoot, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("remove: %w", err)
@@ -95,7 +95,7 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 
 	// Sync all the dirty directories.
 	for relativePath := range dirtyDirectories {
-		fmt.Println("synced path", filepath.Join(storageRoot, relativePath))
+		// fmt.Println("synced path", filepath.Join(storageRoot, relativePath))
 		absPath := filepath.Join(storageRoot, relativePath)
 
 		if err := sync(ctx, absPath); err != nil {

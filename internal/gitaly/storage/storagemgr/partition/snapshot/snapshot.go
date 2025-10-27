@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
-
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
@@ -529,7 +527,7 @@ func createBtrfsSnapshot(ctx context.Context, source, destination string, readOn
 }
 
 // isBtrfsSubvolume checks if the given path is a btrfs subvolume.
-func isBtrfsSubvolume( path string) (bool, error) {
+func isBtrfsSubvolume(path string) (bool, error) {
 	var stat syscall.Stat_t
 	if err := syscall.Stat(path, &stat); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -545,27 +543,12 @@ func isBtrfsSubvolume( path string) (bool, error) {
 
 // convertToSubvolume converts a regular directory to a btrfs subvolume in place.
 func convertToSubvolume(ctx context.Context, path string) error {
-	// Generate unique temporary path
-	id := uuid.New().String()
-	tempPath := path + ".subvol-temp." + id[:8]
+	tempPath := path + ".subvol-temp"
 
-	// Check if temp path already exists and clean it up
+	// Clean up any existing temp subvolume from previous failed attempts
 	if _, err := os.Stat(tempPath); err == nil {
-		// Temp path exists, try to remove it
 		if err := deleteBtrfsSnapshot(ctx, tempPath, false); err != nil {
 			return fmt.Errorf("cleanup existing temp subvolume: %w", err)
-		}
-	}
-
-	// Also check for any old temp paths with different UUIDs
-	parentDir := filepath.Dir(path)
-	baseName := filepath.Base(path)
-	if entries, err := os.ReadDir(parentDir); err == nil {
-		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), baseName+".subvol-temp.") {
-				oldTempPath := filepath.Join(parentDir, entry.Name())
-				_ = deleteBtrfsSnapshot(ctx, oldTempPath, false)
-			}
 		}
 	}
 
@@ -584,7 +567,7 @@ func convertToSubvolume(ctx context.Context, path string) error {
 	}()
 
 	// Copy contents from old directory to new subvolume
-	cmd = exec.CommandContext(ctx, "cp", "-R", "-a", path+"/.", tempPath+"/")
+	cmd = exec.CommandContext(ctx, "cp", "-a", path+"/.", tempPath+"/")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("copy contents: %w, output: %s", err, string(output))
 	}

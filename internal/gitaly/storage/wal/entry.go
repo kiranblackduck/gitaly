@@ -143,7 +143,7 @@ func LinkOrReflink(src, dst string) error {
 		return nil
 	} else if !errors.Is(err, syscall.EXDEV) && !errors.Is(err, fs.ErrExist) {
 		// Some error other than cross-device or already exists
-		fmt.Println("cross device error")
+		// fmt.Println("cross device error")
 		return fmt.Errorf("link: %w", err)
 	}
 
