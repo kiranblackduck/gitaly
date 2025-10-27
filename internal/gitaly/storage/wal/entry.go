@@ -82,6 +82,8 @@ func (e *Entry) stageFile(path string) (string, error) {
 	if err := LinkOrReflink(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
 		return "", fmt.Errorf("LinkOrReflink: %w", err)
 	}
+	fmt.Printf("staged file %s as %s\n", path, fileName)
+
 
 	return fileName, nil
 }
@@ -141,6 +143,7 @@ func LinkOrReflink(src, dst string) error {
 		return nil
 	} else if !errors.Is(err, syscall.EXDEV) && !errors.Is(err, fs.ErrExist) {
 		// Some error other than cross-device or already exists
+		fmt.Println("cross device error")
 		return fmt.Errorf("link: %w", err)
 	}
 

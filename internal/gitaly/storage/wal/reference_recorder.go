@@ -1,9 +1,12 @@
 package wal
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -259,13 +262,36 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	if err != nil {
 		return fmt.Errorf("pre-image inode: %w", err)
 	}
+	fmt.Println("preImageInode", preImageInode)
 
 	postImageInode, err := GetInode(r.postImagePackedRefsPath)
 	if err != nil {
-		return fmt.Errorf("post-imaga inode: %w", err)
+		return fmt.Errorf("post-image inode: %w", err)
+	}
+	fmt.Println("postImageInode", postImageInode)
+
+	// With BTRFS reflinks, inode numbers differ even for identical content.
+	// We need to compare content instead of just inodes.
+	unchanged := false
+	
+	if preImageInode == postImageInode && preImageInode > 0 {
+		// Same inode means definitely unchanged (works for hard links)
+		unchanged = true
+	} else if preImageInode > 0 && postImageInode > 0 {
+		// Different inodes - need to check if content actually changed
+		// This handles BTRFS reflinks where inodes differ but content may be same
+		contentEqual, err := filesHaveSameContent(r.preImagePackedRefsPath, r.postImagePackedRefsPath)
+		if err != nil {
+			return fmt.Errorf("compare file contents: %w", err)
+		}
+		unchanged = contentEqual
+	} else if preImageInode == 0 && postImageInode == 0 {
+		// Both don't exist
+		unchanged = true
 	}
 
-	if preImageInode == postImageInode {
+	if unchanged {
+		fmt.Println("packed-refs unchanged")
 		return nil
 	}
 
@@ -275,6 +301,7 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	}
 
 	if postImageInode > 0 {
+		fmt.Println("staging packed-refs change")
 		fileID, err := r.entry.stageFile(r.postImagePackedRefsPath)
 		if err != nil {
 			return fmt.Errorf("stage packed-refs: %w", err)
@@ -284,4 +311,33 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	}
 
 	return nil
+}
+
+func filesHaveSameContent(path1, path2 string) (bool, error) {
+	hash1, err := hashFile(path1)
+	if err != nil {
+		return false, err
+	}
+	
+	hash2, err := hashFile(path2)
+	if err != nil {
+		return false, err
+	}
+	
+	return bytes.Equal(hash1, hash2), nil
+}
+
+func hashFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, err
+	}
+	
+	return h.Sum(nil), nil
 }

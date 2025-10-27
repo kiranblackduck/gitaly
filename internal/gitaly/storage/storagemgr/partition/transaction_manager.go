@@ -1596,7 +1596,6 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 		if err != nil {
 			return err
 		}
-		fmt.Println("walking path:", path)
 		relPath, err := filepath.Rel(repoPath, path)
 		if err != nil {
 			return fmt.Errorf("extracting ref name: %w", err)
@@ -1618,7 +1617,7 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 	}); err != nil {
 		return fmt.Errorf("initial walking refs directory: %w", err)
 	}
-	fmt.Printf("loose refs %+v", looseReferences)
+	fmt.Printf("loose refs %+v\n", looseReferences)
 
 	// Execute git-pack-refs command. The command runs in the scope of the snapshot repository. Thus, we can
 	// let it prune the ref references without causing any impact to other concurrent transactions.
@@ -1644,7 +1643,7 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 		}
 	}
 
-	fmt.Printf("pruned refs %+v", runPackRefs.PrunedRefs)
+	fmt.Printf("pruned refs %+v\n", runPackRefs.PrunedRefs)
 
 	return nil
 }
