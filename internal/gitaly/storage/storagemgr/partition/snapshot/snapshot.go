@@ -382,40 +382,49 @@ func ensureDir0700(path string) error {
 func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, relativePath string,
 	snapshotFilter Filter, readOnly bool, s *snapshot,
 ) error {
+	totalStart := time.Now()
 	originalPath := filepath.Join(storageRoot, relativePath)
 	snapshotPath := filepath.Join(snapshotRoot, relativePath)
 
 	// Check if the original directory exists
+	statStart := time.Now()
 	if _, err := os.Stat(originalPath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			// The directory being snapshotted does not exist. This is fine as the transaction
-			// may be about to create it.
 			return nil
 		}
 		return fmt.Errorf("stat original directory: %w", err)
 	}
+	fmt.Printf("os.Stat took: %v\n", time.Since(statStart))
 
 	// Check if the source is a btrfs subvolume
+	checkStart := time.Now()
 	isBtrfsSubvolume, err := isBtrfsSubvolume(originalPath)
+	fmt.Printf("isBtrfsSubvolume took: %v\n", time.Since(checkStart))
+
 	if err != nil {
 		return fmt.Errorf("check if btrfs subvolume: %w", err)
 	}
 
 	// If it's not a subvolume, convert it to one
 	if !isBtrfsSubvolume {
+		convertStart := time.Now()
 		if err := convertToSubvolume(ctx, originalPath); err != nil {
 			return fmt.Errorf("convert to subvolume: %w", err)
 		}
+		fmt.Printf("convertToSubvolume took: %v\n", time.Since(convertStart))
 	}
 
 	// Now create the btrfs snapshot and apply filtering
+	snapshotStart := time.Now()
 	if err := createBtrfsSnapshotAndFilter(ctx, originalPath, snapshotPath, snapshotFilter, readOnly, s); err != nil {
 		return fmt.Errorf("create btrfs snapshot and filter: %w", err)
 	}
+	fmt.Printf("createBtrfsSnapshotAndFilter took: %v\n", time.Since(snapshotStart))
 
 	// Track this repository subvolume for cleanup
 	s.repositoryPaths = append(s.repositoryPaths, snapshotPath)
 
+	fmt.Printf("TOTAL createRepositorySnapshot took: %v\n", time.Since(totalStart))
 	return nil
 }
 
@@ -424,29 +433,32 @@ func createBtrfsSnapshotAndFilter(ctx context.Context, originalPath, snapshotPat
 	snapshotFilter Filter, readOnly bool, s *snapshot,
 ) error {
 	// Create btrfs snapshot - always create as writable initially
+	snapStart := time.Now()
 	if err := createBtrfsSnapshot(ctx, originalPath, snapshotPath, false); err != nil {
 		return fmt.Errorf("create btrfs snapshot: %w", err)
 	}
+	fmt.Printf("  createBtrfsSnapshot took: %v\n", time.Since(snapStart))
 
 	// Apply the filter by removing unwanted files/directories from the snapshot
 	filterStart := time.Now()
 	if err := applyFilterToSnapshot(ctx, snapshotPath, snapshotFilter, &s.stats); err != nil {
 		return fmt.Errorf("apply filter to snapshot: %w", err)
 	}
-	fmt.Printf("applyFilterToSnapshot took: %v\n", time.Since(filterStart))
+	fmt.Printf("  applyFilterToSnapshot took: %v\n", time.Since(filterStart))
 
 	// If we're making a read-only snapshot, make the btrfs subvolume read-only
 	if readOnly {
-		// First, set all directories within this subvolume to read-only permissions
-		// This changes the actual permission bits that will be visible to users
+		modeStart := time.Now()
 		if err := storage.SetDirectoryMode(snapshotPath, ModeReadOnlyDirectory); err != nil {
 			return fmt.Errorf("set directory mode: %w", err)
 		}
-		// Make the btrfs subvolume read-only
-		// This protects the files without needing to change directory permissions
+		fmt.Printf("SetDirectoryMode took: %v\n", time.Since(modeStart))
+		
+		roStart := time.Now()
 		if err := setBtrfsReadOnly(ctx, snapshotPath, true); err != nil {
 			return fmt.Errorf("make snapshot read-only: %w", err)
 		}
+		fmt.Printf("setBtrfsReadOnly took: %v\n", time.Since(roStart))
 	}
 
 	return nil
