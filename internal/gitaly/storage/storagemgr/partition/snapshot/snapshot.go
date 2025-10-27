@@ -538,11 +538,24 @@ func isBtrfsSubvolume(path string) (bool, error) {
 
 	// Btrfs subvolumes always have inode number 256
 	// This is BTRFS_FIRST_FREE_OBJECTID
+	fmt.Printf("isBtrfsSubvolume: path=%s, inode=%d\n", path, stat.Ino)
 	return stat.Ino == 256, nil
 }
 
 // convertToSubvolume converts a regular directory to a btrfs subvolume in place.
 func convertToSubvolume(ctx context.Context, path string) error {
+	fmt.Println("Converting to btrfs subvolume:", path)
+	// Acquire an exclusive lock on the repository
+	lockPath := path + ".lock"
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("acquire lock: %w", err)
+	}
+	defer func() {
+		lockFile.Close()
+		os.Remove(lockPath)
+	}()
+
 	tempPath := path + ".subvol-temp"
 
 	// Clean up any existing temp subvolume from previous failed attempts
@@ -558,7 +571,6 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		return fmt.Errorf("create subvolume: %w, output: %s", err, string(output))
 	}
 
-	// Ensure cleanup on any subsequent failure
 	var cleanupTemp bool = true
 	defer func() {
 		if cleanupTemp {
@@ -566,23 +578,36 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		}
 	}()
 
-	// Copy contents from old directory to new subvolume
-	cmd = exec.CommandContext(ctx, "cp", "-a", path+"/.", tempPath+"/")
+	// Use rsync for more reliable copying of active directories
+	cmd = exec.CommandContext(ctx, "rsync", "-aAX", "--delete", path+"/", tempPath+"/")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("copy contents: %w, output: %s", err, string(output))
 	}
 
-	// Remove old directory
-	if err := os.RemoveAll(path); err != nil {
-		return fmt.Errorf("remove old directory: %w", err)
+	// Atomic swap using rename
+	backupPath := path + ".old-backup"
+	
+	// Rename old to backup
+	if err := os.Rename(path, backupPath); err != nil {
+		return fmt.Errorf("backup old directory: %w", err)
 	}
+	
+	// Ensure cleanup of backup
+	defer func() {
+		if cleanupTemp {
+			// Restore backup if something failed
+			_ = os.Rename(backupPath, path)
+		} else {
+			// Remove backup on success
+			_ = os.RemoveAll(backupPath)
+		}
+	}()
 
 	// Rename subvolume to original path
 	if err := os.Rename(tempPath, path); err != nil {
 		return fmt.Errorf("rename subvolume: %w", err)
 	}
 
-	// Success - don't clean up the temp path
 	cleanupTemp = false
 	return nil
 }
