@@ -26,8 +26,8 @@ const optionsStatic = () => {
       getBlobs: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'getBlobs' },
       getTreeEntries: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'getTreeEntries' },
       treeEntry: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'treeEntry' },
-      listCommitsByOid: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'listCommitsByOid' }
-      // writeAndDeleteRefs: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'writeAndDeleteRefs' }
+      listCommitsByOid: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'listCommitsByOid' },
+      writeAndDeleteRefs: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'writeAndDeleteRefs' }
     },
     setupTimeout: '5m'
   }
@@ -42,7 +42,7 @@ const optionsRamping = () => {
   }
 
   const stages_read = [{target: 50, duration: '100s'}, {target: 100, duration: '50s'}, {target: 200, duration: '100s'}, {target: 50, duration: '50s'}]
-  // const stages_write = [{target: 25, duration: '100s'}, {target: 50, duration: '50s'}, {target: 100, duration: '100s'}, {target: 25, duration: '50s'}]
+  const stages_write = [{target: 25, duration: '100s'}, {target: 50, duration: '50s'}, {target: 100, duration: '100s'}, {target: 25, duration: '50s'}]
 
   return {
     scenarios: {
@@ -70,12 +70,12 @@ const optionsRamping = () => {
         ...SCENARIO_DEFAULTS,
         stages: stages_read,
         exec: 'listCommitsByOid'
+      },
+      writeAndDeleteRefs: {
+        ...SCENARIO_DEFAULTS,
+        stages: stages_write,
+        exec: 'writeAndDeleteRefs'
       }
-      // writeAndDeleteRefs: {
-      //   ...SCENARIO_DEFAULTS,
-      //   stages: stages_write,
-      //   exec: 'writeAndDeleteRefs'
-      // }
     },
     setupTimeout: '5m'
   }

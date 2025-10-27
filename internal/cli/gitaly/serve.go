@@ -589,7 +589,7 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 	housekeepingManager := housekeepingmgr.New(cfg.Prometheus, logger, transactionManager, node)
 	prometheus.MustRegister(housekeepingManager)
 
-	housekeepingMiddleware := housekeepingmw.NewHousekeepingMiddleware(logger, protoregistry.GitalyProtoPreregistered, localrepoFactory, housekeepingManager, 20)
+	housekeepingMiddleware := housekeepingmw.NewHousekeepingMiddleware(logger, protoregistry.GitalyProtoPreregistered, localrepoFactory, housekeepingManager, 50)
 	defer housekeepingMiddleware.WaitForWorkers()
 
 	gitalyServerFactory := server.NewGitalyServerFactory(

@@ -20,7 +20,7 @@ client:
   # The client clones Gitaly in order to consume the protobuf definitions.
   # This revision should be set to the latest of the gitaly_revision values
   # specified for the gitaly_instances below.
-  gitaly_revision: HEAD
+  gitaly_revision: mb-tran
 
 # Configuration parameters for a collection of N Gitaly nodes. Benchmarks will execute for each Gitaly
 # node.
@@ -30,7 +30,7 @@ gitaly_instances:
     machine_type: "n2d-standard-16"
     boot_disk_type: "pd-balanced"
     boot_disk_size: 20
-    gitaly_revision: HEAD
+    gitaly_revision: mb-tran
     disk_size: 100
     disk_type: "pd-balanced"
     # ==== Standard Filesystem settings  ====
@@ -59,7 +59,7 @@ gitaly_instances:
     machine_type: "n2d-standard-16"
     boot_disk_type: "pd-balanced"
     boot_disk_size: 20
-    gitaly_revision: HEAD
+    gitaly_revision: mb-tran
     disk_size: 100
     disk_type: "pd-balanced"
     # ==== Standard Filesystem settings  ====
@@ -96,7 +96,7 @@ repositories:
     # Whether this repository should be tested. This toggle is read by the K6 script.
     include_in_test: true
     # Which reference backend to use. This defines how the repository will be cloned.
-    reference_backend: files
+    reference_backend: reftable
     remote: "https://gitlab.com/gitlab-org/git.git"
     revision: "2462961280690837670d997bde64bd4ebf8ae66d"
     # Test data to be used as RPC inputs. The K6 script will randomly choose out of these available
@@ -120,7 +120,7 @@ repositories:
         - "git-gui"
   - name: gitlab
     include_in_test: true
-    reference_backend: files
+    reference_backend: reftable
     remote: "https://gitlab.com/gitlab-org/gitlab.git"
     revision: "8f3978675aa4df643cff5a01a8e1896ae754685a"
     testdata:
