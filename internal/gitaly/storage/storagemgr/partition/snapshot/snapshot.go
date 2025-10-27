@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -96,12 +97,10 @@ func (s *snapshot) RelativePath(relativePath string) string {
 // 	return nil
 // }
 
-// Closes removes the snapshot.
 func (s *snapshot) Close() error {
 	var errs []error
 	closeTime := time.Now()
-	// If this was a read-only snapshot, we need to restore write permissions
-	// before we can delete anything
+	// ... (Permissions code remains the same, as file operations generally need to be sequential)
 	if s.readOnly {
 		// First, make all btrfs subvolumes writable
 		for _, repoPath := range s.repositoryPaths {
@@ -112,7 +111,6 @@ func (s *snapshot) Close() error {
 			// so we can delete files
 			_ = storage.SetDirectoryMode(repoPath, mode.Directory)
 		}
-
 		// Restore write permissions to parent directories
 		_ = os.Chmod(s.root, mode.Directory)
 		for _, repoPath := range s.repositoryPaths {
@@ -124,18 +122,33 @@ func (s *snapshot) Close() error {
 		}
 	}
 
-	// Now delete individual repository subvolumes
+
+	// Use a WaitGroup for concurrency
+	var wg sync.WaitGroup
+	errChan := make(chan error, len(s.repositoryPaths))
+
+	// Now delete individual repository subvolumes concurrently
 	for _, repoPath := range s.repositoryPaths {
-		if err := deleteBtrfsSnapshot(context.Background(), repoPath, false); err != nil {
-			errs = append(errs, fmt.Errorf("delete repository snapshot %s: %w", repoPath, err))
-		}
+		wg.Add(1)
+		go func(path string) {
+			defer wg.Done()
+			// Use the btrfs subvolume delete command directly, it is designed for this
+			if err := deleteBtrfsSnapshot(context.Background(), path, false); err != nil {
+				errChan <- fmt.Errorf("delete repository snapshot %s: %w", path, err)
+			}
+		}(repoPath)
+	}
+	wg.Wait()
+	close(errChan)
+
+	for err := range errChan {
+		errs = append(errs, err)
 	}
 
 	// Finally delete the root
 	if err := os.RemoveAll(s.root); err != nil {
 		errs = append(errs, fmt.Errorf("delete snapshot root %s: %w", s.root, err))
 	}
-
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
@@ -143,6 +156,7 @@ func (s *snapshot) Close() error {
 
 	return nil
 }
+
 
 // setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
 func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
