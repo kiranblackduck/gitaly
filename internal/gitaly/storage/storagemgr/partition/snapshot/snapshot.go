@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"github.com/google/uuid"
 
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gitstorage"
@@ -538,7 +539,8 @@ func isBtrfsSubvolume(ctx context.Context, path string) (bool, error) {
 
 // convertToSubvolume converts a regular directory to a btrfs subvolume in place.
 func convertToSubvolume(ctx context.Context, path string) error {
-	tempPath := path + ".subvol-temp"
+	id := uuid.New().String()
+	tempPath := path + "."+ id[:6]+ ".subvol-temp"
 
 	// Create new subvolume with temporary name
 	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "create", tempPath)
