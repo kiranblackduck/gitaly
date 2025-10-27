@@ -429,9 +429,11 @@ func createBtrfsSnapshotAndFilter(ctx context.Context, originalPath, snapshotPat
 	}
 
 	// Apply the filter by removing unwanted files/directories from the snapshot
+	filterStart := time.Now()
 	if err := applyFilterToSnapshot(ctx, snapshotPath, snapshotFilter, &s.stats); err != nil {
 		return fmt.Errorf("apply filter to snapshot: %w", err)
 	}
+	fmt.Printf("applyFilterToSnapshot took: %v\n", time.Since(filterStart))
 
 	// If we're making a read-only snapshot, make the btrfs subvolume read-only
 	if readOnly {
