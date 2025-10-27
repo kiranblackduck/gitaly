@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
+
 	"github.com/google/uuid"
 
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
@@ -395,7 +397,7 @@ func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, re
 	}
 
 	// Check if the source is a btrfs subvolume
-	isBtrfsSubvolume, err := isBtrfsSubvolume(ctx, originalPath)
+	isBtrfsSubvolume, err := isBtrfsSubvolume(originalPath)
 	if err != nil {
 		return fmt.Errorf("check if btrfs subvolume: %w", err)
 	}
@@ -527,20 +529,45 @@ func createBtrfsSnapshot(ctx context.Context, source, destination string, readOn
 }
 
 // isBtrfsSubvolume checks if the given path is a btrfs subvolume.
-func isBtrfsSubvolume(ctx context.Context, path string) (bool, error) {
-	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "show", path)
-	err := cmd.Run()
-	if err != nil {
-		// If the command fails, it's not a subvolume (or not on btrfs at all)
-		return false, nil
+func isBtrfsSubvolume( path string) (bool, error) {
+	var stat syscall.Stat_t
+	if err := syscall.Stat(path, &stat); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("stat path: %w", err)
 	}
-	return true, nil
+
+	// Btrfs subvolumes always have inode number 256
+	// This is BTRFS_FIRST_FREE_OBJECTID
+	return stat.Ino == 256, nil
 }
 
 // convertToSubvolume converts a regular directory to a btrfs subvolume in place.
 func convertToSubvolume(ctx context.Context, path string) error {
+	// Generate unique temporary path
 	id := uuid.New().String()
-	tempPath := path + "." + id[:6] + ".subvol-temp"
+	tempPath := path + ".subvol-temp." + id[:8]
+
+	// Check if temp path already exists and clean it up
+	if _, err := os.Stat(tempPath); err == nil {
+		// Temp path exists, try to remove it
+		if err := deleteBtrfsSnapshot(ctx, tempPath, false); err != nil {
+			return fmt.Errorf("cleanup existing temp subvolume: %w", err)
+		}
+	}
+
+	// Also check for any old temp paths with different UUIDs
+	parentDir := filepath.Dir(path)
+	baseName := filepath.Base(path)
+	if entries, err := os.ReadDir(parentDir); err == nil {
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), baseName+".subvol-temp.") {
+				oldTempPath := filepath.Join(parentDir, entry.Name())
+				_ = deleteBtrfsSnapshot(ctx, oldTempPath, false)
+			}
+		}
+	}
 
 	// Create new subvolume with temporary name
 	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "create", tempPath)
