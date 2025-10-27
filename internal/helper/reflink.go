@@ -9,11 +9,11 @@ import (
 )
 
 // RenameDirectoryWithReflink recursively copies a directory or file using reflinks when possible
-// RenameDirectoryWithReflink recursively copies a directory or file using reflinks when possible
 // then deletes the source (simulating a rename operation)
 func RenameDirectoryWithReflink(src, dst string) error {
 	// Remove destination if it exists (not the source!)
 	if _, err := os.Lstat(dst); err == nil {
+		fmt.Println("RenameDirectoryWithReflink: Destination exists, removing ", dst)
 		if err := os.RemoveAll(dst); err != nil {
 			return fmt.Errorf("remove existing destination: %w", err)
 		}
@@ -69,7 +69,11 @@ func copyWithReflink(src, dst string) error {
 
 	// Handle regular file
 	if srcInfo.Mode().IsRegular() {
-		return reflinkRename(src, dst)
+		// cp to new loc on different subvolume with preserved permissions
+		err := ReflinkWithPermissions(src, dst)
+		if err != nil {
+			return fmt.Errorf("reflink with permissions failed: %w", err)
+		}
 	}
 
 	// Skip other file types
@@ -90,35 +94,5 @@ func ReflinkWithPermissions(src, dst string) error {
 		return fmt.Errorf("chmod destination: %w", err)
 	}
 
-	return nil
-}
-
-func reflinkRename(src, dst string) error {
-	// Check source permissions before reflink
-	srcInfo, err := os.Stat(src)
-	if err != nil {
-		return fmt.Errorf("stat source before reflink: %w", err)
-	}
-	fmt.Printf("Source %s permissions before reflink: %v\n", src, srcInfo.Mode())
-
-	// cp to new loc on different subvolume with preserved permissions
-	err = ReflinkWithPermissions(src, dst)
-	if err != nil {
-		return fmt.Errorf("reflink with permissions failed: %w", err)
-	}
-
-	// Check destination permissions after reflink
-	dstInfo, err := os.Stat(dst)
-	if err != nil {
-		return fmt.Errorf("stat destination after reflink: %w", err)
-	}
-	fmt.Printf("Destination %s permissions after reflink: %v\n", dst, dstInfo.Mode())
-
-	// remove original after successful reflink
-	fmt.Println("Renamed src, removing ", src)
-	err = os.RemoveAll(src)
-	if err != nil {
-		return fmt.Errorf("removing source after reflink failed: %w", err)
-	}
 	return nil
 }

@@ -74,6 +74,8 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			// Remove the dirty marker from the removed directory entry if it exists. There's
 			// no need to sync it anymore as it doesn't exist.
 			delete(dirtyDirectories, path)
+			// Sync the parent directory where directory entry was removed from.
+			dirtyDirectories[filepath.Dir(path)] = struct{}{}
 		case *gitalypb.LogEntry_Operation_SetKey_:
 			op := wrapper.SetKey
 
@@ -107,12 +109,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 // LinkOrReflink attempts to create a hard link, and if that fails due to cross-device,
 // falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
 func LinkOrReflink(src, dst string) error {
-	// Ensure the parent directory exists
-	// dstDir := filepath.Dir(dst)
-	// fmt.Println("ensuring parent directory exists", dstDir)
-	// if _, err := os.Stat(dstDir); err != nil {
-	// 	return fmt.Errorf("parent directory does not exist: %w", err)
-	// }
 
 	// Try hard link first (fast path for same subvolume)
 	if err := os.Link(src, dst); err == nil {
@@ -129,35 +125,3 @@ func LinkOrReflink(src, dst string) error {
 
 	return nil
 }
-
-// reflink creates a copy-on-write copy of src to dst using btrfs reflink.
-// This is space-efficient like hard links but works across subvolumes.
-// func reflink(src, dst string) error {
-// 	srcFile, err := os.Open(src)
-// 	if err != nil {
-// 		return fmt.Errorf("open source: %w", err)
-// 	}
-// 	defer srcFile.Close()
-
-// 	srcInfo, err := srcFile.Stat()
-// 	if err != nil {
-// 		return fmt.Errorf("stat source: %w", err)
-// 	}
-
-// 	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
-// 	if err != nil {
-// 		return fmt.Errorf("create destination: %w", err)
-// 	}
-// 	defer dstFile.Close()
-
-// 	// Use FICLONE ioctl to create a reflink (COW copy)
-// 	err = unix.IoctlFileClone(int(dstFile.Fd()), int(srcFile.Fd()))
-// 	if err != nil {
-// 		// Reflink failed - fall back to regular copy
-// 		if _, err := io.Copy(dstFile, srcFile); err != nil {
-// 			return fmt.Errorf("copy data: %w", err)
-// 		}
-// 	}
-
-// 	return nil
-// }
