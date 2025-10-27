@@ -262,13 +262,13 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	if err != nil {
 		return fmt.Errorf("pre-image inode: %w", err)
 	}
-	fmt.Println("preImageInode", preImageInode)
+	// fmt.Println("preImageInode", preImageInode)
 
 	postImageInode, err := GetInode(r.postImagePackedRefsPath)
 	if err != nil {
 		return fmt.Errorf("post-image inode: %w", err)
 	}
-	fmt.Println("postImageInode", postImageInode)
+	// fmt.Println("postImageInode", postImageInode)
 
 	// With BTRFS reflinks, inode numbers differ even for identical content.
 	// We need to compare content instead of just inodes.
@@ -291,7 +291,7 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	}
 
 	if unchanged {
-		fmt.Println("packed-refs unchanged")
+		// fmt.Println("packed-refs unchanged")
 		return nil
 	}
 
@@ -301,7 +301,7 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	}
 
 	if postImageInode > 0 {
-		fmt.Println("staging packed-refs change")
+		// fmt.Println("staging packed-refs change")
 		fileID, err := r.entry.stageFile(r.postImagePackedRefsPath)
 		if err != nil {
 			return fmt.Errorf("stage packed-refs: %w", err)

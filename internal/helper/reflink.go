@@ -13,7 +13,7 @@ import (
 func RenameDirectoryWithReflink(src, dst string) error {
 	// Remove destination if it exists (not the source!)
 	if _, err := os.Lstat(dst); err == nil {
-		fmt.Println("RenameDirectoryWithReflink: Destination exists, removing ", dst)
+		// fmt.Println("RenameDirectoryWithReflink: Destination exists, removing ", dst)
 		if err := os.RemoveAll(dst); err != nil {
 			return fmt.Errorf("remove existing destination: %w", err)
 		}

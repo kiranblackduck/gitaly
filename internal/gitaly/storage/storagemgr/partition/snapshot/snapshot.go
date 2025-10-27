@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
@@ -394,7 +395,7 @@ func createRepositorySnapshot(ctx context.Context, storageRoot, snapshotRoot, re
 	}
 
 	// Check if the source is a btrfs subvolume
-	isBtrfsSubvolume, err := isBtrfsSubvolume(ctx, originalPath)
+	isBtrfsSubvolume, err := isBtrfsSubvolume(originalPath)
 	if err != nil {
 		return fmt.Errorf("check if btrfs subvolume: %w", err)
 	}
@@ -526,19 +527,30 @@ func createBtrfsSnapshot(ctx context.Context, source, destination string, readOn
 }
 
 // isBtrfsSubvolume checks if the given path is a btrfs subvolume.
-func isBtrfsSubvolume(ctx context.Context, path string) (bool, error) {
-	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "show", path)
-	err := cmd.Run()
-	if err != nil {
-		// If the command fails, it's not a subvolume (or not on btrfs at all)
-		return false, nil
+func isBtrfsSubvolume(path string) (bool, error) {
+	var stat syscall.Stat_t
+	if err := syscall.Stat(path, &stat); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("stat path: %w", err)
 	}
-	return true, nil
+
+	// Btrfs subvolumes always have inode number 256
+	// This is BTRFS_FIRST_FREE_OBJECTID
+	return stat.Ino == 256, nil
 }
 
 // convertToSubvolume converts a regular directory to a btrfs subvolume in place.
 func convertToSubvolume(ctx context.Context, path string) error {
 	tempPath := path + ".subvol-temp"
+
+	// Clean up any existing temp subvolume from previous failed attempts
+	if _, err := os.Stat(tempPath); err == nil {
+		if err := deleteBtrfsSnapshot(ctx, tempPath, false); err != nil {
+			return fmt.Errorf("cleanup existing temp subvolume: %w", err)
+		}
+	}
 
 	// Create new subvolume with temporary name
 	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "create", tempPath)
@@ -546,11 +558,17 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		return fmt.Errorf("create subvolume: %w, output: %s", err, string(output))
 	}
 
+	// Ensure cleanup on any subsequent failure
+	var cleanupTemp bool = true
+	defer func() {
+		if cleanupTemp {
+			_ = deleteBtrfsSnapshot(ctx, tempPath, false)
+		}
+	}()
+
 	// Copy contents from old directory to new subvolume
-	cmd = exec.CommandContext(ctx, "cp", "-R", "-a", path+"/.", tempPath+"/")
+	cmd = exec.CommandContext(ctx, "cp", "-a", path+"/.", tempPath+"/")
 	if output, err := cmd.CombinedOutput(); err != nil {
-		// Clean up the temp subvolume if copy fails
-		_ = deleteBtrfsSnapshot(ctx, tempPath, false)
 		return fmt.Errorf("copy contents: %w, output: %s", err, string(output))
 	}
 
@@ -564,6 +582,8 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		return fmt.Errorf("rename subvolume: %w", err)
 	}
 
+	// Success - don't clean up the temp path
+	cleanupTemp = false
 	return nil
 }
 
