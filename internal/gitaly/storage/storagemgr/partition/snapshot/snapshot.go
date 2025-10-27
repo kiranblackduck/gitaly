@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
@@ -100,7 +99,7 @@ func (s *snapshot) RelativePath(relativePath string) string {
 // Closes removes the snapshot.
 func (s *snapshot) Close() error {
 	var errs []error
-
+	closeTime := time.Now()
 	// If this was a read-only snapshot, we need to restore write permissions
 	// before we can delete anything
 	if s.readOnly {
@@ -140,6 +139,7 @@ func (s *snapshot) Close() error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	fmt.Printf("close snapshot took: %v\n", time.Since(closeTime))
 
 	return nil
 }
@@ -231,9 +231,6 @@ func createRepositorySnapshots(ctx context.Context, storageRoot, snapshotRoot st
 ) error {
 	// Create the root directory always to as the storage would also exist always.
 	s.stats.directoryCount++
-	// if err := os.Mkdir(snapshotRoot, 0755); err != nil {
-	// 	return fmt.Errorf("mkdir snapshot root: %w", err)
-	// }
 
 	if err := ensureDir0700(snapshotRoot); err != nil {
 		return fmt.Errorf("mkdir snapshot root: %w", err)
@@ -433,32 +430,29 @@ func createBtrfsSnapshotAndFilter(ctx context.Context, originalPath, snapshotPat
 	snapshotFilter Filter, readOnly bool, s *snapshot,
 ) error {
 	// Create btrfs snapshot - always create as writable initially
-	snapStart := time.Now()
 	if err := createBtrfsSnapshot(ctx, originalPath, snapshotPath, false); err != nil {
 		return fmt.Errorf("create btrfs snapshot: %w", err)
 	}
-	fmt.Printf("  createBtrfsSnapshot took: %v\n", time.Since(snapStart))
 
 	// Apply the filter by removing unwanted files/directories from the snapshot
 	filterStart := time.Now()
 	if err := applyFilterToSnapshot(ctx, snapshotPath, snapshotFilter, &s.stats); err != nil {
 		return fmt.Errorf("apply filter to snapshot: %w", err)
 	}
-	fmt.Printf("  applyFilterToSnapshot took: %v\n", time.Since(filterStart))
+	fmt.Printf("applyFilterToSnapshot took: %v\n", time.Since(filterStart))
 
 	// If we're making a read-only snapshot, make the btrfs subvolume read-only
 	if readOnly {
-		modeStart := time.Now()
+		// First, set all directories within this subvolume to read-only permissions
+		// This changes the actual permission bits that will be visible to users
 		if err := storage.SetDirectoryMode(snapshotPath, ModeReadOnlyDirectory); err != nil {
 			return fmt.Errorf("set directory mode: %w", err)
 		}
-		fmt.Printf("SetDirectoryMode took: %v\n", time.Since(modeStart))
-		
-		roStart := time.Now()
+		// Make the btrfs subvolume read-only
+		// This protects the files without needing to change directory permissions
 		if err := setBtrfsReadOnly(ctx, snapshotPath, true); err != nil {
 			return fmt.Errorf("make snapshot read-only: %w", err)
 		}
-		fmt.Printf("setBtrfsReadOnly took: %v\n", time.Since(roStart))
 	}
 
 	return nil
@@ -593,10 +587,12 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		}
 	}()
 
-	// copy with reflink
-	if err := reflink.Always(path, tempPath); err != nil {
-		return fmt.Errorf("reflink copy: %w", err)
+// Copy contents from old directory to new subvolume
+	cmd = exec.CommandContext(ctx, "cp", "-a", path+"/.", tempPath+"/")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("copy contents: %w, output: %s", err, string(output))
 	}
+
 
 	// Atomic swap using rename
 	backupPath := path + ".old-backup"
