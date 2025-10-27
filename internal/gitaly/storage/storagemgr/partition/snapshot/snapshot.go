@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/KarpelesLab/reflink"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/gitstorage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
@@ -578,10 +579,9 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		}
 	}()
 
-	// Use rsync for more reliable copying of active directories
-	cmd = exec.CommandContext(ctx, "rsync", "-aAX", "--delete", path+"/", tempPath+"/")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("copy contents: %w, output: %s", err, string(output))
+	// copy with reflink
+	if err := reflink.Always(path, tempPath); err != nil {
+		return fmt.Errorf("reflink copy: %w", err)
 	}
 
 	// Atomic swap using rename
