@@ -82,7 +82,7 @@ func (e *Entry) stageFile(path string) (string, error) {
 	if err := LinkOrReflink(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
 		return "", fmt.Errorf("LinkOrReflink: %w", err)
 	}
-	fmt.Printf("staged file %s as %s\n", path, fileName)
+	// fmt.Printf("staged file %s as %s\n", path, fileName)
 
 
 	return fileName, nil
@@ -100,7 +100,7 @@ func (e *Entry) DeleteKey(key []byte) {
 
 // CreateDirectory records creation of a single directory.
 func (e *Entry) CreateDirectory(relativePath string) {
-	fmt.Printf("create directory %s\n", relativePath)
+	// fmt.Printf("create directory %s\n", relativePath)
 	e.operations.createDirectory(relativePath)
 }
 
@@ -111,20 +111,20 @@ func (e *Entry) CreateFile(sourceAbsolutePath string, relativePath string) error
 	if err != nil {
 		return fmt.Errorf("stage file: %w", err)
 	}
-	fmt.Printf("create file hardlinking %s to %s\n", sourceAbsolutePath, relativePath)
+	// fmt.Printf("create file hardlinking %s to %s\n", sourceAbsolutePath, relativePath)
 	e.operations.createHardLink(stagedFile, relativePath, false)
 	return nil
 }
 
 // CreateLink records a creation of a hard link to an exisiting file in the partition.
 func (e *Entry) CreateLink(sourceRelativePath, destinationRelativePath string) {
-	fmt.Printf("hardlinking %s to %s\n", sourceRelativePath, destinationRelativePath)
+	// fmt.Printf("hardlinking %s to %s\n", sourceRelativePath, destinationRelativePath)
 	e.operations.createHardLink(sourceRelativePath, destinationRelativePath, true)
 }
 
 // RemoveDirectoryEntry records the removal of the directory entry at the given path.
 func (e *Entry) RemoveDirectoryEntry(relativePath string) {
-	fmt.Printf("removing directory entry %s\n", relativePath)
+	// fmt.Printf("removing directory entry %s\n", relativePath)
 	e.operations.removeDirectoryEntry(relativePath)
 }
 
@@ -134,7 +134,7 @@ func LinkOrReflink(src, dst string) error {
 	// Ensure the parent directory exists
 	dstDir := filepath.Dir(dst)
 	if _, err := os.Stat(dstDir); err != nil {
-		fmt.Printf("LinkOrReflink: parent directory check failed: %v\n", err)
+		// fmt.Printf("LinkOrReflink: parent directory check failed: %v\n", err)
 		return fmt.Errorf("parent directory does not exist: %w", err)
 	}
 
