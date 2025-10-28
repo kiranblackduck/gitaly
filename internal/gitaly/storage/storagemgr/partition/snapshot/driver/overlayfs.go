@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
+	logger "gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"golang.org/x/sys/unix"
 )
 
@@ -139,5 +140,5 @@ func (d *OverlayFSDriver) PathForStageFile(snapshotDirectory string) string {
 }
 
 func init() {
-	RegisterDriver("overlayfs", func(string) Driver { return &OverlayFSDriver{} })
+	RegisterDriver("overlayfs", func(string, logger.Logger) Driver { return &OverlayFSDriver{} })
 }

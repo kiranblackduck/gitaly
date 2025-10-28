@@ -8,6 +8,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode/permission"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
+	logger "gitlab.com/gitlab-org/gitaly/v16/internal/log"
 )
 
 // DefaultDriverName is the name of the default snapshot driver.
@@ -45,21 +46,21 @@ type Driver interface {
 }
 
 // driverRegistry holds all registered snapshot drivers.
-var driverRegistry = make(map[string]func(string) Driver)
+var driverRegistry = make(map[string]func(string, logger.Logger) Driver)
 
 // RegisterDriver registers a snapshot driver with the given name.
-func RegisterDriver(name string, factory func(string) Driver) {
+func RegisterDriver(name string, factory func(string, logger.Logger) Driver) {
 	driverRegistry[name] = factory
 }
 
 // NewDriver creates a new driver instance by name and performs compatibility checks.
-func NewDriver(name string, storageRoot string) (Driver, error) {
+func NewDriver(name string, storageRoot string, logger logger.Logger) (Driver, error) {
 	factory, exists := driverRegistry[name]
 	if !exists {
 		return nil, fmt.Errorf("unknown snapshot driver: %q", name)
 	}
 
-	driver := factory(storageRoot)
+	driver := factory(storageRoot, logger)
 	if err := driver.CheckCompatibility(); err != nil {
 		return nil, fmt.Errorf("driver %q compatibility check failed: %w", name, err)
 	}
@@ -78,7 +79,7 @@ func GetRegisteredDrivers() []string {
 
 func init() {
 	// Register the deepclone driver as the default
-	RegisterDriver("deepclone", func(string) Driver {
+	RegisterDriver("deepclone", func(string, logger.Logger) Driver {
 		return &DeepCloneDriver{}
 	})
 }

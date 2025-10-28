@@ -110,7 +110,7 @@ func NewManager(logger log.Logger, storageDir, workingDir, driverName string, me
 		driverName = driver.DefaultDriverName
 	}
 
-	driver, err := driver.NewDriver(driverName, storageDir)
+	driver, err := driver.NewDriver(driverName, storageDir, logger)
 	if err != nil {
 		return nil, fmt.Errorf("create snapshot driver: %w", err)
 	}
@@ -372,10 +372,10 @@ func (mgr *Manager) key(relativePaths []string) string {
 	return strings.Join(relativePaths, ",")
 }
 
-// PendUpperLayer link an upper layer to <storage root>+"stacked-overlayfs"+/relativepath/pending/appendedLSN
+// PendUpperLayer link an upper layer to <storage root>+"stacked-overlayfs"+/relativepath/appendedLSN/pending/
 func (mgr *Manager) PendUpperLayer(upperLayerPath, originalRelativePath string, lsn storage.LSN) error {
 	if mgr.driver.Name() == "stacked-overlayfs" {
-		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "pending", lsn.String())
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "pending")
 		if err := os.MkdirAll(pendingUpperLayerPath, mode.Directory); err != nil {
 			return fmt.Errorf("create pending upper layer layer directory: %w", err)
 		}
@@ -409,7 +409,7 @@ func (mgr *Manager) PendUpperLayer(upperLayerPath, originalRelativePath string, 
 func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN) error {
 	if mgr.driver.Name() == "stacked-overlayfs" {
 		// seal layer
-		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "pending", lsn.String())
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "pending")
 		if _, err := os.Stat(pendingUpperLayerPath); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				// If the pending dir doesn't exist, it can be a repo creation
@@ -417,7 +417,7 @@ func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN)
 			}
 			return fmt.Errorf("check pending upper layer: %w", err)
 		}
-		sealedUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, "sealed", lsn.String())
+		sealedUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "sealed")
 		if err := os.MkdirAll(filepath.Dir(sealedUpperLayerPath), mode.Directory); err != nil {
 			return fmt.Errorf("create sealed layer directory: %w", err)
 		}
@@ -425,6 +425,18 @@ func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN)
 		if err := os.Rename(pendingUpperLayerPath, sealedUpperLayerPath); err != nil {
 			return fmt.Errorf("seal upper layer: %w", err)
 		}
+
+		fd, err := os.Open(filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String()))
+		if err != nil {
+			return fmt.Errorf("open stacked overlayfs: %w", err)
+		}
+		defer fd.Close()
+
+		err = fd.Sync() // Force journal commit NOW
+		if err != nil {
+			return fmt.Errorf("sync stacked overlayfs: %w", err)
+		}
+
 	}
 	return nil
 }
