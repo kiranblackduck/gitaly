@@ -28,8 +28,8 @@ Experiments are deployed using Terraform workspaces, so it's possible to deploy 
 Feel free to export the environment varible instead of redefining it for each command.
 
 ## Automated in Gitaly's CICD Pipeline
-1. Simply create a branch name that has the same name as the experiment name directory created inside the `_support/benchmarking/experiments` directory. If your branch is named `b/experiment-one`, the directory name will be `b-experiment-one`. Ensure the branch name is short as it gets used when creating the instance and there is a 63 character limit imposed on instance names in Google Cloud Platform. 
-Eg. {branch_name}-ci-{YYYYMMDD}-gitaly-{instance_name} 
+1. Simply create a branch name that has the same name as the experiment name directory created inside the `_support/benchmarking/experiments` directory. If your branch is named `b/experiment-one`, the directory name will be `b-experiment-one`. Ensure the branch name is short as it gets used when creating the instance and there is a 63 character limit imposed on instance names in Google Cloud Platform.
+Eg. {branch_name}-ci-{YYYYMMDD}-gitaly-{instance_name}
 
 The directory must have the minimum following files:
 ```
@@ -41,7 +41,7 @@ The directory must have the minimum following files:
 ```
 
 2. When you raise a merge request, there will be a `qa:benchmark:performance` job that can be run. It is an optional job so click run to trigger it.
-3. Artifacts can be downloaded straight from the job artifacts. 
+3. Artifacts can be downloaded straight from the job artifacts.
 
 ## Running manually on local machine
 ### 1. Setup your environment
@@ -77,7 +77,7 @@ EXPERIMENT=master ./configure-benchmark-instance
 ```
 
 Build and install Gitaly from source with from desired reference and install
-profiling tools. Test repositories will be cloned directly to `/mnt/git-repositories` 
+profiling tools. Test repositories will be cloned directly to `/mnt/git-repositories`
 on each Gitaly node during instance startup.
 
 ### 4. Run benchmarks
@@ -109,10 +109,26 @@ EXPERIMENT=master ./destroy-benchmark-instance
 All nodes will be destroyed. As GCP will frequently reuse public IP addresses,
 the addresses of the now destroyed instances are automatically removed from
 your `~/.ssh/known_hosts` file to prevent connection failures on future runs.
-    
+
+## Automatic cleanup of resources
+
+Destroying resources using the `destroy-benchmark-instance` is a manual step. People can sometimes
+forget to run the step, which can lead to higher cost. The `cleanup` directory contains the code
+to create a scheduled function in GCP to delete leftover resources.
+
+Creating the scheduled function is a one time thing and must be run manually.
+
+It can be done by running:
+
+```shell
+make publish
+```
+
+See the `Makefile` to configure which GCP projects to use
+
 ## FAQs
-### How do we change the k6 test duration time? 
-1. Directly inside the `k6-benchmark.js` there are timings to be changed for read/write RPCs and that control the ramping times of these RPC. By default we are using the ramping option. 
+### How do we change the k6 test duration time?
+1. Directly inside the `k6-benchmark.js` there are timings to be changed for read/write RPCs and that control the ramping times of these RPC. By default we are using the ramping option.
 
 ```
   const stages_read = [{target: 50, duration: '20s'}, {target: 100, duration: '10s'}, {target: 200, duration: '20s'}, {target: 50, duration: '10s'}]
