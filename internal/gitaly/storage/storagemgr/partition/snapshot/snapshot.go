@@ -104,7 +104,20 @@ func (s *snapshot) Close() error {
 		for _, repoPath := range s.repositoryPaths {
 			// Make the subvolume writable
 			_ = setBtrfsReadOnly(context.Background(), repoPath, false)
+			// Restore write permissions to directories inside the subvolume
+			// so we can delete files
+			_ = storage.SetDirectoryMode(repoPath, mode.Directory)
 		}
+
+		}
+		// Restore write permissions to parent directories
+		_ = os.Chmod(s.root, mode.Directory)
+		for _, repoPath := range s.repositoryPaths {
+			dir := filepath.Dir(repoPath)
+			for dir != s.root && dir != "." && dir != "/" {
+				_ = os.Chmod(dir, mode.Directory)
+				dir = filepath.Dir(dir)
+			}
 	}
 
 
@@ -646,17 +659,14 @@ func deleteBtrfsSnapshot(ctx context.Context, snapshotPath string, wasReadOnly b
 	}
 
 	// Try to delete as a btrfs subvolume first
-	cmd := exec.CommandContext(ctx, "btrfs", "subvolume", "delete", snapshotPath)
-	// // fmt.Println("Deleting btrfs subvolume:", snapshotPath)
-	if err := cmd.Run(); err != nil {
-	// If that failed, try regular removal
-		fmt.Println("btrfs subvolume delete failed, trying os.RemoveAll:", snapshotPath)
-		removeSnapTime := time.Now()
-		if err := os.RemoveAll(snapshotPath); err != nil {
-			return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
-		}
-		fmt.Println("remove snapshot resursively took: ", time.Since(removeSnapTime))
-	} 
+cmd := exec.CommandContext(ctx, "sudo", "btrfs", "subvolume", "delete", snapshotPath)
+_, err := cmd.CombinedOutput()
+if err != nil {	
+	// Try regular removal
+	if err := os.RemoveAll(snapshotPath); err != nil {
+		return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
+	}
+}
 
 	return nil
 }
