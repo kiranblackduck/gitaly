@@ -51,6 +51,7 @@ max_age = '5m'
 
 [transactions]
 enabled = {{ target_instance['config']['transactions'] | default(false) | lower }}
+driver =  "{{ target_instance['config']['snapshot_driver'] | default("deepclone") | lower }}"
 
 [raft]
 enabled = {{ target_instance['config']['raft'] | default(false) | lower }}
