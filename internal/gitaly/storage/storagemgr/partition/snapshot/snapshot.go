@@ -636,21 +636,13 @@ func setBtrfsReadOnly(ctx context.Context, path string, readOnly bool) error {
 // deleteBtrfsSnapshot deletes a btrfs subvolume snapshot.
 // If the snapshot is read-only, it first changes it to read-write before deletion.
 func deleteBtrfsSnapshot(ctx context.Context, snapshotPath string, wasReadOnly bool) error {
-	// Check if the snapshot exists
-	if _, err := os.Stat(snapshotPath); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("stat snapshot: %w", err)
-	}
-
 	// If it was a read-only snapshot, ensure it's writable before deletion
 	if wasReadOnly {
 		// Try to make it writable (ignore errors - it might not be a subvolume)
 		_ = setBtrfsReadOnly(ctx, snapshotPath, false)
 
 		// Also restore directory write permissions
-		_ = storage.SetDirectoryMode(snapshotPath, mode.Directory)
+		// _ = storage.SetDirectoryMode(snapshotPath, mode.Directory)
 	}
 
 	// Try to delete as a btrfs subvolume first
@@ -658,9 +650,12 @@ func deleteBtrfsSnapshot(ctx context.Context, snapshotPath string, wasReadOnly b
 	// // fmt.Println("Deleting btrfs subvolume:", snapshotPath)
 	if err := cmd.Run(); err != nil {
 	// If that failed, try regular removal
+		fmt.Println("btrfs subvolume delete failed, trying os.RemoveAll:", snapshotPath)
+		removeSnapTime := time.Now()
 		if err := os.RemoveAll(snapshotPath); err != nil {
 			return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
 		}
+		fmt.Println("remove snapshot resursively took: ", time.Since(removeSnapTime))
 	} 
 
 	return nil
