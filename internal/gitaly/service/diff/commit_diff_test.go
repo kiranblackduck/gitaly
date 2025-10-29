@@ -548,6 +548,44 @@ func TestCommitDiff(t *testing.T) {
 				}
 			},
 		},
+		{
+			desc: "with submodule",
+			setup: func() setupData {
+				repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg)
+
+				commit1 := gittest.WriteCommit(t, cfg, repoPath, gittest.WithTreeEntries(
+					gittest.TreeEntry{Path: ".gitmodules", Mode: "100644", Content: "foo"},
+				))
+
+				submodule := gittest.WriteCommit(t, cfg, repoPath)
+				commit2 := gittest.WriteCommit(t, cfg, repoPath, gittest.WithTreeEntries(
+					gittest.TreeEntry{Path: ".gitmodules", Mode: "100644", Content: "bar"},
+					gittest.TreeEntry{Path: "submodule", Mode: "160000", OID: submodule},
+				))
+
+				return setupData{
+					request: &gitalypb.CommitDiffRequest{
+						Repository:        repoProto,
+						LeftCommitId:      commit1.String(),
+						RightCommitId:     commit2.String(),
+						WhitespaceChanges: gitalypb.CommitDiffRequest_WHITESPACE_CHANGES_IGNORE_ALL,
+						DiffMode:          gitalypb.CommitDiffRequest_DEFAULT,
+					},
+					expectedDiff: []*diff.Diff{
+						{
+							OldMode:   0o0,
+							NewMode:   0o160000,
+							Collapsed: true,
+							FromID:    gittest.DefaultObjectHash.ZeroOID.String(),
+							ToID:      submodule.String(),
+							FromPath:  []byte("submodule"),
+							ToPath:    []byte("submodule"),
+							Binary:    false,
+						},
+					},
+				}
+			},
+		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
