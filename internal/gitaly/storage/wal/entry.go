@@ -82,7 +82,6 @@ func (e *Entry) stageFile(path string) (string, error) {
 	if err := LinkOrReflink(path, filepath.Join(e.stateDirectory, fileName)); err != nil {
 		return "", fmt.Errorf("LinkOrReflink: %w", err)
 	}
-	fmt.Printf("staged file %s as %s\n", path, fileName)
 
 
 	return fileName, nil
@@ -100,7 +99,6 @@ func (e *Entry) DeleteKey(key []byte) {
 
 // CreateDirectory records creation of a single directory.
 func (e *Entry) CreateDirectory(relativePath string) {
-	fmt.Printf("create directory %s\n", relativePath)
 	e.operations.createDirectory(relativePath)
 }
 
@@ -111,20 +109,17 @@ func (e *Entry) CreateFile(sourceAbsolutePath string, relativePath string) error
 	if err != nil {
 		return fmt.Errorf("stage file: %w", err)
 	}
-	fmt.Printf("create file hardlinking %s to %s\n", sourceAbsolutePath, relativePath)
 	e.operations.createHardLink(stagedFile, relativePath, false)
 	return nil
 }
 
 // CreateLink records a creation of a hard link to an exisiting file in the partition.
 func (e *Entry) CreateLink(sourceRelativePath, destinationRelativePath string) {
-	fmt.Printf("hardlinking %s to %s\n", sourceRelativePath, destinationRelativePath)
 	e.operations.createHardLink(sourceRelativePath, destinationRelativePath, true)
 }
 
 // RemoveDirectoryEntry records the removal of the directory entry at the given path.
 func (e *Entry) RemoveDirectoryEntry(relativePath string) {
-	fmt.Printf("removing directory entry %s\n", relativePath)
 	e.operations.removeDirectoryEntry(relativePath)
 }
 
@@ -134,7 +129,6 @@ func LinkOrReflink(src, dst string) error {
 	// Ensure the parent directory exists
 	dstDir := filepath.Dir(dst)
 	if _, err := os.Stat(dstDir); err != nil {
-		fmt.Printf("LinkOrReflink: parent directory check failed: %v\n", err)
 		return fmt.Errorf("parent directory does not exist: %w", err)
 	}
 
@@ -154,67 +148,3 @@ func LinkOrReflink(src, dst string) error {
 
 	return nil
 }
-
-// reflink creates a copy-on-write copy of src to dst using btrfs reflink.
-// This is space-efficient like hard links but works across subvolumes.
-// func reflink(src, dst string) error {
-// 	srcFile, err := os.Open(src)
-// 	if err != nil {
-// 		return fmt.Errorf("open source: %w", err)
-// 	}
-// 	defer srcFile.Close()
-
-// 	srcInfo, err := srcFile.Stat()
-// 	if err != nil {
-// 		return fmt.Errorf("stat source: %w", err)
-// 	}
-
-// 	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
-// 	if err != nil {
-// 		return fmt.Errorf("create destination: %w", err)
-// 	}
-// 	defer dstFile.Close()
-
-// 	// Use FICLONE ioctl to create a reflink (COW copy)
-// 	err = unix.IoctlFileClone(int(dstFile.Fd()), int(srcFile.Fd()))
-// 	if err != nil {
-// 		// Reflink failed - fall back to regular copy
-// 		if _, err := io.Copy(dstFile, srcFile); err != nil {
-// 			return fmt.Errorf("copy data: %w", err)
-// 		}
-// 	}
-
-// 	return nil
-// }
-
-// func copyWithReflink(src, dst string) error {
-//     // Get source info
-//     srcInfo, err := os.Stat(src)
-//     if err != nil {
-//         return err
-//     }
-
-//     // If source is a directory, copy its contents
-//     if srcInfo.IsDir() {
-//         // Create destination if it doesn't exist
-//         err = os.MkdirAll(dst, srcInfo.Mode())
-//         if err != nil {
-//             return err
-//         }
-
-//         cmd := exec.Command("cp", "-R", "--reflink=auto", "-a", src+"/.", dst)
-//         output, err := cmd.CombinedOutput()
-//         if err != nil {
-//             return fmt.Errorf("copy failed: %v, output: %s", err, output)
-//         }
-//     } else {
-//         // Single file copy
-//         cmd := exec.Command("cp", "--reflink=auto", "-a", src, dst)
-//         output, err := cmd.CombinedOutput()
-//         if err != nil {
-//             return fmt.Errorf("copy failed: %v, output: %s", err, output)
-//         }
-//     }
-
-//     return os.RemoveAll(src)
-// }
