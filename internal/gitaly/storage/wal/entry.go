@@ -83,7 +83,6 @@ func (e *Entry) stageFile(path string) (string, error) {
 		return "", fmt.Errorf("LinkOrReflink: %w", err)
 	}
 
-
 	return fileName, nil
 }
 

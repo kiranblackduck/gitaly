@@ -262,18 +262,16 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	if err != nil {
 		return fmt.Errorf("pre-image inode: %w", err)
 	}
-	// fmt.Println("preImageInode", preImageInode)
 
 	postImageInode, err := GetInode(r.postImagePackedRefsPath)
 	if err != nil {
 		return fmt.Errorf("post-image inode: %w", err)
 	}
-	// fmt.Println("postImageInode", postImageInode)
 
 	// With BTRFS reflinks, inode numbers differ even for identical content.
 	// We need to compare content instead of just inodes.
 	unchanged := false
-	
+
 	if preImageInode == postImageInode && preImageInode > 0 {
 		// Same inode means definitely unchanged (works for hard links)
 		unchanged = true
@@ -291,7 +289,6 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	}
 
 	if unchanged {
-		// fmt.Println("packed-refs unchanged")
 		return nil
 	}
 
@@ -301,7 +298,6 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	}
 
 	if postImageInode > 0 {
-		// fmt.Println("staging packed-refs change")
 		fileID, err := r.entry.stageFile(r.postImagePackedRefsPath)
 		if err != nil {
 			return fmt.Errorf("stage packed-refs: %w", err)
@@ -318,12 +314,12 @@ func filesHaveSameContent(path1, path2 string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	
+
 	hash2, err := hashFile(path2)
 	if err != nil {
 		return false, err
 	}
-	
+
 	return bytes.Equal(hash1, hash2), nil
 }
 
@@ -333,11 +329,11 @@ func hashFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	
+
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return nil, err
 	}
-	
+
 	return h.Sum(nil), nil
 }

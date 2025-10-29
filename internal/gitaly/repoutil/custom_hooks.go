@@ -205,7 +205,6 @@ func SetCustomHooks(
 	}
 
 	if storage.NeedsSync(ctx) {
-		
 		// Then sync all the hook files recursively
 		if err := syncer.SyncRecursive(ctx, tempHooksPath); err != nil {
 			return fmt.Errorf("syncing extracted custom hooks: %w", err)

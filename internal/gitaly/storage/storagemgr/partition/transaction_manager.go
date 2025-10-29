@@ -1617,7 +1617,6 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 	}); err != nil {
 		return fmt.Errorf("initial walking refs directory: %w", err)
 	}
-	fmt.Printf("loose refs %+v\n", looseReferences)
 
 	// Execute git-pack-refs command. The command runs in the scope of the snapshot repository. Thus, we can
 	// let it prune the ref references without causing any impact to other concurrent transactions.
@@ -1642,8 +1641,6 @@ func (mgr *TransactionManager) preparePackRefsFiles(ctx context.Context, transac
 			}
 		}
 	}
-
-	fmt.Printf("pruned refs %+v\n", runPackRefs.PrunedRefs)
 
 	return nil
 }
@@ -1958,7 +1955,7 @@ func (mgr *TransactionManager) verifyFileSystemOperations(ctx context.Context, t
 			// been resolved at this point. Don't conflict check it.
 			if !isTablesList(path) {
 				if err := fsTX.Read(path); err != nil {
-					return nil, fmt.Errorf("read path %s: %w", path,  err)
+					return nil, fmt.Errorf("read path %s: %w", path, err)
 				}
 			}
 

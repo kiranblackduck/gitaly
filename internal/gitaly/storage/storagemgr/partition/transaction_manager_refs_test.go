@@ -1211,7 +1211,6 @@ func generateModifyReferencesTests(t *testing.T, setup testTransactionSetup) []t
 					ReferenceUpdates: git.ReferenceUpdates{
 						"refs/heads/branch-loose": {OldOID: setup.Commits.First.OID, NewOID: setup.ObjectHash.ZeroOID},
 					},
-					// ExpectedError: fshistory.NewReadWriteConflictError(filepath.Join(setup.RelativePath, "packed-refs"), 3, 4),
 				},
 			},
 			expectedState: StateAssertion{

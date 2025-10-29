@@ -80,22 +80,6 @@ func (s *snapshot) RelativePath(relativePath string) string {
 	return filepath.Join(s.prefix, relativePath)
 }
 
-// Closes removes the snapshot.
-// func (s *snapshot) Close() error {
-// 	if s.readOnly {
-// 		// Make the directories writable again so we can remove the snapshot.
-// 		if err := s.setDirectoryMode(mode.Directory); err != nil {
-// 			return fmt.Errorf("make writable: %w", err)
-// 		}
-// 	}
-
-// 	if err := os.RemoveAll(s.root); err != nil {
-// 		return fmt.Errorf("remove all: %w", err)
-// 	}
-
-// 	return nil
-// }
-
 func (s *snapshot) Close() error {
 	var errs []error
 	if s.readOnly {
@@ -107,18 +91,16 @@ func (s *snapshot) Close() error {
 			// so we can delete files
 			_ = storage.SetDirectoryMode(repoPath, mode.Directory)
 		}
-
-		}
-		// Restore write permissions to parent directories
-		_ = os.Chmod(s.root, mode.Directory)
-		for _, repoPath := range s.repositoryPaths {
-			dir := filepath.Dir(repoPath)
-			for dir != s.root && dir != "." && dir != "/" {
-				_ = os.Chmod(dir, mode.Directory)
-				dir = filepath.Dir(dir)
-			}
 	}
-
+	// Restore write permissions to parent directories
+	_ = os.Chmod(s.root, mode.Directory)
+	for _, repoPath := range s.repositoryPaths {
+		dir := filepath.Dir(repoPath)
+		for dir != s.root && dir != "." && dir != "/" {
+			_ = os.Chmod(dir, mode.Directory)
+			dir = filepath.Dir(dir)
+		}
+	}
 
 	// Use a WaitGroup for concurrency
 	var wg sync.WaitGroup
@@ -152,7 +134,6 @@ func (s *snapshot) Close() error {
 
 	return nil
 }
-
 
 // setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
 func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
@@ -367,7 +348,6 @@ func ensureDir0700(path string) error {
 	return nil
 }
 
-
 // createRepositorySnapshot creates a snapshot of a repository using btrfs snapshots.
 // The source repository is expected to be a btrfs subvolume for optimal performance.
 // If the source is not a btrfs subvolume, it will be converted to one first.
@@ -536,7 +516,7 @@ func convertToSubvolume(ctx context.Context, path string) error {
 	// fmt.Println("Converting to btrfs subvolume:", path)
 	// Acquire an exclusive lock on the repository
 	lockPath := path + ".lock"
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return fmt.Errorf("acquire lock: %w", err)
 	}
@@ -568,21 +548,20 @@ func convertToSubvolume(ctx context.Context, path string) error {
 		}
 	}()
 
-// Copy contents from old directory to new subvolume
+	// Copy contents from old directory to new subvolume
 	cmd = exec.CommandContext(ctx, "cp", "-a", path+"/.", tempPath+"/")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("copy contents: %w, output: %s", err, string(output))
 	}
 
-
 	// Atomic swap using rename
 	backupPath := path + ".old-backup"
-	
+
 	// Rename old to backup
 	if err := os.Rename(path, backupPath); err != nil {
 		return fmt.Errorf("backup old directory: %w", err)
 	}
-	
+
 	// Ensure cleanup of backup
 	defer func() {
 		if cleanupTemp {
@@ -633,14 +612,14 @@ func deleteBtrfsSnapshot(ctx context.Context, snapshotPath string, wasReadOnly b
 	}
 
 	// Try to delete as a btrfs subvolume first
-cmd := exec.CommandContext(ctx, "sudo", "btrfs", "subvolume", "delete", snapshotPath)
-_, err := cmd.CombinedOutput()
-if err != nil {	
-	// Try regular removal
-	if err := os.RemoveAll(snapshotPath); err != nil {
-		return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
+	cmd := exec.CommandContext(ctx, "sudo", "btrfs", "subvolume", "delete", snapshotPath)
+	_, err := cmd.CombinedOutput()
+	if err != nil {
+		// Try regular removal
+		if err := os.RemoveAll(snapshotPath); err != nil {
+			return fmt.Errorf("failed to delete %s as subvolume or directory: %w", snapshotPath, err)
+		}
 	}
-}
 
 	return nil
 }

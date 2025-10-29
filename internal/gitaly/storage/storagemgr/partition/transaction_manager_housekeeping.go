@@ -336,9 +336,6 @@ func (mgr *TransactionManager) prepareRepacking(ctx context.Context, transaction
 	for file := range beforeFiles {
 		// We delete the files only if it's missing from the before set.
 		if _, exist := afterFiles[file]; !exist || (file == midxFileName && newMidxInode != oldMidxInode) {
-			// fmt.Println("prepareRepacking: Removing pack file", filepath.Join(
-			// 	objectsDirRelativePath, "pack", file,
-			// ))
 			transaction.walEntry.RemoveDirectoryEntry(filepath.Join(
 				objectsDirRelativePath, "pack", file,
 			))
@@ -374,7 +371,6 @@ func (mgr *TransactionManager) prepareRepacking(ctx context.Context, transaction
 
 		if info != nil {
 			// The file existed and needs to be removed first.
-			// fmt.Println("prepareRepacking: Removing existing full repack timestamp file", timestampAbsolutePath)
 			transaction.walEntry.RemoveDirectoryEntry(timestampRelativePath)
 		}
 
@@ -811,7 +807,6 @@ func (mgr *TransactionManager) verifyPackRefsFiles(ctx context.Context, transact
 		}
 
 		deletedPaths[relativePath] = struct{}{}
-		// fmt.Println("verifyPackRefsFiles: remove ", relativePath)
 		transaction.walEntry.RemoveDirectoryEntry(relativePath)
 
 		return nil
@@ -939,7 +934,6 @@ func (mgr *TransactionManager) prepareOffloading(ctx context.Context, transactio
 
 	// Record WAL entry
 	for file := range oldPackFiles {
-		// fmt.Println("prepareOffloading: Removing pack file", filepath.Join(transaction.relativePath, objectsDir, packFileDir, file))
 		transaction.walEntry.RemoveDirectoryEntry(filepath.Join(transaction.relativePath, objectsDir, packFileDir, file))
 	}
 

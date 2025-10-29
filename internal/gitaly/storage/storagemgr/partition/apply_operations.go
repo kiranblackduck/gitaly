@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	// "sort"
-	// "strings"
 	"syscall"
 
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/keyvalue"
@@ -52,7 +50,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			op := wrapper.CreateDirectory
 
 			path := string(op.GetPath())
-			// fmt.Printf("applyOperations: CreateDirectory for path: %s\n", path)
 
 			if err := os.Mkdir(filepath.Join(storageRoot, path), fs.FileMode(op.GetMode())); err != nil && !errors.Is(err, fs.ErrExist) {
 				return fmt.Errorf("mkdir: %w", err)
@@ -65,7 +62,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 		case *gitalypb.LogEntry_Operation_RemoveDirectoryEntry_:
 			op := wrapper.RemoveDirectoryEntry
 			path := string(op.GetPath())
-			// fmt.Println("apply ops: Removing" , filepath.Join(storageRoot, path))
 
 			if err := os.Remove(filepath.Join(storageRoot, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("remove: %w", err)
@@ -95,7 +91,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 
 	// Sync all the dirty directories.
 	for relativePath := range dirtyDirectories {
-		// fmt.Println("synced path", filepath.Join(storageRoot, relativePath))
 		absPath := filepath.Join(storageRoot, relativePath)
 
 		if err := sync(ctx, absPath); err != nil {
@@ -109,7 +104,6 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 // LinkOrReflink attempts to create a hard link, and if that fails due to cross-device,
 // falls back to creating a reflink (COW copy) on btrfs, or a regular copy as last resort.
 func LinkOrReflink(src, dst string) error {
-
 	// Try hard link first (fast path for same subvolume)
 	if err := os.Link(src, dst); err == nil {
 		return nil

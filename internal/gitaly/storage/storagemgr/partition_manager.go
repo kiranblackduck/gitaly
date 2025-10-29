@@ -536,7 +536,6 @@ func (sm *StorageManager) startPartition(ctx context.Context, partitionID storag
 				}
 
 				stagingDir, err := os.MkdirTemp(sm.stagingDirectory, "")
-				// fmt.Println("Created Staging dir:", stagingDir)
 				if err != nil {
 					return fmt.Errorf("create staging directory: %w", err)
 				}
