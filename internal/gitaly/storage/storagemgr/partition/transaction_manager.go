@@ -2198,11 +2198,11 @@ func (mgr *TransactionManager) appendLogEntry(ctx context.Context, objectDepende
 
 	// TODO overlayfs hack:
 	// creating a new repo, we didn't call driver's create new snapshot to create snapshot
-	if !newRepo {
-		if err := mgr.snapshotManager.PendUpperLayer(stagedFileDir, logEntry.RelativePath, appendedLSN); err != nil {
-			return fmt.Errorf("pending upper layer: %w", err)
-		}
-	}
+	//if !newRepo {
+	//	if err := mgr.snapshotManager.PendUpperLayer(stagedFileDir, logEntry.RelativePath, appendedLSN); err != nil {
+	//		return fmt.Errorf("pending upper layer: %w", err)
+	//	}
+	//}
 
 	mgr.mutex.Lock()
 	mgr.committedEntries.PushBack(&committedEntry{
@@ -2259,17 +2259,17 @@ func (mgr *TransactionManager) applyLogEntry(ctx context.Context, lsn storage.LS
 	}
 	mgr.snapshotManager.SetLSN(lsn)
 
-	// seal layer
-	if len(manifest.Operations) > 0 {
-		// it seems some operation creates a new refs/heads, but it is empty and there is no logic
-		// change, overlay fs think there are changes because the dir time is different
-		// so double check manifest.Operations to see if there is real operations
-		if err := mgr.snapshotManager.SealUpperLayer(manifest.RelativePath, lsn); err != nil {
-			return fmt.Errorf("seal upper layer with LSN %s: %w", lsn.String(), err)
-		}
-	} else {
-		// should I remove pending layers that should not be sealed?
-	}
+	//// seal layer
+	//if len(manifest.Operations) > 0 {
+	//	// it seems some operation creates a new refs/heads, but it is empty and there is no logic
+	//	// change, overlay fs think there are changes because the dir time is different
+	//	// so double check manifest.Operations to see if there is real operations
+	//	if err := mgr.snapshotManager.SealUpperLayer(manifest.RelativePath, lsn); err != nil {
+	//		return fmt.Errorf("seal upper layer with LSN %s: %w", lsn.String(), err)
+	//	}
+	//} else {
+	//	// should I remove pending layers that should not be sealed?
+	//}
 
 	// Notify the transactions waiting for this log entry to be applied prior to take their
 	// snapshot.

@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
@@ -28,7 +27,8 @@ type StackedOverlayFSDriver struct {
 	baseLayerLockMgr sync.Map
 	storageRoot      string
 	workingDir       string
-	//lowerDirCache    map[string][]string
+
+	sealedCache *LayerCache
 }
 
 func (d *StackedOverlayFSDriver) Name() string { return "stacked-overlayfs" }
@@ -64,7 +64,10 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 	}
 
 	startTime := time.Now()
-	defer func() { stats.CreationDuration = time.Since(startTime) }()
+	defer func() {
+		stats.CreationDuration = time.Since(startTime)
+		d.logger.Info(fmt.Sprintf("snapshot %s CreationDuration is %d ms", snapshotDirectory, stats.CreationDuration.Milliseconds()))
+	}()
 
 	// Create a read-only base if not exist yet
 	readOnlyBase := filepath.Join(d.workingDir, repoRelativePath, "base")
@@ -79,122 +82,182 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 		}
 	}
 
+	createReadOnlyBaseNow := time.Now()
+	createReadOnlyBase := time.Since(startTime)
 	// ALWAYS acquire read lock before using the directory
 	lock := d.getPathLock(repoRelativePath)
 	lock.RLock() // block if some is writing to it
 	defer lock.RUnlock()
 
-	// Once we see readOnlyBase dir, it is ready to read
-	sealedLayerDir := filepath.Join(d.workingDir, repoRelativePath)
-
-	// stack sealed layer on top of readOnlyBase, sealed layer should have LSN sorted
-	// os.ReadDir returns all its directory entries sorted by filename, so we trust it is LSN sorted first
-	sealedLayers, err := os.ReadDir(sealedLayerDir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read sealed layer dir %s: %w", sealedLayerDir, err)
-	}
-	lowerDirs := make([]string, 0, len(sealedLayers))
-
-	//lowerDirs[len(sealedLayers)-1] = readOnlyBase // Read only base lies on the rightmost, since it should be the lowest
-	//// the larger the LSN, the left it stays. The rightmost is the smallest and closest to readOnlyBase
-	//// sealedLayers is like 00001, 00002, 00003, base
-	//// after it would be 0003, 0002, 0001, base.
-	//// We are iteration on form 0001 to, 00003 and intentionally left the last one in sealedLayers, becuase it is
-	//// readOnlyBase
-	//for i, j := 0, len(sealedLayers)-2; i < len(sealedLayers)-1; i, j = i+1, j-1 {
-	//	lowerDirs[j] = filepath.Join(sealedLayerDir, sealedLayers[i].Name(), "sealed")
+	//// Once we see readOnlyBase dir, it is ready to read
+	//sealedLayerDir := filepath.Join(d.workingDir, repoRelativePath)
+	//
+	//// stack sealed layer on top of readOnlyBase, sealed layer should have LSN sorted
+	//// os.ReadDir returns all its directory entries sorted by filename, so we trust it is LSN sorted first
+	//sealedLayers, err := os.ReadDir(sealedLayerDir)
+	//if err != nil && !errors.Is(err, os.ErrNotExist) {
+	//	return fmt.Errorf("read sealed layer dir %s: %w", sealedLayerDir, err)
+	//}
+	//lowerDirs := make([]string, 0, len(sealedLayers))
+	//
+	////lowerDirs[len(sealedLayers)-1] = readOnlyBase // Read only base lies on the rightmost, since it should be the lowest
+	////// the larger the LSN, the left it stays. The rightmost is the smallest and closest to readOnlyBase
+	////// sealedLayers is like 00001, 00002, 00003, base
+	////// after it would be 0003, 0002, 0001, base.
+	////// We are iteration on form 0001 to, 00003 and intentionally left the last one in sealedLayers, becuase it is
+	////// readOnlyBase
+	////for i, j := 0, len(sealedLayers)-2; i < len(sealedLayers)-1; i, j = i+1, j-1 {
+	////	lowerDirs[j] = filepath.Join(sealedLayerDir, sealedLayers[i].Name(), "sealed")
+	////}
+	//
+	//lowerDirs = append(lowerDirs, readOnlyBase)
+	//for _, dir := range sealedLayers {
+	//	if !dir.IsDir() || dir.Name() == "base" {
+	//		continue
+	//	}
+	//
+	//	layerPath := filepath.Join(sealedLayerDir, dir.Name(), "sealed")
+	//
+	//	//err := unix.Faccessat(unix.AT_FDCWD, layerPath, unix.R_OK, 0)
+	//	//if err != nil {
+	//	//	// Can't access - skip
+	//	//	continue
+	//	//}
+	//
+	//	done := make(chan struct{}, 1)
+	//	errCh := make(chan error, 1)
+	//	go func() {
+	//		err := unix.Faccessat(unix.AT_FDCWD, layerPath, unix.R_OK, 0)
+	//		if err == nil {
+	//			done <- struct{}{}
+	//		} else {
+	//			errCh <- err
+	//		}
+	//	}()
+	//
+	//	select {
+	//	case <-done:
+	//		lowerDirs = append(lowerDirs, layerPath)
+	//	case err := <-errCh:
+	//		// Normal: directory missing, renamed, or no permission
+	//		if !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ENOTDIR) {
+	//			d.logger.Warn(fmt.Sprintf("faccessat layer %s: %v", layerPath, err))
+	//		}
+	//	case <-time.After(50 * time.Millisecond):
+	//		d.logger.Warn(fmt.Sprintf("timed out waiting for layer %s", layerPath))
+	//		// skip this layer, likely blocked by rename
+	//	}
+	//
+	//	// Still assumes "sealed" exists (no verification)
+	//	//lowerDirs = append(lowerDirs, layerPath)
+	//
+	//	//fd, err := unix.Openat(unix.AT_FDCWD, layerPath, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_DIRECTORY, 0)
+	//	//if err != nil {
+	//	//	// e.g. EAGAIN, ENOENT: skip if busy or disappearing
+	//	//	continue
+	//	//}
+	//	//f := os.NewFile(uintptr(fd), layerPath)
+	//	//subEntries, err := f.Readdir(-1)
+	//	//f.Close()
+	//	//if err != nil {
+	//	//	continue
+	//	//}
+	//
+	//	//// Try to read subdirectory
+	//	//subEntries, err := os.ReadDir(layerPath)
+	//	//if err != nil {
+	//	//	// Directory being modified (rename in progress)?
+	//	//	// Skip this layer - use what we can read
+	//	//	continue
+	//	//}
+	//
+	//	// Check for "sealed" in subentries
+	//	//hasSealed := false
+	//	//for _, sub := range subEntries {
+	//	//	if sub.Name() == "sealed" && sub.IsDir() {
+	//	//		hasSealed = true
+	//	//		break
+	//	//	}
+	//	//}
+	//	//
+	//	//if hasSealed {
+	//	//	lowerDirs = append(lowerDirs, filepath.Join(layerPath, "sealed"))
+	//	//}
 	//}
 
-	lowerDirs = append(lowerDirs, readOnlyBase)
-	for _, dir := range sealedLayers {
-		if !dir.IsDir() || dir.Name() == "base" {
-			continue
-		}
-
-		layerPath := filepath.Join(sealedLayerDir, dir.Name(), "sealed")
-
-		//err := unix.Faccessat(unix.AT_FDCWD, layerPath, unix.R_OK, 0)
-		//if err != nil {
-		//	// Can't access - skip
-		//	continue
-		//}
-
-		done := make(chan struct{}, 1)
-		errCh := make(chan error, 1)
-		go func() {
-			err := unix.Faccessat(unix.AT_FDCWD, layerPath, unix.R_OK, 0)
-			if err == nil {
-				done <- struct{}{}
-			} else {
-				errCh <- err
-			}
-		}()
-
-		select {
-		case <-done:
-			lowerDirs = append(lowerDirs, layerPath)
-		case err := <-errCh:
-			// Normal: directory missing, renamed, or no permission
-			if !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ENOTDIR) {
-				d.logger.Warn(fmt.Sprintf("faccessat layer %s: %v", layerPath, err))
-			}
-		case <-time.After(50 * time.Millisecond):
-			d.logger.Warn(fmt.Sprintf("timed out waiting for layer %s", layerPath))
-			// skip this layer, likely blocked by rename
-		}
-
-		// Still assumes "sealed" exists (no verification)
-		//lowerDirs = append(lowerDirs, layerPath)
-
-		//fd, err := unix.Openat(unix.AT_FDCWD, layerPath, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_DIRECTORY, 0)
-		//if err != nil {
-		//	// e.g. EAGAIN, ENOENT: skip if busy or disappearing
-		//	continue
-		//}
-		//f := os.NewFile(uintptr(fd), layerPath)
-		//subEntries, err := f.Readdir(-1)
-		//f.Close()
-		//if err != nil {
-		//	continue
-		//}
-
-		//// Try to read subdirectory
-		//subEntries, err := os.ReadDir(layerPath)
-		//if err != nil {
-		//	// Directory being modified (rename in progress)?
-		//	// Skip this layer - use what we can read
-		//	continue
-		//}
-
-		// Check for "sealed" in subentries
-		//hasSealed := false
-		//for _, sub := range subEntries {
-		//	if sub.Name() == "sealed" && sub.IsDir() {
-		//		hasSealed = true
-		//		break
-		//	}
-		//}
-		//
-		//if hasSealed {
-		//	lowerDirs = append(lowerDirs, filepath.Join(layerPath, "sealed"))
-		//}
+	lowerDirs := []string{readOnlyBase}
+	sealedLayerIDs := d.sealedCache.GetSealedLayers(repoRelativePath)
+	for _, layerID := range sealedLayerIDs {
+		sealedPath := filepath.Join(d.workingDir, repoRelativePath, layerID, "sealed")
+		lowerDirs = append(lowerDirs, sealedPath)
 	}
+
 	slices.Reverse(lowerDirs)
-
 	lower := strings.Join(lowerDirs, ":")
+	lowerDirCalculation := time.Since(createReadOnlyBaseNow)
+	lowerDirCalculationNow := time.Now()
 
-	upperDir := d.getOverlayUpper(snapshotDirectory)
-	workDir := d.getOverlayWork(snapshotDirectory)
+	dir1, err := os.MkdirTemp(d.workingDir, "overlayfs-*")
+	if err != nil {
+		return err
+	}
+	dir2, err := os.MkdirTemp(d.workingDir, "overlayfs-*")
+	if err != nil {
+		return err
+	}
+	//snapshtoPattern := fmt.Sprintf("overlayfs-%s-*", repoRelativePath)
+	dir3, err := os.MkdirTemp(d.workingDir, "overlayfs-*")
+	if err != nil {
+		return err
+	}
 
-	for _, dir := range []string{upperDir, workDir, snapshotDirectory} {
+	//timestamp := time.Now().Format("20060102-150405")
+	//
+	//// Random suffix for uniqueness
+	//randomBytes := make([]byte, 4)
+	//if _, err := rand.Read(randomBytes); err != nil {
+	//	return fmt.Errorf("read random bytes: %w", err)
+	//}
+	//randomSuffix := hex.EncodeToString(randomBytes)
+	//tmpDirName := fmt.Sprintf("%s-%s", timestamp, randomSuffix)
+	//snapshotDirectoryTmp := filepath.Join(d.workingDir, "s", repoRelativePath, tmpDirName)
+
+	upperDir := d.getOverlayUpper(dir1)
+	workDir := d.getOverlayWork(dir2)
+	snapshotDirectoryTmp := dir3
+
+	for _, dir := range []string{upperDir, workDir, snapshotDirectoryTmp} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return fmt.Errorf("create upper and work directory %s: %w", dir, err)
 		}
 	}
+	mountingTimePrepare := time.Since(lowerDirCalculationNow)
+	mountingTimePrepareNow := time.Now()
 
-	if err := d.mountOverlay(lower, upperDir, workDir, snapshotDirectory, len(lowerDirs)); err != nil {
+	if err := d.mountOverlay(lower, upperDir, workDir, snapshotDirectoryTmp, len(lowerDirs)); err != nil {
 		return fmt.Errorf("mount overlay: %w", err)
 	}
+	mountingTime := time.Since(mountingTimePrepareNow)
+	d.logger.Info(
+		fmt.Sprintf("mount overlay time consumption %s link %s: createReadOnlyBase %d, lowerDirCalculation %d, mountingTimePrepare %d, mountingTime %d",
+			snapshotDirectoryTmp, snapshotDirectory,
+			createReadOnlyBase.Milliseconds(), lowerDirCalculation.Milliseconds(),
+			mountingTimePrepare.Milliseconds(), mountingTime.Milliseconds()))
+
+	//mountingTimeNow := time.Now()
+
+	//if err := os.MkdirAll(filepath.Dir(snapshotDirectory), 0755); err != nil {
+	//	return fmt.Errorf("create symlink parent %s: %w", filepath.Dir(snapshotDirectory), err)
+	//}
+	//if err := os.Symlink(snapshotDirectoryTmp, snapshotDirectory); err != nil {
+	//	return fmt.Errorf("create symlink on snapshot: %w", err)
+	//}
+	//symlinkTime := time.Since(mountingTimeNow)
+	//d.logger.Info(
+	//	fmt.Sprintf("mount overlay time consumption %s link %s: createReadOnlyBase %d, lowerDirCalculation %d, mountingTimePrepare %d, mountingTime %d, symlinkTime %d,",
+	//		snapshotDirectoryTmp, snapshotDirectory,
+	//		createReadOnlyBase.Milliseconds(), lowerDirCalculation.Milliseconds(),
+	//		mountingTimePrepare.Milliseconds(), mountingTime.Milliseconds(), symlinkTime.Milliseconds()))
 
 	return nil
 }
@@ -212,11 +275,12 @@ func (d *StackedOverlayFSDriver) createReadOnlyBase(ctx context.Context, lock *s
 	}
 
 	// Create in temporary location
-	tempBase := readOnlyBase + ".tmp"
+	//tempBase := readOnlyBase + ".tmp"
+	tempBase := readOnlyBase
 	if err := os.MkdirAll(tempBase, 0755); err != nil {
 		return fmt.Errorf("create temp dir: %w", err)
 	}
-	defer os.RemoveAll(tempBase)
+	//defer os.RemoveAll(tempBase)
 
 	if err := filepath.Walk(originalDirectory, func(oldPath string, info fs.FileInfo, err error) error {
 		if err != nil {
@@ -257,9 +321,9 @@ func (d *StackedOverlayFSDriver) createReadOnlyBase(ctx context.Context, lock *s
 	}
 
 	// Atomically rename to final location
-	if err := os.Rename(tempBase, readOnlyBase); err != nil {
-		return fmt.Errorf("rename: %w", err)
-	}
+	//if err := os.Rename(tempBase, readOnlyBase); err != nil {
+	//	return fmt.Errorf("rename: %w", err)
+	//}
 
 	// Create base dir in lower dir cache
 	//d.lowerDirCache[repoRelativePath] = []string{readOnlyBase}
@@ -278,6 +342,7 @@ func (d *StackedOverlayFSDriver) mountOverlay(lower, upper, work, merged string,
 	// opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off,userxattr", lower, upper, work)
 	//opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lower, upper, work)
 	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s", lower, upper, work)
+	d.logger.Info(fmt.Sprintf("snapshot %s with options %s", merged, opts))
 	maxOptBytes := 4096
 	if len(opts) > maxOptBytes {
 		return fmt.Errorf("mount opts too long (%d, %d layers), max is %d", len(opts), layerCount, maxOptBytes)
@@ -373,7 +438,9 @@ func (d *StackedOverlayFSDriver) PathForStageFile(snapshotDirectory string) stri
 
 func init() {
 	RegisterDriver("stacked-overlayfs", func(storageRoot string, logger logger.Logger) Driver {
-		if err := os.MkdirAll(filepath.Join(storageRoot, "stacked-overlayfs"), 0755); err != nil {
+
+		workingDir := filepath.Join(storageRoot, "stacked-overlayfs")
+		if err := os.MkdirAll(workingDir, 0755); err != nil {
 			// TODO overlayfs hack
 			// need better then panic
 			panic(err)
@@ -382,7 +449,8 @@ func init() {
 		return &StackedOverlayFSDriver{
 			logger:      logger,
 			storageRoot: storageRoot,
-			workingDir:  filepath.Join(storageRoot, "stacked-overlayfs"),
+			workingDir:  workingDir,
+			sealedCache: NewLayerCache(logger, workingDir, 1000*time.Second),
 		}
 	})
 }
