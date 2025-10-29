@@ -50,7 +50,7 @@ gitaly_instances:
     # These are manually templated and don't translate directly to config.toml entries.
     config:
       # Whether transactions should be enabled.
-      transactions: true
+      transactions: false
     environment:
       # Arbitrary environment variables. Note that SNAPSHOT_DRIVER doesn't actually do anything; it
       # just serves as an example.
