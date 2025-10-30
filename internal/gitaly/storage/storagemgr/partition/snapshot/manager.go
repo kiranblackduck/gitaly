@@ -66,7 +66,11 @@ type Manager struct {
 	currentLSN storage.LSN
 	// metrics contains the metrics the manager gathers.
 	metrics ManagerMetrics
-
+	// activeSnapshotsPerKey tracks the number of inflight snapshots
+	// for a key (a set of one or more relative paths). This incorporates
+	// both shared and exclusive snapshots, and is mainly used as a
+	// performance debugging metric.
+	activeSnapshotsPerKey map[string]int
 	// mutex covers access to sharedSnapshots.
 	mutex sync.Mutex
 	// activeSharedSnapshots tracks all of the open shared snapshots
@@ -108,6 +112,7 @@ func NewManager(logger log.Logger, storageDir, workingDir string, metrics Manage
 		logger:                     logger.WithField("component", "snapshot_manager"),
 		storageDir:                 storageDir,
 		workingDir:                 workingDir,
+		activeSnapshotsPerKey:      make(map[string]int),
 		activeSharedSnapshots:      make(map[storage.LSN]map[string]*sharedSnapshot),
 		maxInactiveSharedSnapshots: maxInactiveSharedSnapshots,
 		inactiveSharedSnapshots:    cache,
@@ -154,6 +159,17 @@ func (mgr *Manager) closeSnapshots(snapshots []*sharedSnapshot) {
 // snapshotted file system is not modified while the snapshot is taken.
 func (mgr *Manager) GetSnapshot(ctx context.Context, relativePaths []string, exclusive bool) (_ FileSystem, returnedErr error) {
 	defer trace.StartRegion(ctx, "GetSnapshot").End()
+
+	// The first relative path is the target repository, as documented
+	// in storage.BeginOptions
+	activeSnapshotsKey := relativePaths[0]
+
+	mgr.mutex.Lock()
+	mgr.logger.WithFields(log.Fields{
+		"active_snapshots": mgr.activeSnapshotsPerKey[activeSnapshotsKey],
+	}).InfoContext(ctx, "get snapshot")
+	mgr.mutex.Unlock()
+
 	if exclusive {
 		mgr.metrics.createdExclusiveSnapshotTotal.Inc()
 		snapshot, err := mgr.newSnapshot(ctx, relativePaths, false)
@@ -163,10 +179,21 @@ func (mgr *Manager) GetSnapshot(ctx context.Context, relativePaths []string, exc
 
 		mgr.logSnapshotCreation(ctx, exclusive, snapshot.stats)
 
+		mgr.mutex.Lock()
+		mgr.activeSnapshotsPerKey[activeSnapshotsKey] += 1
+		mgr.mutex.Unlock()
+
 		return closeWrapper{
 			snapshot: snapshot,
 			close: func() error {
 				defer trace.StartRegion(ctx, "close exclusive snapshot").End()
+
+				mgr.mutex.Lock()
+				mgr.activeSnapshotsPerKey[activeSnapshotsKey] -= 1
+				if mgr.activeSnapshotsPerKey[activeSnapshotsKey] == 0 {
+					delete(mgr.activeSnapshotsPerKey, activeSnapshotsKey)
+				}
+				mgr.mutex.Unlock()
 
 				mgr.metrics.destroyedExclusiveSnapshotTotal.Inc()
 				// Exclusive snapshots are not shared, so it can be removed as soon
@@ -267,6 +294,13 @@ func (mgr *Manager) GetSnapshot(ctx context.Context, relativePaths []string, exc
 		mgr.mutex.Unlock()
 
 		if snapshotToRemove != nil {
+			mgr.mutex.Lock()
+			mgr.activeSnapshotsPerKey[activeSnapshotsKey] -= 1
+			if mgr.activeSnapshotsPerKey[activeSnapshotsKey] == 0 {
+				delete(mgr.activeSnapshotsPerKey, activeSnapshotsKey)
+			}
+			mgr.mutex.Unlock()
+
 			mgr.metrics.destroyedSharedSnapshotTotal.Inc()
 			if err := snapshotToRemove.snapshot.Close(); err != nil {
 				return fmt.Errorf("close shared snapshot: %w", err)
@@ -286,6 +320,9 @@ func (mgr *Manager) GetSnapshot(ctx context.Context, relativePaths []string, exc
 
 	if !ok {
 		mgr.metrics.createdSharedSnapshotTotal.Inc()
+		mgr.mutex.Lock()
+		mgr.activeSnapshotsPerKey[activeSnapshotsKey] += 1
+		mgr.mutex.Unlock()
 		// If there was no existing snapshot, we need to create it.
 		wrapper.snapshot, wrapper.snapshotErr = mgr.newSnapshot(ctx, relativePaths, true)
 		// Other goroutines are waiting on the ready channel for us to finish the snapshotting
@@ -324,6 +361,7 @@ func (mgr *Manager) Close() error {
 func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, stats snapshotStatistics) {
 	mgr.metrics.snapshotCreationDuration.Observe(stats.creationDuration.Seconds())
 	mgr.metrics.snapshotDirectoryEntries.Observe(float64(stats.directoryCount + stats.fileCount))
+
 	mgr.logger.WithFields(log.Fields{
 		"snapshot": map[string]any{
 			"exclusive":       exclusive,
