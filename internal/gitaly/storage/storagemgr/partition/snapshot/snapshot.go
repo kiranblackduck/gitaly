@@ -98,9 +98,9 @@ func (s *snapshot) RelativePath(relativePath string) string {
 // }
 
 func (s *snapshot) Close() error {
-	// Schedule deletion in the background after 30 seconds
+	// Schedule deletion in the background after 120 seconds
 	go func() {
-		time.Sleep(30 * time.Second)
+		time.Sleep(120 * time.Second)
 		s.performDeletion()
 	}()
 
