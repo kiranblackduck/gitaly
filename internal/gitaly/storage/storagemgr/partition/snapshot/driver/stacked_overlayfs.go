@@ -197,36 +197,10 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 	lowerDirCalculation := time.Since(createReadOnlyBaseNow)
 	lowerDirCalculationNow := time.Now()
 
-	dir1, err := os.MkdirTemp(d.workingDir, "overlayfs-*")
-	if err != nil {
-		return err
-	}
-	dir2, err := os.MkdirTemp(d.workingDir, "overlayfs-*")
-	if err != nil {
-		return err
-	}
-	//snapshtoPattern := fmt.Sprintf("overlayfs-%s-*", repoRelativePath)
-	dir3, err := os.MkdirTemp(d.workingDir, "overlayfs-*")
-	if err != nil {
-		return err
-	}
+	upperDir := d.getOverlayUpper(snapshotDirectory)
+	workDir := d.getOverlayWork(snapshotDirectory)
 
-	//timestamp := time.Now().Format("20060102-150405")
-	//
-	//// Random suffix for uniqueness
-	//randomBytes := make([]byte, 4)
-	//if _, err := rand.Read(randomBytes); err != nil {
-	//	return fmt.Errorf("read random bytes: %w", err)
-	//}
-	//randomSuffix := hex.EncodeToString(randomBytes)
-	//tmpDirName := fmt.Sprintf("%s-%s", timestamp, randomSuffix)
-	//snapshotDirectoryTmp := filepath.Join(d.workingDir, "s", repoRelativePath, tmpDirName)
-
-	upperDir := d.getOverlayUpper(dir1)
-	workDir := d.getOverlayWork(dir2)
-	snapshotDirectoryTmp := dir3
-
-	for _, dir := range []string{upperDir, workDir, snapshotDirectoryTmp} {
+	for _, dir := range []string{upperDir, workDir, snapshotDirectory} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return fmt.Errorf("create upper and work directory %s: %w", dir, err)
 		}
@@ -234,30 +208,15 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 	mountingTimePrepare := time.Since(lowerDirCalculationNow)
 	mountingTimePrepareNow := time.Now()
 
-	if err := d.mountOverlay(lower, upperDir, workDir, snapshotDirectoryTmp, len(lowerDirs)); err != nil {
+	if err := d.mountOverlay(lower, upperDir, workDir, snapshotDirectory, len(lowerDirs)); err != nil {
 		return fmt.Errorf("mount overlay: %w", err)
 	}
 	mountingTime := time.Since(mountingTimePrepareNow)
 	d.logger.Info(
-		fmt.Sprintf("mount overlay time consumption %s link %s: createReadOnlyBase %d, lowerDirCalculation %d, mountingTimePrepare %d, mountingTime %d",
-			snapshotDirectoryTmp, snapshotDirectory,
+		fmt.Sprintf("mount overlay time consumption %s: createReadOnlyBase %d, lowerDirCalculation %d, mountingTimePrepare %d, mountingTime %d",
+			snapshotDirectory,
 			createReadOnlyBase.Milliseconds(), lowerDirCalculation.Milliseconds(),
 			mountingTimePrepare.Milliseconds(), mountingTime.Milliseconds()))
-
-	//mountingTimeNow := time.Now()
-
-	//if err := os.MkdirAll(filepath.Dir(snapshotDirectory), 0755); err != nil {
-	//	return fmt.Errorf("create symlink parent %s: %w", filepath.Dir(snapshotDirectory), err)
-	//}
-	//if err := os.Symlink(snapshotDirectoryTmp, snapshotDirectory); err != nil {
-	//	return fmt.Errorf("create symlink on snapshot: %w", err)
-	//}
-	//symlinkTime := time.Since(mountingTimeNow)
-	//d.logger.Info(
-	//	fmt.Sprintf("mount overlay time consumption %s link %s: createReadOnlyBase %d, lowerDirCalculation %d, mountingTimePrepare %d, mountingTime %d, symlinkTime %d,",
-	//		snapshotDirectoryTmp, snapshotDirectory,
-	//		createReadOnlyBase.Milliseconds(), lowerDirCalculation.Milliseconds(),
-	//		mountingTimePrepare.Milliseconds(), mountingTime.Milliseconds(), symlinkTime.Milliseconds()))
 
 	return nil
 }

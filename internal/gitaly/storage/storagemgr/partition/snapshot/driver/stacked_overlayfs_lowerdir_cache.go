@@ -21,9 +21,9 @@ func NewLayerCache(logger logger.Logger, workingDir string, scanInterval time.Du
 		logger: logger,
 	}
 
-	// Initial scan
+	//// Initial scan
 	//lc.scanWorkingDir(workingDir)
-
+	//
 	//// Background periodic scan
 	//go func() {
 	//	ticker := time.NewTicker(scanInterval)
