@@ -79,6 +79,27 @@
   async: 900
   poll: 30
 
+- name: Add additional refs if required
+  shell: |
+    COMMIT_SHA="$(git -C {{ item.name }} rev-parse HEAD)"
+
+    for i in $(seq 1 {{ item.additional_refs }}); do
+      echo "create refs/refs/zzz-$i $COMMIT_SHA" >> base_refs
+    done
+
+    git -C {{ item.name }} update-ref --stdin < base_refs
+    if [[ "{{ item.name }}" = "files" ]]; then
+      git -C {{ item.name }} pack-refs --all --auto
+    fi
+
+    rm base_refs
+  loop: "{{ config.repositories }}"
+  when:
+    - item.additional_refs is defined
+    - item.additional_refs is number
+  async: 900
+  poll: 30
+
 - name: Set git as owner of repositories directory
   file:
     path: /mnt/git-repositories
