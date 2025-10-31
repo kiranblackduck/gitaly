@@ -98,28 +98,36 @@ func (s *snapshot) RelativePath(relativePath string) string {
 // }
 
 func (s *snapshot) Close() error {
+	// Schedule deletion in the background after 30 seconds
+	go func() {
+		time.Sleep(30 * time.Second)
+		s.performDeletion()
+	}()
+
+	return nil
+}
+
+func (s *snapshot) performDeletion() {
 	var errs []error
-	if s.readOnly {
-		// First, make all btrfs subvolumes writable
-		for _, repoPath := range s.repositoryPaths {
-			// Make the subvolume writable
-			_ = setBtrfsReadOnly(context.Background(), repoPath, false)
-			// Restore write permissions to directories inside the subvolume
-			// so we can delete files
-			_ = storage.SetDirectoryMode(repoPath, mode.Directory)
-		}
-
-		}
-		// Restore write permissions to parent directories
-		_ = os.Chmod(s.root, mode.Directory)
-		for _, repoPath := range s.repositoryPaths {
-			dir := filepath.Dir(repoPath)
-			for dir != s.root && dir != "." && dir != "/" {
-				_ = os.Chmod(dir, mode.Directory)
-				dir = filepath.Dir(dir)
-			}
+	// First, make all btrfs subvolumes writable
+	for _, repoPath := range s.repositoryPaths {
+		// Make the subvolume writable
+		_ = setBtrfsReadOnly(context.Background(), repoPath, false)
+		// Restore write permissions to directories inside the subvolume
+		// so we can delete files
+		_ = storage.SetDirectoryMode(repoPath, mode.Directory)
 	}
-
+	
+	
+	// Restore write permissions to parent directories
+	_ = os.Chmod(s.root, mode.Directory)
+	for _, repoPath := range s.repositoryPaths {
+		dir := filepath.Dir(repoPath)
+		for dir != s.root && dir != "." && dir != "/" {
+			_ = os.Chmod(dir, mode.Directory)
+			dir = filepath.Dir(dir)
+		}
+	}
 
 	// Use a WaitGroup for concurrency
 	var wg sync.WaitGroup
@@ -147,13 +155,13 @@ func (s *snapshot) Close() error {
 	if err := os.RemoveAll(s.root); err != nil {
 		errs = append(errs, fmt.Errorf("delete snapshot root %s: %w", s.root, err))
 	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
+	
+	// Log errors since we can't return them from a background goroutine
+	if len(errs) > 0{
+		// You might want to use a proper logger here
+		fmt.Fprintf(os.Stderr, "snapshot deletion errors: %v\n", errors.Join(errs...))
 	}
-
-	return nil
 }
-
 
 // setDirectoryMode walks the snapshot and sets each directory's mode to the given mode.
 func (s *snapshot) setDirectoryMode(mode fs.FileMode) error {
