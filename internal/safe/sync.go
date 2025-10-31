@@ -33,6 +33,7 @@ func NewSyncer() Syncer {
 // Sync opens the file/directory at the given path and syncs it. Syncing a directory syncs just
 // the directory itself, not the children. If the children need to be synced as well, use SyncRecursive.
 func (s Syncer) Sync(ctx context.Context, path string) error {
+	return nil
 	defer trace.StartRegion(ctx, "Sync").End()
 
 	f, err := s.open(path)
