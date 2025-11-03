@@ -79,7 +79,6 @@
   async: 900
   poll: 30
 
-
 - name: Add additional refs if required
   shell: |
     set -euo pipefail
@@ -118,6 +117,17 @@
   args:
     chdir: /mnt/git-repositories
     executable: /bin/bash
+- name: Create random large number of small files
+  shell: |
+    for i in $(seq 1 {{ item.random_small_file_number | default(0) }}); do
+      dd if=/dev/urandom of=/mnt/git-repositories/{{ item.name }}/rad_file_$i.dat bs=1K count=1 2>/dev/null
+    done
+  loop: "{{ config.repositories | default([]) }}"
+  when:
+    - config.create_random_small_files | default(false)
+    - item.random_small_file_number | default(0) > 0
+  ignore_errors: yes
+
 - name: Duplicate repositories for overlayfs testing
   shell: |
     for i in $(seq 1 {{ item.duplicate_counter | default(0) }}); do
