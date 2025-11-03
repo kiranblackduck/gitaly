@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"time"
 
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode/permission"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	logger "gitlab.com/gitlab-org/gitaly/v16/internal/log"
@@ -37,7 +38,8 @@ type Driver interface {
 	CheckCompatibility() error
 	// CreateDirectorySnapshot creates a snapshot from originalDirectory to snapshotDirectory
 	// using the provided filter and updating the provided statistics.
-	CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, filter filter.Filter, stats *SnapshotStatistics) error
+	CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, filter filter.Filter,
+		stats *SnapshotStatistics, currentLSN storage.LSN) error
 	// Close cleans up the snapshot at the given path. This may involve changing permissions
 	// or performing other cleanup operations before removing the snapshot directory.
 	Close(snapshotPaths []string) error

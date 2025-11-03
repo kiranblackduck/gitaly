@@ -100,7 +100,8 @@ func (s *snapshot) Close() error {
 //
 // snapshotRoot must be a subdirectory within storageRoot. The prefix of the snapshot within the root file system
 // can be retrieved by calling Prefix.
-func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string, snapshotFilter filter.Filter, readOnly bool, snapshotDriver driver.Driver) (_ *snapshot, returnedErr error) {
+func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relativePaths []string, snapshotFilter filter.Filter, readOnly bool,
+	snapshotDriver driver.Driver, currentLsn storage.LSN) (_ *snapshot, returnedErr error) {
 	began := time.Now()
 
 	snapshotPrefix, err := filepath.Rel(storageRoot, snapshotRoot)
@@ -125,7 +126,7 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 		}
 	}()
 
-	if err := createRepositorySnapshots(ctx, storageRoot, s, relativePaths); err != nil {
+	if err := createRepositorySnapshots(ctx, storageRoot, s, relativePaths, currentLsn); err != nil {
 		return nil, fmt.Errorf("create repository snapshots: %w", err)
 	}
 
@@ -149,7 +150,7 @@ func newSnapshot(ctx context.Context, storageRoot, snapshotRoot string, relative
 
 // createRepositorySnapshots creates a snapshot of the partition containing all repositories at the given relative paths
 // and their alternates.
-func createRepositorySnapshots(ctx context.Context, storageRoot string, s *snapshot, relativePaths []string) error {
+func createRepositorySnapshots(ctx context.Context, storageRoot string, s *snapshot, relativePaths []string, currentLsn storage.LSN) error {
 	// Create the root directory always to as the storage would also exist always.
 	s.stats.DirectoryCount++
 	if err := os.Mkdir(s.root, mode.Directory); err != nil {
@@ -180,7 +181,7 @@ func createRepositorySnapshots(ctx context.Context, storageRoot string, s *snaps
 			return fmt.Errorf("validate git directory: %w", err)
 		}
 
-		if err := createRepositorySnapshot(ctx, storageRoot, s, relativePath); err != nil {
+		if err := createRepositorySnapshot(ctx, storageRoot, s, relativePath, currentLsn); err != nil {
 			return fmt.Errorf("create snapshot: %w", err)
 		}
 
@@ -208,6 +209,7 @@ func createRepositorySnapshots(ctx context.Context, storageRoot string, s *snaps
 				storageRoot,
 				s,
 				alternateRelativePath,
+				currentLsn,
 			); err != nil {
 				return fmt.Errorf("create alternate snapshot: %w", err)
 			}
@@ -266,7 +268,7 @@ func createParentDirectories(storageRoot, snapshotRoot, relativePath string, sta
 // correct locations there. This effectively does a copy-free clone of the repository. Since the files
 // are shared between the snapshot and the repository, they must not be modified. Git doesn't modify
 // existing files but writes new ones so this property is upheld.
-func createRepositorySnapshot(ctx context.Context, storageRoot string, s *snapshot, relativePath string) error {
+func createRepositorySnapshot(ctx context.Context, storageRoot string, s *snapshot, relativePath string, currentLsn storage.LSN) error {
 	snapshotPath := filepath.Join(s.root, relativePath)
 	s.paths[snapshotPath] = struct{}{}
 	if err := s.driver.CreateDirectorySnapshot(
@@ -275,6 +277,7 @@ func createRepositorySnapshot(ctx context.Context, storageRoot string, s *snapsh
 		snapshotPath,
 		s.filter,
 		&s.stats,
+		currentLsn,
 	); err != nil {
 		return fmt.Errorf("create directory snapshot: %w", err)
 	}

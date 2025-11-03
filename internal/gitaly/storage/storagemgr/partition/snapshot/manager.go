@@ -362,6 +362,7 @@ func (mgr *Manager) newSnapshot(ctx context.Context, relativePaths []string, rea
 		snapshotFilter,
 		readOnly,
 		mgr.driver,
+		mgr.currentLSN,
 	)
 }
 
