@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	logger "gitlab.com/gitlab-org/gitaly/v18/internal/log"
 	"golang.org/x/sys/unix"
@@ -36,7 +37,8 @@ func (d *OverlayFSDriver) CheckCompatibility() error {
 // Deepclone driver keeps the implemetation of this filter for now. However,
 // it walks the directory anyway, hence the performance impact stays the
 // same regardless. Filter is skipped intentionally.
-func (d *OverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
+func (d *OverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter,
+	stats *SnapshotStatistics, currentLSN storage.LSN) error {
 	if _, err := os.Stat(originalDirectory); err != nil {
 		// The directory being snapshotted does not exist. This is fine as the transaction
 		// may be about to create it.
@@ -87,7 +89,7 @@ func (d *OverlayFSDriver) testOverlayMount() error {
 	}
 	defer os.RemoveAll(testDestination)
 
-	if err := d.CreateDirectorySnapshot(context.Background(), testSource, testDestination, filter.FilterFunc(func(string) bool { return true }), &SnapshotStatistics{}); err != nil {
+	if err := d.CreateDirectorySnapshot(context.Background(), testSource, testDestination, filter.FilterFunc(func(string) bool { return true }), &SnapshotStatistics{}, 0); err != nil {
 		return fmt.Errorf("testing create snapshot: %w", err)
 	}
 

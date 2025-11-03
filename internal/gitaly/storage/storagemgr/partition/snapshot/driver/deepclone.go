@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 )
 
@@ -35,7 +36,8 @@ func (d *DeepCloneDriver) CheckCompatibility() error {
 // CreateDirectorySnapshot recursively recreates the directory structure from
 // originalDirectory into snapshotDirectory and hard links files into the same
 // locations in snapshotDirectory.
-func (d *DeepCloneDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter, stats *SnapshotStatistics) error {
+func (d *DeepCloneDriver) CreateDirectorySnapshot(ctx context.Context, originalDirectory, snapshotDirectory string, matcher filter.Filter,
+	stats *SnapshotStatistics, currentLsn storage.LSN) error {
 	if err := filepath.Walk(originalDirectory, func(oldPath string, info fs.FileInfo, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) && oldPath == originalDirectory {
