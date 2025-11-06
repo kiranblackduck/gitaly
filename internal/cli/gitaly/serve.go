@@ -497,7 +497,7 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 			node = raftNode
 		}
 
-		if err := replicaPartitionMigration(cfg, locator, dbMgr, logger, assignmentWorkerErrCh); err != nil {
+		if err := partitionIDMigration(cfg, locator, dbMgr, logger, assignmentWorkerErrCh); err != nil {
 			return err
 		}
 
@@ -864,6 +864,94 @@ func replicaPartitionMigration(cfg config.Cfg, locator storage.Locator, dbMgr *d
 			}
 
 			logger.Info(fmt.Sprintf("%s for storage %s in %v", completionDesc, storageCfg.Name, time.Since(startTime)))
+		}
+	}
+	return nil
+}
+
+// partitionIDMigration performs partition ID migration for all storages.
+func partitionIDMigration(cfg config.Cfg, locator storage.Locator, dbMgr *databasemgr.DBManager, logger log.Logger, assignmentWorkerErrCh <-chan error) error {
+	for _, storageCfg := range cfg.Storages {
+		partitionsDir, err := locator.PartitionsDir(storageCfg.Name)
+		if err != nil {
+			return fmt.Errorf("retrieving partitions dir for storage %s: %w", storageCfg.Name, err)
+		}
+
+		db, err := dbMgr.GetDB(storageCfg.Name)
+		if err != nil {
+			return fmt.Errorf("getting db: %w", err)
+		}
+
+		migrator, err := partition.NewIDMigrator(partitionsDir, storageCfg.Name, db)
+		if err != nil {
+			return fmt.Errorf("creating partition ID migrator: %w", err)
+		}
+
+		migrated, err := migrator.CheckMigrationStatus()
+		if err != nil {
+			return fmt.Errorf("partition ID migrator status check: %w", err)
+		}
+
+		var shouldMigrate bool
+		var migrate func() error
+		var actionDesc, completionDesc string
+
+		// Unlike RAFT migration, We don't need this to be controlled by config,
+		// because this is a structural change transparent to users.
+		//
+		// It is initially hardcoded to false for controlled rollout.
+		// This two-phase deployment strategy ensures backward compatibility:
+		//
+		// Phase 1 (Current): Deploy migration code in disabled state
+		//   - Introduces forward/backward migration logic without activating it
+		//   - Establishes rollback safety net
+		//
+		// Phase 2 (Next MR): Enable migration to transform partition ID structure
+		//   - Set flag to true to activate the new partition ID structure
+		//   - Migration runs automatically on deployment
+		//
+		// Rollback Safety: If issues arise after Phase 2, reverting to Phase 1 code
+		// will trigger backward migration to restore original partition structure.
+		partitionMigrationEnabled := false
+		if partitionMigrationEnabled {
+			shouldMigrate = !migrated
+			migrate = migrator.Forward
+			actionDesc = "starting partition ID migration"
+			completionDesc = "completed partition ID migration"
+		} else {
+			shouldMigrate = migrated
+			migrate = migrator.Backward
+			actionDesc = "starting partition ID migration rollback"
+			completionDesc = "completed rollback partition ID migration"
+		}
+
+		if shouldMigrate {
+			// Block and wait for assignment worker to complete before migration
+			if err := <-assignmentWorkerErrCh; err != nil {
+				return fmt.Errorf("partition assignment worker: %w", err)
+			}
+
+			logger.Info(fmt.Sprintf("%s for storage: %s", actionDesc, storageCfg.Name))
+			startTime := time.Now()
+
+			if err := migrate(); err != nil {
+				if partitionMigrationEnabled {
+					return fmt.Errorf("performing partition ID migration: %w", err)
+				}
+				return fmt.Errorf("undoing partition ID migration: %w", err)
+			}
+
+			logger.Info(fmt.Sprintf("%s for storage %s in %v", completionDesc, storageCfg.Name, time.Since(startTime)))
+		}
+
+		if !partitionMigrationEnabled && !shouldMigrate {
+			// Partition ID migration is neither enabled, nor previously run (doesn't require rollback).
+			// Fallback to replicaPartitionMigration to not block RAFT testing.
+			// Once we enable partitionIDMigration, we can phase out replicaPartitionMigration entirely,
+			// as partitionIDMigration encompasses the essential functions of replicaPartitionMigration.
+			if err := replicaPartitionMigration(cfg, locator, dbMgr, logger, assignmentWorkerErrCh); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
