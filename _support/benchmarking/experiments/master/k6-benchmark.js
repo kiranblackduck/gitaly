@@ -17,19 +17,19 @@ const optionsStatic = () => {
     duration: workloadDuration,
     timeUnit: '1s',
     gracefulStop: '0s',
-    preAllocatedVUs: 40
+    preAllocatedVUs: 500
   }
 
   return {
     scenarios: {
-      findCommit: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'findCommit' },
-      getBlobs: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'getBlobs' },
-      getTreeEntries: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'getTreeEntries' },
-      treeEntry: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'treeEntry' },
-      listCommitsByOid: { ...SCENARIO_DEFAULTS, rate: 200, exec: 'listCommitsByOid' },
-      writeAndDeleteRefs: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'writeAndDeleteRefs' }
+      findCommit: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'findCommit' },
+      getBlobs: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'getBlobs' },
+      getTreeEntries: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'getTreeEntries' },
+      treeEntry: { ...SCENARIO_DEFAULTS, rate: 50, exec: 'treeEntry' },
+      listCommitsByOid: { ...SCENARIO_DEFAULTS, rate: 100, exec: 'listCommitsByOid' },
+      writeAndDeleteRefs: { ...SCENARIO_DEFAULTS, rate: 25, exec: 'writeAndDeleteRefs' }
     },
-    setupTimeout: '5m'
+    setupTimeout: '15m'
   }
 }
 
@@ -82,7 +82,7 @@ const optionsRamping = () => {
 
 }
 
-export const options = optionsRamping()
+export const options = optionsStatic()
 
 const repos = JSON.parse(open("/opt/benchmark-gitaly/repositories.json"));
 
