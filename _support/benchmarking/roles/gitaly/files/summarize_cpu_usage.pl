@@ -22,6 +22,7 @@ sub main
     my $display_fields = [ 'ALL_SAMPLES', 'BUSY', 'IDLE', @$top_comms, 'OTHERS' ];
     show_output_headers($display_fields);
     foreach my $period_counts (@$counts_by_comm_by_period) {
+        next unless ($period_counts->{'ALL_SAMPLES'} > 0);
         compute_others_count($period_counts, $top_comms);
         show_period_summary($period_counts, $display_fields);
     }
@@ -53,7 +54,10 @@ sub parse_perf_events
     }
 
     # Store the counters for the last (partial) period.
-    push @$counts_by_comm_by_period, $curr_period_counts;
+    push @$counts_by_comm_by_period, $curr_period_counts if $curr_period_counts;
+
+    die "ERROR: Found no valid lines of input.  Was the input file an uncompressed perf-script output?\n"
+        unless scalar(@$counts_by_comm_by_period) > 0;
 
     return $counts_by_comm_by_period;
 }
