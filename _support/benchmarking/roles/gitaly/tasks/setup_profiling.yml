@@ -58,7 +58,6 @@
     src: summarize_cpu_usage.pl
     dest: /usr/local/bin/summarize_cpu_usage.pl
     mode: 0755
-    remote_src: true
 
 - name: Install profile-gitaly.sh as profile-gitaly
   copy:
