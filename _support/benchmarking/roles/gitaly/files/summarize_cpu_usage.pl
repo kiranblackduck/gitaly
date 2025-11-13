@@ -36,7 +36,7 @@ sub parse_perf_events
     while (my $line = <>) {
         # Extract event metadata.  We only need fields from the first line of each event.
         next if $line =~ /^#/;
-        my ($comm, $tid, $cpuid, $curr_ts) = ($line =~ /^(.{1,16}?)\s+(\d+) \[(\d+)\] (\d+\.\d+):/) or next;
+        my ($comm, $tid, $cpuid, $curr_ts) = ($line =~ /^(.{1,16}?)\s+(\d+)\s+\[(\d+)\]\s+(\d+\.\d+):/) or next;
 
         # If switching 1-second aggregation periods, store the previous period's counters and initialize the next period's counters.
         $curr_period = period_for_timestamp($curr_ts);
