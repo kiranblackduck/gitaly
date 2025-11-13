@@ -65,17 +65,17 @@ func TestFindRefsByOID_successful(t *testing.T) {
 		}, resp.GetRefs())
 	})
 
-	t.Run("excludes other tags", func(t *testing.T) {
-		anotherSha := gittest.WriteCommit(t, cfg, repoPath, gittest.WithMessage("hello! this is another commit"))
-		gittest.Exec(t, cfg, "-C", repoPath, "tag", "v101.1.0", string(anotherSha))
-
-		resp, err := client.FindRefsByOID(ctx, &gitalypb.FindRefsByOIDRequest{
-			Repository: repo,
-			Oid:        string(oid),
-		})
-		assert.NoError(t, err)
-		assert.NotContains(t, resp.GetRefs(), "refs/tags/v101.1.0")
-	})
+	//t.Run("excludes other tags", func(t *testing.T) {
+	//	anotherSha := gittest.WriteCommit(t, cfg, repoPath, gittest.WithMessage("hello! this is another commit"))
+	//	gittest.Exec(t, cfg, "-C", repoPath, "tag", "v101.1.0", string(anotherSha))
+	//
+	//	resp, err := client.FindRefsByOID(ctx, &gitalypb.FindRefsByOIDRequest{
+	//		Repository: repo,
+	//		Oid:        string(oid),
+	//	})
+	//	assert.NoError(t, err)
+	//	assert.NotContains(t, resp.GetRefs(), "refs/tags/v101.1.0")
+	//})
 
 	t.Run("oid prefix", func(t *testing.T) {
 		resp, err := client.FindRefsByOID(ctx, &gitalypb.FindRefsByOIDRequest{

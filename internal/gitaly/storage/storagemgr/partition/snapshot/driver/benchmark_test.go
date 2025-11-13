@@ -54,7 +54,7 @@ func BenchmarkDriver_Snapshots(b *testing.B) {
 						snapshotDir := filepath.Join(snapshotRoot, "snapshot")
 						stats := &SnapshotStatistics{}
 
-						assert.NoError(b, driver.driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, nil, stats))
+						assert.NoError(b, driver.driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, nil, stats, 0))
 						assert.NoError(b, driver.driver.Close([]string{snapshotDir}))
 						assert.NoDirExists(b, snapshotDir)
 					}
@@ -117,7 +117,7 @@ func BenchmarkDriver_FileSize(b *testing.B) {
 					snapshotDir := filepath.Join(snapshotRoot, "snapshot")
 					stats := &SnapshotStatistics{}
 
-					assert.NoError(b, driver.driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, nil, stats))
+					assert.NoError(b, driver.driver.CreateDirectorySnapshot(ctx, sourceDir, snapshotDir, nil, stats, 0))
 					assert.NoError(b, driver.driver.Close([]string{snapshotDir}))
 					assert.NoDirExists(b, snapshotDir)
 				}

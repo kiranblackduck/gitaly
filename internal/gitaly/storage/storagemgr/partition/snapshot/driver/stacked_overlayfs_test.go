@@ -195,7 +195,7 @@ func TestStackedOverlayFSDriver_CreateDirectorySnapshot_StackedLayerCorrectness(
 	stats := &SnapshotStatistics{}
 	acceptAllFilter := filter.FilterFunc(func(path string) bool { return true })
 
-	err := driver.CreateDirectorySnapshot(ctx, originalDir, snapshotDir, acceptAllFilter, stats)
+	err := driver.CreateDirectorySnapshot(ctx, originalDir, snapshotDir, acceptAllFilter, stats, 0)
 	require.NoError(t, err)
 
 	// Verify the snapshot was created

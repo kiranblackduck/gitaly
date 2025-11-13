@@ -20,6 +20,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const (
+	lowerDirXattr     = "user.gtl.ovl.lo"
+	relativePathXattr = "user.gtl.rel"
+)
+
 // OverlayFSDriver implements the Driver interface using Linux rootless overlayfs
 // to create copy-on-write snapshots. This driver uses user and mount namespaces
 // to create overlay mounts without requiring root privileges.
@@ -30,6 +35,7 @@ type StackedOverlayFSDriver struct {
 	workingDir       string
 
 	sealedCache *LayerCache
+	ovlMgr      *StackedOvlManager
 }
 
 func (d *StackedOverlayFSDriver) Name() string { return "stacked-overlayfs" }
@@ -71,132 +77,11 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 		d.logger.Info(fmt.Sprintf("snapshot %s CreationDuration is %d ms", snapshotDirectory, stats.CreationDuration.Milliseconds()))
 	}()
 
-	// Create a read-only base if not exist yet
-	readOnlyBase := filepath.Join(d.workingDir, repoRelativePath, "base")
-	if _, err := os.Stat(readOnlyBase); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			lock := d.getPathLock(repoRelativePath)
-			if err := d.createReadOnlyBase(ctx, lock, repoRelativePath, originalDirectory, readOnlyBase, stats); err != nil {
-				return fmt.Errorf("create base layer %s: %w", readOnlyBase, err)
-			}
-		} else {
-			return fmt.Errorf("stat base layer %s: %w", readOnlyBase, err)
-		}
-	}
-
-	createReadOnlyBaseNow := time.Now()
-	createReadOnlyBase := time.Since(startTime)
-	// ALWAYS acquire read lock before using the directory
-	lock := d.getPathLock(repoRelativePath)
-	lock.RLock() // block if some is writing to it
-	defer lock.RUnlock()
-
-	//// Once we see readOnlyBase dir, it is ready to read
-	//sealedLayerDir := filepath.Join(d.workingDir, repoRelativePath)
-	//
-	//// stack sealed layer on top of readOnlyBase, sealed layer should have LSN sorted
-	//// os.ReadDir returns all its directory entries sorted by filename, so we trust it is LSN sorted first
-	//sealedLayers, err := os.ReadDir(sealedLayerDir)
-	//if err != nil && !errors.Is(err, os.ErrNotExist) {
-	//	return fmt.Errorf("read sealed layer dir %s: %w", sealedLayerDir, err)
-	//}
-	//lowerDirs := make([]string, 0, len(sealedLayers))
-	//
-	////lowerDirs[len(sealedLayers)-1] = readOnlyBase // Read only base lies on the rightmost, since it should be the lowest
-	////// the larger the LSN, the left it stays. The rightmost is the smallest and closest to readOnlyBase
-	////// sealedLayers is like 00001, 00002, 00003, base
-	////// after it would be 0003, 0002, 0001, base.
-	////// We are iteration on form 0001 to, 00003 and intentionally left the last one in sealedLayers, becuase it is
-	////// readOnlyBase
-	////for i, j := 0, len(sealedLayers)-2; i < len(sealedLayers)-1; i, j = i+1, j-1 {
-	////	lowerDirs[j] = filepath.Join(sealedLayerDir, sealedLayers[i].Name(), "sealed")
-	////}
-	//
-	//lowerDirs = append(lowerDirs, readOnlyBase)
-	//for _, dir := range sealedLayers {
-	//	if !dir.IsDir() || dir.Name() == "base" {
-	//		continue
-	//	}
-	//
-	//	layerPath := filepath.Join(sealedLayerDir, dir.Name(), "sealed")
-	//
-	//	//err := unix.Faccessat(unix.AT_FDCWD, layerPath, unix.R_OK, 0)
-	//	//if err != nil {
-	//	//	// Can't access - skip
-	//	//	continue
-	//	//}
-	//
-	//	done := make(chan struct{}, 1)
-	//	errCh := make(chan error, 1)
-	//	go func() {
-	//		err := unix.Faccessat(unix.AT_FDCWD, layerPath, unix.R_OK, 0)
-	//		if err == nil {
-	//			done <- struct{}{}
-	//		} else {
-	//			errCh <- err
-	//		}
-	//	}()
-	//
-	//	select {
-	//	case <-done:
-	//		lowerDirs = append(lowerDirs, layerPath)
-	//	case err := <-errCh:
-	//		// Normal: directory missing, renamed, or no permission
-	//		if !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ENOTDIR) {
-	//			d.logger.Warn(fmt.Sprintf("faccessat layer %s: %v", layerPath, err))
-	//		}
-	//	case <-time.After(50 * time.Millisecond):
-	//		d.logger.Warn(fmt.Sprintf("timed out waiting for layer %s", layerPath))
-	//		// skip this layer, likely blocked by rename
-	//	}
-	//
-	//	// Still assumes "sealed" exists (no verification)
-	//	//lowerDirs = append(lowerDirs, layerPath)
-	//
-	//	//fd, err := unix.Openat(unix.AT_FDCWD, layerPath, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_DIRECTORY, 0)
-	//	//if err != nil {
-	//	//	// e.g. EAGAIN, ENOENT: skip if busy or disappearing
-	//	//	continue
-	//	//}
-	//	//f := os.NewFile(uintptr(fd), layerPath)
-	//	//subEntries, err := f.Readdir(-1)
-	//	//f.Close()
-	//	//if err != nil {
-	//	//	continue
-	//	//}
-	//
-	//	//// Try to read subdirectory
-	//	//subEntries, err := os.ReadDir(layerPath)
-	//	//if err != nil {
-	//	//	// Directory being modified (rename in progress)?
-	//	//	// Skip this layer - use what we can read
-	//	//	continue
-	//	//}
-	//
-	//	// Check for "sealed" in subentries
-	//	//hasSealed := false
-	//	//for _, sub := range subEntries {
-	//	//	if sub.Name() == "sealed" && sub.IsDir() {
-	//	//		hasSealed = true
-	//	//		break
-	//	//	}
-	//	//}
-	//	//
-	//	//if hasSealed {
-	//	//	lowerDirs = append(lowerDirs, filepath.Join(layerPath, "sealed"))
-	//	//}
-	//}
-
-	lowerDirs := []string{readOnlyBase}
-	sealedLayerIDs := d.sealedCache.GetSealedLayers(repoRelativePath)
-	for _, layerID := range sealedLayerIDs {
-		sealedPath := filepath.Join(d.workingDir, repoRelativePath, layerID, "sealed")
-		lowerDirs = append(lowerDirs, sealedPath)
-	}
-
-	slices.Reverse(lowerDirs)
+	base, sealed, err := d.ovlMgr.Layers(ctx, originalDirectory, repoRelativePath, currentLSN)
+	slices.Reverse(sealed)
+	lowerDirs := append(sealed, base)
 	lower := strings.Join(lowerDirs, ":")
-	lowerDirCalculation := time.Since(createReadOnlyBaseNow)
+	lowerDirCalculation := time.Since(startTime)
 	lowerDirCalculationNow := time.Now()
 
 	upperDir := d.getOverlayUpper(snapshotDirectory)
@@ -213,11 +98,19 @@ func (d *StackedOverlayFSDriver) CreateDirectorySnapshot(ctx context.Context, or
 	if err := d.mountOverlay(lower, upperDir, workDir, snapshotDirectory, len(lowerDirs)); err != nil {
 		return fmt.Errorf("mount overlay: %w", err)
 	}
+	if err := d.ovlMgr.TrackUsage(repoRelativePath, lower, 1); err != nil {
+		return fmt.Errorf("track lower layer usage: %w", err)
+	}
+	if err := unix.Setxattr(snapshotDirectory, lowerDirXattr, []byte(lower), 0); err != nil {
+		return fmt.Errorf("failed to set xattr gitaly.ovl.lower: %v\n", err)
+	}
+	if err := unix.Setxattr(snapshotDirectory, relativePathXattr, []byte(repoRelativePath), 0); err != nil {
+		return fmt.Errorf("failed to set xattr gitaly.ovl.lower: %v\n", err)
+	}
 	mountingTime := time.Since(mountingTimePrepareNow)
 	d.logger.Info(
-		fmt.Sprintf("mount overlay time consumption %s: createReadOnlyBase %d, lowerDirCalculation %d, mountingTimePrepare %d, mountingTime %d",
-			snapshotDirectory,
-			createReadOnlyBase.Milliseconds(), lowerDirCalculation.Milliseconds(),
+		fmt.Sprintf("mount overlay time consumption %s: lowerDirCalculation %d, mountingTimePrepare %d, mountingTime %d",
+			snapshotDirectory, lowerDirCalculation.Milliseconds(),
 			mountingTimePrepare.Milliseconds(), mountingTime.Milliseconds()))
 
 	return nil
@@ -302,7 +195,7 @@ func (d *StackedOverlayFSDriver) getPathLock(path string) *sync.RWMutex {
 func (d *StackedOverlayFSDriver) mountOverlay(lower, upper, work, merged string, layerCount int) error {
 	// opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off,userxattr", lower, upper, work)
 	//opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,volatile,index=off,redirect_dir=off,xino=off,metacopy=off", lower, upper, work)
-	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s", lower, upper, work)
+	opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s,userxattr", lower, upper, work)
 	d.logger.Info(fmt.Sprintf("snapshot %s with options %s", merged, opts))
 	maxOptBytes := 4096
 	if len(opts) > maxOptBytes {
@@ -368,6 +261,24 @@ func (d *StackedOverlayFSDriver) getOverlayWork(snapshotPath string) string {
 func (d *StackedOverlayFSDriver) Close(snapshotPaths []string) error {
 	var errs []error
 	for _, snapshotPath := range snapshotPaths {
+
+		var lower, repoRelativePath string
+		buf := make([]byte, 1024*4)
+		n, err := unix.Getxattr(snapshotPath, lowerDirXattr, buf)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("getting xattr %s: %w", snapshotPath, err))
+		}
+		if n > 0 {
+			lower = string(buf[:n])
+		}
+		n, err = unix.Getxattr(snapshotPath, relativePathXattr, buf)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("getting xattr %s: %w", snapshotPath, err))
+		}
+		if n > 0 {
+			repoRelativePath = string(buf[:n])
+		}
+
 		// Attempt to unmount the overlay (may fail if not mounted)
 		if err := unix.Unmount(snapshotPath, unix.MNT_DETACH); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -380,10 +291,17 @@ func (d *StackedOverlayFSDriver) Close(snapshotPaths []string) error {
 			// The unmount may fail if the namespace is no longer active
 			errs = append(errs, fmt.Errorf("unmounting %s: %w", snapshotPath, err))
 		}
+
 		for _, dir := range []string{d.getOverlayUpper(snapshotPath), d.getOverlayWork(snapshotPath), snapshotPath} {
 			if err := os.RemoveAll(dir); err != nil {
 				errs = append(errs, fmt.Errorf("removing %s: %w", dir, err))
 			}
+		}
+		if err := d.ovlMgr.TrackUsage(repoRelativePath, lower, -1); err != nil {
+			errs = append(errs, fmt.Errorf("tracking %s: %w", snapshotPath, err))
+		}
+		if err := d.ovlMgr.Cleanup(repoRelativePath); err != nil {
+			d.ovlMgr.logger.Warn(err.Error())
 		}
 	}
 	return errors.Join(errs...)
@@ -407,11 +325,14 @@ func init() {
 			panic(err)
 		}
 
+		ovlMgr := NewStackedOvlManager(logger, storageRoot, workingDir)
+
 		return &StackedOverlayFSDriver{
 			logger:      logger,
 			storageRoot: storageRoot,
 			workingDir:  workingDir,
 			sealedCache: NewLayerCache(logger, workingDir, 1000*time.Second),
+			ovlMgr:      ovlMgr,
 		}
 	})
 }

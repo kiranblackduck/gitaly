@@ -6,9 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot"
+	"golang.org/x/sys/unix"
 )
 
 func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.FileSystem, snapshotLSN storage.LSN, originalRelativePath, absFilePath string) (string, error) {
@@ -31,7 +33,23 @@ func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.File
 		return "", fmt.Errorf("find file in upper layer %w", err)
 	}
 
-	sealedLayerDir := filepath.Join(mgr.storagePath, "stacked-overlayfs", originalRelativePath, "sealed")
+	//res, err := scanSealedLayerAndBaseLayerForFile(relFilePath, mgr.storagePath, originalRelativePath, snapshotLSN)
+
+	res, err := useXattrFindFile(relFilePath, snapshotDir)
+	return res, err
+}
+
+func (mgr *TransactionManager) findOverlayFsUpperLayer(snapshot snapshot.FileSystem, originalRelativePath string) string {
+	if mgr.snapshotDriver != "stacked-overlayfs" {
+		return ""
+	}
+	snapshotDir := filepath.Join(snapshot.Root(), originalRelativePath)
+	upperLayer := snapshotDir + ".overlay-upper"
+	return upperLayer
+}
+
+func scanSealedLayerAndBaseLayerForFile(targetFile, storagePath, originalRelativePath string, snapshotLSN storage.LSN) (targetFileFullPath string, err error) {
+	sealedLayerDir := filepath.Join(storagePath, "stacked-overlayfs", originalRelativePath, "sealed")
 	_, err = os.Stat(sealedLayerDir)
 	if err == nil {
 		// stack sealed layer on top of readOnlyBase, sealed layer should have LSN sorted
@@ -44,9 +62,9 @@ func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.File
 		// the larger the LSN, the left it stays. The rightmost is the smallest and closest to readOnlyBase
 		// Only iterate on the layers when the snapshot is taken, that is with the range of base and snapshotLSN
 		for i := uint64(len(sealedLayers)) - 1; i >= 0 && i < uint64(snapshotLSN); i-- {
-			_, err := os.Stat(filepath.Join(sealedLayerDir, sealedLayers[i].Name(), relFilePath))
+			_, err := os.Stat(filepath.Join(sealedLayerDir, sealedLayers[i].Name(), targetFile))
 			if err == nil {
-				return filepath.Join(sealedLayerDir, sealedLayers[i].Name(), relFilePath), nil
+				return filepath.Join(sealedLayerDir, sealedLayers[i].Name(), targetFile), nil
 			}
 			if !errors.Is(err, os.ErrNotExist) {
 				return "", fmt.Errorf("find file in sealed layer %w", err)
@@ -54,10 +72,10 @@ func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.File
 		}
 	}
 
-	readOnlyBaseLayerDir := filepath.Join(mgr.storagePath, "stacked-overlayfs", originalRelativePath, "base")
-	_, err = os.Stat(filepath.Join(readOnlyBaseLayerDir, relFilePath))
+	readOnlyBaseLayerDir := filepath.Join(storagePath, "stacked-overlayfs", originalRelativePath, "base")
+	_, err = os.Stat(filepath.Join(readOnlyBaseLayerDir, targetFile))
 	if err == nil {
-		return filepath.Join(readOnlyBaseLayerDir, relFilePath), nil
+		return filepath.Join(readOnlyBaseLayerDir, targetFile), nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("find file in base layer %w", err)
@@ -66,11 +84,29 @@ func (mgr *TransactionManager) findFileInStackedOverlayFS(snapshot snapshot.File
 	return "", fs.ErrNotExist
 }
 
-func (mgr *TransactionManager) findOverlayFsUpperLayer(snapshot snapshot.FileSystem, originalRelativePath string) string {
-	if mgr.snapshotDriver != "stacked-overlayfs" {
-		return ""
+func useXattrFindFile(targetFile, snapshotDir string) (targetFileFullPath string, err error) {
+	lowerDirXattr := "user.gtl.ovl.lo"
+	buf := make([]byte, 1024*4)
+	n, err := unix.Getxattr(snapshotDir, lowerDirXattr, buf)
+	if err != nil {
+		return "", fmt.Errorf("getting xattr %s: %w", snapshotDir, err)
 	}
-	snapshotDir := filepath.Join(snapshot.Root(), originalRelativePath)
-	upperLayer := snapshotDir + ".overlay-upper"
-	return upperLayer
+	var lower string
+	if n > 0 {
+		lower = string(buf[:n])
+	}
+	lowerDirs := strings.Split(lower, ":")
+	if len(lowerDirs) == 0 {
+		return "", fmt.Errorf("no lower dirs %s", snapshotDir)
+	}
+	for _, dir := range lowerDirs {
+		_, err := os.Stat(filepath.Join(dir, targetFile))
+		if err == nil {
+			return filepath.Join(dir, targetFile), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("find file in lower dir %w", err)
+		}
+	}
+	return "", fs.ErrNotExist
 }

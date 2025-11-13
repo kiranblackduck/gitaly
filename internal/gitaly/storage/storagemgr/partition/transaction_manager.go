@@ -2259,6 +2259,7 @@ func (mgr *TransactionManager) applyLogEntry(ctx context.Context, lsn storage.LS
 	}
 	mgr.snapshotManager.SetLSN(lsn)
 
+	// TODO overlayfs hack
 	// seal layer
 	if len(manifest.Operations) > 0 {
 		// it seems some operation creates a new refs/heads, but it is empty and there is no logic
@@ -2267,9 +2268,14 @@ func (mgr *TransactionManager) applyLogEntry(ctx context.Context, lsn storage.LS
 		if err := mgr.snapshotManager.SealUpperLayer(manifest.RelativePath, lsn); err != nil {
 			return fmt.Errorf("seal upper layer with LSN %s: %w", lsn.String(), err)
 		}
+		// copy WAL manifest to stack ovl WAL dir for later apply
 	} else {
 		// should I remove pending layers that should not be sealed?
 	}
+
+	//if err := mgr.snapshotManager.DuplicateWalManifest(mgr.logManager.GetEntryPath(lsn), lsn); err != nil {
+	//	return fmt.Errorf("duplicate wal manifest: %w", err)
+	//}
 
 	// Notify the transactions waiting for this log entry to be applied prior to take their
 	// snapshot.

@@ -61,7 +61,7 @@ func TestOverlayFSDriver_CreateDirectorySnapshot(t *testing.T) {
 	stats := &SnapshotStatistics{}
 	acceptAllFilter := filter.FilterFunc(func(path string) bool { return true })
 
-	err := driver.CreateDirectorySnapshot(ctx, originalDir, snapshotDir, acceptAllFilter, stats)
+	err := driver.CreateDirectorySnapshot(ctx, originalDir, snapshotDir, acceptAllFilter, stats, 0)
 	require.NoError(t, err)
 
 	// Verify the snapshot was created
@@ -88,10 +88,11 @@ func TestOverlayFSDriver_CreateDirectorySnapshot(t *testing.T) {
 }
 
 func TestOverlayFSDriver_Registration(t *testing.T) {
+	logger := testhelper.NewLogger(t)
 	drivers := GetRegisteredDrivers()
 	require.Contains(t, drivers, "overlayfs")
 
-	driver, err := NewDriver("overlayfs", "")
+	driver, err := NewDriver("overlayfs", "", logger)
 	if runtime.GOOS != "linux" {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "overlayfs driver requires Linux")

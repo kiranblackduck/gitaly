@@ -21,6 +21,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/mode"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
+	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/wal"
 	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
 	"golang.org/x/sync/errgroup"
 )
@@ -438,6 +439,21 @@ func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN)
 			return fmt.Errorf("sync stacked overlayfs: %w", err)
 		}
 		mgr.logger.Info(fmt.Sprintf("sealed upper layer: %s, %s", originalRelativePath, lsn.String()))
+	}
+	return nil
+}
+
+func (mgr *Manager) DuplicateWalManifest(logEntryFile string, lsn storage.LSN) error {
+	if mgr.driver.Name() != "stacked-overlayfs" {
+		return nil
+	}
+	targetDir := filepath.Join(mgr.storageDir, "stacked-overlayfs", "wal")
+	if err := os.MkdirAll(targetDir, mode.Directory); err != nil {
+		return fmt.Errorf("create wal manifest directory: %w", err)
+	}
+	target := filepath.Join(targetDir, lsn.String())
+	if err := os.Link(wal.ManifestPath(logEntryFile), target); err != nil {
+		return fmt.Errorf("duplicate wal manifest for ovl: %w", err)
 	}
 	return nil
 }
