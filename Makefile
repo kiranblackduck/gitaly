@@ -4,19 +4,10 @@
 # directory.
 -include config.mak
 
-# BUILD_MODE defines whether we're building for redistribution ( "build" ) or
-# for development environment "development". Presently "build" mode eliminates
-# dependency on host to have "git" installed and utilizes "git" compiled
-# within this project
-BUILD_MODE ?= development
-
 # Unexport environment variables which have an effect on Git itself.
 # We need to keep GIT_PREFIX because it's used to determine where our
 # self-built Git should be installed into. It's probably not going to
 # matter much though.
-ifeq ($(BUILD_MODE),development)
-unexport $(filter-out GIT_PREFIX,$(shell git rev-parse --local-env-vars))
-endif
 
 # Call `make V=1` in order to print commands verbosely.
 ifeq ($(V),1)
@@ -50,11 +41,7 @@ INSTALL_DEST_DIR := ${DESTDIR}${bindir}
 GIT_PREFIX       ?= ${PREFIX}
 
 # Tools
-ifeq ($(BUILD_MODE),build)
-	GIT													:= ${BUILD_DIR}/bin/gitaly-git-v2.50
-else
-	GIT                         := $(shell command -v git)
-endif
+GIT													:= ${BUILD_DIR}/bin/gitaly-git-v2.50
 GOIMPORTS                   := ${TOOLS_DIR}/goimports
 GOFUMPT                     := ${TOOLS_DIR}/gofumpt
 GOLANGCI_LINT               := ${TOOLS_DIR}/golangci-lint
@@ -716,10 +703,8 @@ ${DEPENDENCY_DIR}: | ${BUILD_DIR}
 
 # These targets build a full Git distribution with the Makefile...
 ${DEPENDENCY_DIR}/git-distribution/git: ${DEPENDENCY_DIR}/git-distribution/Makefile
-ifeq ($(BUILD_MODE),build)
 	${Q}env -u PROFILE -u MAKEFLAGS -u GIT_VERSION ${MAKE} -C "${@D}" configure
 	${Q}env -u PROFILE -u MAKEFLAGS -u GIT_VERSION bash -c "cd ${@D}; ./configure CFLAGS="${CFLAGS}" CXXFLAGS="${CXXFLAGS}" CPPFLAGS="${CPPFLAGS}" LDFLAGS="${LDFLAGS}" --prefix=${GIT_PREFIX}"
-endif
 	${Q}env -u PROFILE -u MAKEFLAGS -u GIT_VERSION ${MAKE} -C "$(<D)" -j$(shell nproc) prefix=${GIT_PREFIX} ${GIT_BUILD_OPTIONS}
 	${Q}touch $@
 # ... and with Meson.
@@ -791,18 +776,9 @@ ${DEPENDENCY_DIR}/git-distribution/Makefile: GIT_VERSION_REF=${GIT_VERSION_MASTE
 
 ${DEPENDENCY_DIR}/git-%/Makefile: ${DEPENDENCY_DIR}/git-%.version
 	@ # In builder mode we don't want to depend on git to build git
-ifeq ($(BUILD_MODE),build)
 	mkdir -p ${@D}
 	${Q}curl -L $(GIT_REPO_URL:.git=)/-/archive/$(GIT_VERSION_REF)/git-$(GIT_VERSION_REF).tar.gz \
 		| tar --strip-components=1 -C ${@D} -xzf -
-else
-	${Q}${GIT} -c init.defaultBranch=master init ${GIT_QUIET} "${@D}"
-	${Q}${GIT} -C "${@D}" config remote.origin.url ${GIT_REPO_URL}
-	${Q}${GIT} -C "${@D}" config remote.origin.tagOpt --no-tags
-	${Q}${GIT} -C "${@D}" fetch --depth 1 ${GIT_QUIET} origin ${GIT_VERSION}
-	${Q}${GIT} -C "${@D}" reset --hard
-	${Q}${GIT} -C "${@D}" checkout ${GIT_QUIET} --detach FETCH_HEAD
-endif
 ifeq ($(OVERRIDE_GIT_VERSION),)
 	${Q}rm -f "${@D}"/version
 else
@@ -822,10 +798,8 @@ $(patsubst %,${DEPENDENCY_DIR}/git-\%/build/%,${GIT_EXECUTABLES}): ${DEPENDENCY_
 $(patsubst %,${DEPENDENCY_DIR}/git-\%/%,${GIT_EXECUTABLES}): ${DEPENDENCY_DIR}/git-%/Makefile
 	@ # In builder mode we need better control over build sequence and not rely on
 	@ # automatic defaults.
-ifeq ($(BUILD_MODE),build)
 	${Q}env -u PROFILE -u MAKEFLAGS -u GIT_VERSION ${MAKE} -C "${@D}" configure
 	${Q}env -u PROFILE -u MAKEFLAGS -u GIT_VERSION bash -c "cd ${@D}; ./configure CFLAGS="${CFLAGS}" CXXFLAGS="${CXXFLAGS}" CPPFLAGS="${CPPFLAGS}" LDFLAGS="${LDFLAGS}" --prefix=${GIT_PREFIX}"
-endif
 	${Q}env -u PROFILE -u MAKEFLAGS -u GIT_VERSION ${MAKE} -C "${@D}" -j$(shell nproc) prefix=${GIT_PREFIX} ${GIT_BUILD_OPTIONS} ${GIT_EXECUTABLES}
 	${Q}touch $@
 
