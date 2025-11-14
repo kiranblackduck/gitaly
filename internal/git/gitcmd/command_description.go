@@ -259,6 +259,9 @@ var commandDescriptions = map[string]commandDescription{
 	"refs": {
 		flags: scNoRefUpdates,
 	},
+	"replay": {
+		flags: scNoRefUpdates,
+	},
 	"range-diff": {
 		flags: scNoRefUpdates | scNoEndOfOptions,
 	},
