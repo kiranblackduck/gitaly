@@ -148,12 +148,15 @@ func (m *GitLabHookManager) preReceiveHook(ctx context.Context, payload gitcmd.H
 		// whether the error was a PermissionDenied error and only then return
 		// the error message as GitLab message. But this will require upstream
 		// changes in gitlab-shell first.
-		return NotAllowedError{
+		//
+		// Join the errors so we preserve the original error types, which is required
+		// to inform callers of a client.RailsRateLimitedError for example.
+		return errors.Join(err, NotAllowedError{
 			Message:  err.Error(),
 			UserID:   payload.UserDetails.UserID,
 			Protocol: payload.UserDetails.Protocol,
 			Changes:  changes,
-		}
+		})
 	}
 	// Due to above comment, it means that this code won't ever be executed: when there
 	// was an access error, then we would see an HTTP code which doesn't indicate
