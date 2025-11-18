@@ -270,6 +270,7 @@ type UpdaterOpt func(*updaterConfig)
 type updaterConfig struct {
 	disableTransactions bool
 	noDeref             bool
+	refURI              string
 }
 
 // WithDisabledTransactions disables hooks such that no reference-transactions
@@ -277,6 +278,14 @@ type updaterConfig struct {
 func WithDisabledTransactions() UpdaterOpt {
 	return func(cfg *updaterConfig) {
 		cfg.disableTransactions = true
+	}
+}
+
+// WithRefURI allows sets the GIT_REF_URI env variable which allows using
+// an alternate reference directory for all reference operations.
+func WithRefURI(uri string) UpdaterOpt {
+	return func(cfg *updaterConfig) {
+		cfg.refURI = uri
 	}
 }
 
@@ -310,21 +319,29 @@ func New(ctx context.Context, repo gitcmd.RepositoryExecutor, opts ...UpdaterOpt
 		txOption = gitcmd.WithDisabledHooks()
 	}
 
+	var stderr bytes.Buffer
+	cmdOpts := []gitcmd.CmdOpt{
+		txOption,
+		gitcmd.WithSetupStdin(),
+		gitcmd.WithSetupStdout(),
+		gitcmd.WithStderr(&stderr),
+	}
+
+	if len(cfg.refURI) != 0 {
+		cmdOpts = append(cmdOpts, gitcmd.WithEnv("GIT_REF_URI="+cfg.refURI))
+	}
+
 	cmdFlags := []gitcmd.Option{gitcmd.Flag{Name: "-z"}, gitcmd.Flag{Name: "--stdin"}}
 	if cfg.noDeref {
 		cmdFlags = append(cmdFlags, gitcmd.Flag{Name: "--no-deref"})
 	}
 
-	var stderr bytes.Buffer
 	cmd, err := repo.Exec(ctx,
 		gitcmd.Command{
 			Name:  "update-ref",
 			Flags: cmdFlags,
 		},
-		txOption,
-		gitcmd.WithSetupStdin(),
-		gitcmd.WithSetupStdout(),
-		gitcmd.WithStderr(&stderr),
+		cmdOpts...,
 	)
 	if err != nil {
 		return nil, err
