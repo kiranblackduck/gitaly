@@ -381,6 +381,9 @@ test:macos:
     - saas-macos-large-m2pro
   needs: []
   stage: test
+  timeout: 2h
+  retry: 2
+  interruptible: true
   cache:
     - <<: *cache_deps_configuration
       policy: pull-push
@@ -425,7 +428,32 @@ test:macos:
   after_script:
     - *test_after_script
   rules:
-    - *rules_run_on_merge
+    # We only execute these rules in the main Gitaly repository. This is
+    # because jobs which run conditionally when being merged may depend on
+    # specific runners that aren't available in any other repository.
+    - if: $CI_PROJECT_PATH != "gitlab-org/gitaly"
+      when: manual
+      allow_failure: true
+    # Automatically run the job when the default branch is changing, e.g. due
+    # to a direct push.
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    # Automatically run the job when a merge request gets queued for merge.
+    - if: $CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"
+    # Run on merge requests that affect Go code, macOS-specific files, or CI configuration
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "**/*.go"
+        - "go.mod"
+        - "go.sum"
+        - "Makefile"
+        - ".gitlab-ci.yml"
+        - "_support/**/*"
+        - "tools/**/*"
+      when: manual
+      allow_failure: true
+    # Manual pipeline run outside of merge requests, such as when setting
+    # custom CI variables via the Pipelines page.
+    - if: $FORCE_GITALY_CI
   artifacts:
     <<: *test_artifacts
 
