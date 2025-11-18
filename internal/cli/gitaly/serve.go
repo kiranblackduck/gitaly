@@ -41,7 +41,6 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/migration"
-	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/migration/reftable"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/transaction"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitlab"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/grpc/backchannel"
@@ -370,8 +369,7 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 	raftMetrics := raftmgr.NewMetrics()
 	partitionMetrics := partition.NewMetrics(housekeepingMetrics)
 	migrationMetrics := migration.NewMetrics()
-	reftableMigratorMetrics := reftable.NewMetrics()
-	prometheus.MustRegister(housekeepingMetrics, storageMetrics, partitionMetrics, migrationMetrics, raftMetrics, reftableMigratorMetrics)
+	prometheus.MustRegister(housekeepingMetrics, storageMetrics, partitionMetrics, migrationMetrics, raftMetrics)
 
 	migrations := []migration.Migration{
 		migration.NewLeftoverFileMigration(locator),
@@ -501,18 +499,12 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 			return err
 		}
 
-		reftableMigrator := reftable.NewMigrator(logger, reftableMigratorMetrics, node, localrepoFactory)
-		reftableMigrator.Run()
-		defer reftableMigrator.Close()
-
 		txMiddleware = server.TransactionMiddleware{
 			UnaryInterceptors: []grpc.UnaryServerInterceptor{
 				storagemgr.NewUnaryInterceptor(logger, protoregistry.GitalyProtoPreregistered, txRegistry, node, locator),
-				reftable.NewUnaryInterceptor(logger, protoregistry.GitalyProtoPreregistered, reftableMigrator),
 			},
 			StreamInterceptors: []grpc.StreamServerInterceptor{
 				storagemgr.NewStreamInterceptor(logger, protoregistry.GitalyProtoPreregistered, txRegistry, node, locator),
-				reftable.NewStreamInterceptor(logger, protoregistry.GitalyProtoPreregistered, reftableMigrator),
 			},
 		}
 	} else {
