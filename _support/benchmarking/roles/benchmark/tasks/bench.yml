@@ -117,8 +117,8 @@
     jid: "{{ workload_wait.ansible_job_id }}"
   register: workload_result
   until: workload_result.finished
-  retries: 100
-  delay: 10
+  retries: 200
+  delay: 30
 
 - name: Process Gitaly logs
   command:
