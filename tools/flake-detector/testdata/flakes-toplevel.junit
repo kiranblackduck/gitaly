@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="2" failures="1" errors="0" time="1.214837">
+	<testsuite tests="2" failures="1" time="0.193000" name="gitlab.com/gitlab-org/gitaly/tools/flake-detector/testdata" timestamp="2025-03-28T14:44:55+11:00">
+		<properties>
+			<property name="go.version" value="go1.23.6 darwin/arm64"></property>
+		</properties>
+		<testcase classname="gitlab.com/gitlab-org/gitaly/tools/flake-detector/testdata" name="TestFlakyTopLevel" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestFlakyTopLevel&#xA;--- FAIL: TestFlakyTopLevel (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="gitlab.com/gitlab-org/gitaly/tools/flake-detector/testdata" name="TestFlakyTopLevel" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>

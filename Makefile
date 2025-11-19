@@ -428,6 +428,7 @@ test: test-go
 .PHONY: test-gitaly-linters
 ## Test Go tests in tools/golangci-lint/gitaly folder
 ## That folder has its own go.mod file. Hence tests must run the context of that folder.
+test-gitaly-linters: prepare-tests
 test-gitaly-linters: TEST_PACKAGES := .
 test-gitaly-linters: ${GOTESTSUM}
 	${Q}cd ${SOURCE_DIR}/tools/golangci-lint/gitaly && $(call run_go_tests)
@@ -636,6 +637,11 @@ build-protoset: proto
 ## pipefail is set in the SHELL config, but we don't care about govulncheck's exit code here.
 govulncheck: ${GOVULNCHECK}
 	${Q}(${GOVULNCHECK} ./... || true) | go run ${SOURCE_DIR}/tools/govulncheck-filter/main.go
+
+.PHONY: flake-detector
+flake-detector:
+	${Q}cd ${SOURCE_DIR}/tools/flake-detector && \
+		go run ${SOURCE_DIR}/tools/flake-detector/main.go ${TEST_JUNIT_REPORT} ${CI_JOB_NAME}
 
 .PHONY: no-changes
 no-changes:

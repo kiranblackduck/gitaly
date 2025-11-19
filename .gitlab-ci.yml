@@ -1,4 +1,6 @@
 stages:
+  - artifact-test-prepare
+  - artifact-test
   - build
   - test
   - analyze
@@ -142,6 +144,11 @@ workflow:
     - mount none -t tmpfs -o size=10G "${TEST_TMP_DIR}"
     - go version
   script:
+    # Run tool tests under a privileged user. These tests sometimes trigger
+    # a Go toolchain to be downloaded, and that seems to cause permissions issues
+    # when it's executed under `setpriv` below.
+    - make test-gitaly-linters
+    - make test-mod-validator
     # Create the build directory for the unprivileged user that we're running
     # tests as. This is required because the source directory itself is owned
     # by `root`.
@@ -152,11 +159,6 @@ workflow:
     # proper attention to permission bits and that we don't modify the source
     # directory.
     - setpriv --reuid=${TEST_UID} --regid=${TEST_UID} --clear-groups --no-new-privs env HOME=/tmp/home make ${TEST_TARGET}
-    # Run tool tests under a privileged user. These tests sometimes trigger
-    # a Go toolchain to be downloaded, and that seems to cause permissions issues
-    # when it's executed under `setpriv` below.
-    - make test-gitaly-linters
-    - make test-mod-validator
   coverage: /^total:\t+\(statements\)\t+\d+\.\d+%$/
   after_script: &test_after_script
     - go run "${CI_PROJECT_DIR}/tools/panic-parser"
@@ -173,6 +175,7 @@ workflow:
     paths:
       - ${TEST_LOG_DIR}
       - ${TEST_JSON_REPORT}
+      - ${TEST_JUNIT_REPORT}
       - ${TEST_COVERAGE_REPORT}
       - ${TEST_COVERAGE_LIST}
     reports:
@@ -472,6 +475,33 @@ verify:
       - _build/proto.diff
       - proto/go/gitalypb/*
     when: on_failure
+
+artifact test:
+  stage: artifact-test-prepare
+  needs: []
+  parallel:
+    matrix:
+      - ARTIFACT_TEST_NUMBER: one
+      - ARTIFACT_TEST_NUMBER: two
+      - ARTIFACT_TEST_NUMBER: three
+  script:
+    - mkdir output
+    - echo "This is ARTIFACT_TEST_NUMBER $ARTIFACT_TEST_NUMBER" >> ./output/artifact_test_output.txt
+  artifacts:
+    paths:
+      - output/artifact_test_output.txt
+
+flake-detector:
+  dependencies:
+    - artifact test
+  stage: artifact-test
+  script:
+    - echo "Hello from flake-detector"
+    - ls -la
+    - ls -la ./output
+  artifacts:
+    paths:
+      - output/*
 
 vulnerability:
   needs: []
