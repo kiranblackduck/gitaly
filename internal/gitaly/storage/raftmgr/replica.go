@@ -70,6 +70,12 @@ type RaftReplica interface {
 	// GetCurrentState returns comprehensive current state information including term, index, and Raft state.
 	// This provides an efficient way to get multiple state values with consistent locking.
 	GetCurrentState() *ReplicaState
+
+	// IsLeader returns true if this RaftReplica is the leader of its Raft group
+	IsLeader() bool
+
+	// LeaderID returns the ID of the leader of this replica's Raft group.
+	LeaderID() uint64
 }
 
 // StateString returns the normalized state string (removes "State" prefix and converts to lowercase).
@@ -1056,6 +1062,14 @@ func (replica *Replica) AddLearner(ctx context.Context, address, destinationStor
 	return replica.proposeMembershipChange(ctx, string(addLearner), destinationStorageName, memberID, ConfChangeAddLearnerNode, &gitalypb.ReplicaID_Metadata{
 		Address: address,
 	})
+}
+
+func (replica *Replica) IsLeader() bool {
+	return replica.leadership.IsLeader()
+}
+
+func (replica *Replica) LeaderID() uint64 {
+	return replica.leadership.GetLeaderID()
 }
 
 func (replica *Replica) proposeMembershipChange(
