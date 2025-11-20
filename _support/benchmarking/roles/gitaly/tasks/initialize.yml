@@ -67,10 +67,20 @@
     state: latest
   become: true
 
-- name: Clone repositories in parallel
+- name: Clone repositories in parallel and add extra refs
   shell: |
     if [ ! -d "{{ item.name }}" ]; then
       git clone --bare --ref-format={{ item.reference_backend }} {{ item.remote }} {{ item.name }}
+      COMMIT_SHA="$(git -C {{ item.name }} rev-parse HEAD)"
+      touch base_refs
+      for i in $(seq 1 10000); do
+        echo "create refs/refs/zzz-$i $COMMIT_SHA" >> base_refs
+      done
+      git -C {{ item.name }} update-ref --stdin < base_refs
+      if [[ "{{ item.name }}" = "files" ]]; then
+        git -C {{ item.name }} pack-refs --all --auto
+      fi
+      rm base_refs
     fi
   args:
     chdir: /mnt/git-repositories
