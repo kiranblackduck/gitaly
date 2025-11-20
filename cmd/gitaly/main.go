@@ -12,4 +12,6 @@ func main() {
 	if err := cli.NewApp().Run(context.Background(), os.Args); err != nil {
 		log.Fatal(err)
 	}
+
+	// adding a comment
 }
