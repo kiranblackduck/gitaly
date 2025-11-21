@@ -134,7 +134,7 @@ func (s *StackedOvlManager) Layers(ctx context.Context, originalDirectory, repoR
 				}
 				return nil, fmt.Errorf("single flight createReadOnlyBase %w", err)
 			}
-
+			s.logger.Info(fmt.Sprintf("base initial creation %s", baseLayerDir))
 			// Even though singleflight prevents duplicate creation,
 			// we still need the lock to protect concurrent readers of ovlState fields.
 			ovlState.lock.Lock()
@@ -174,6 +174,7 @@ func (s *StackedOvlManager) Layers(ctx context.Context, originalDirectory, repoR
 				}
 				return nil, fmt.Errorf("single flight createReadOnlyBase %w", err)
 			}
+			s.logger.Info(fmt.Sprintf("base recreated %s", baseLayerDir))
 
 			// Even though singleflight prevents duplicate creation,
 			// we still need the lock to protect concurrent readers of ovlState fields.
@@ -198,6 +199,9 @@ func (s *StackedOvlManager) Layers(ctx context.Context, originalDirectory, repoR
 	} else {
 		baseLayer = base
 	}
+
+	s.logger.Info(fmt.Sprintf("%s: LSN %s, base layer %s, sealed layer: total %d, %v",
+		repoRelativePath, currentLSN.String(), baseLayer, len(sealedLayers), sealedLayers))
 
 	return baseLayer, sealedLayers, nil
 }
