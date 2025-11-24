@@ -39,7 +39,8 @@ type ReferenceRecorder struct {
 }
 
 // NewReferenceRecorder returns a new reference recorder.
-func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePath string, zeroOID git.ObjectID) (*ReferenceRecorder, error) {
+func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePath string, zeroOID git.ObjectID,
+	finder func(string) (string, error)) (*ReferenceRecorder, error) {
 	preImage := reftree.New()
 
 	repoRoot := filepath.Join(snapshotRoot, relativePath)
@@ -65,7 +66,15 @@ func NewReferenceRecorder(tmpDir string, entry *Entry, snapshotRoot, relativePat
 
 	preImagePackedRefsPath := filepath.Join(tmpDir, "packed-refs")
 	postImagePackedRefsPath := filepath.Join(repoRoot, "packed-refs")
-	if err := os.Link(postImagePackedRefsPath, preImagePackedRefsPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+
+	// TODO overlayfs hack:
+	// postImagePackedRefsPath is a file live in merged layer, it can't be hardlink
+	// so we find its actual file in upper/lower layer and link it
+	actualPostImagePackedRefsPath, err := finder(postImagePackedRefsPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("find pre-image packed-refs: %w", err)
+	}
+	if err := os.Link(actualPostImagePackedRefsPath, preImagePackedRefsPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("record pre-image packed-refs: %w", err)
 	}
 
@@ -253,13 +262,20 @@ func (r *ReferenceRecorder) RecordReferenceUpdates(ctx context.Context, refTX gi
 
 // StagePackedRefs should be called once there are no more changes to perform. It checks the
 // packed-refs file for modifications, and logs it if it has been modified.
-func (r *ReferenceRecorder) StagePackedRefs() error {
+func (r *ReferenceRecorder) StagePackedRefs(finder func(file string) (string, error)) error {
 	preImageInode, err := GetInode(r.preImagePackedRefsPath)
 	if err != nil {
 		return fmt.Errorf("pre-image inode: %w", err)
 	}
 
-	postImageInode, err := GetInode(r.postImagePackedRefsPath)
+	// TODO overlayfs hack:
+	// postImagePackedRefsPath is a file live in merged layer, it can't be hardlink
+	// so we find its actual file in upper/lower layer and link it
+	actualPostImagePackedRefsPath, err := finder(r.postImagePackedRefsPath)
+	if err != nil {
+		return fmt.Errorf("post-image packed refs path: %w", err)
+	}
+	postImageInode, err := GetInode(actualPostImagePackedRefsPath)
 	if err != nil {
 		return fmt.Errorf("post-imaga inode: %w", err)
 	}
@@ -276,7 +292,10 @@ func (r *ReferenceRecorder) StagePackedRefs() error {
 	if postImageInode > 0 {
 		fileID, err := r.entry.stageFile(r.postImagePackedRefsPath)
 		if err != nil {
-			return fmt.Errorf("stage packed-refs: %w", err)
+			fileID, err = r.entry.stageFile(actualPostImagePackedRefsPath)
+			if err != nil {
+				return fmt.Errorf("stage packed-refs: %w", err)
+			}
 		}
 
 		r.entry.operations.createHardLink(fileID, packedRefsRelativePath, false)

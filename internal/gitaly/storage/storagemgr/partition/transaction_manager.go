@@ -448,7 +448,16 @@ func (mgr *TransactionManager) Begin(ctx context.Context, opts storage.BeginOpti
 							return nil, fmt.Errorf("object hash: %w", err)
 						}
 
-						if txn.referenceRecorder, err = wal.NewReferenceRecorder(refRecorderTmpDir, txn.walEntry, txn.snapshot.Root(), txn.relativePath, objectHash.ZeroOID); err != nil {
+						if txn.referenceRecorder, err = wal.NewReferenceRecorder(refRecorderTmpDir, txn.walEntry, txn.snapshot.Root(), txn.relativePath, objectHash.ZeroOID,
+							func(file string) (string, error) {
+								// TODO overlayfs hack:
+								// loop from upperlayer to all lower dirs within txn.snapshotLSN
+								res, err := mgr.findFileInStackedOverlayFS(txn.snapshot, txn.snapshotLSN, txn.relativePath, file)
+								if err != nil && errors.Is(err, fs.ErrNotExist) {
+									return file, nil
+								}
+								return res, err
+							}); err != nil {
 							return nil, fmt.Errorf("new reference recorder: %w", err)
 						}
 					}
@@ -1127,7 +1136,17 @@ func (mgr *TransactionManager) commit(ctx context.Context, transaction *Transact
 		// after a repository removal operation as the removal would look like a modification
 		// to the recorder.
 		if transaction.referenceRecorder != nil && (len(transaction.referenceUpdates) > 0 || transaction.runHousekeeping != nil) {
-			if err := transaction.referenceRecorder.StagePackedRefs(); err != nil {
+
+			if err := transaction.referenceRecorder.StagePackedRefs(
+				func(file string) (string, error) {
+					// TODO overlayfs hack:
+					// loop from upperlayer to all lower dirs
+					res, err := mgr.findFileInStackedOverlayFS(transaction.snapshot, transaction.snapshotLSN, transaction.relativePath, file)
+					if err != nil && errors.Is(err, fs.ErrNotExist) {
+						return file, nil
+					}
+					return res, err
+				}); err != nil {
 				return 0, fmt.Errorf("stage packed refs: %w", err)
 			}
 		}
