@@ -255,6 +255,11 @@ func WriteCommit(tb testing.TB, cfg config.Cfg, repoPath string, opts ...WriteCo
 		}, "-C", repoPath, "update-ref", writeCommitConfig.reference, oid.String())
 	}
 
+	storageRoot := cfg.Storages[0]
+	relativePath, err := filepath.Rel(storageRoot.Path, repoPath)
+	require.NoError(tb, err)
+	CleanUpOverlayFsSnapshotLowerDir(tb, cfg, relativePath, nil)
+
 	return oid
 }
 

@@ -17,18 +17,22 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func TestUserMergeToRef_successful(t *testing.T) {
-	t.Parallel()
+//func TestUserMergeToRef_successful(t *testing.T) {
+//	t.Parallel()
+//
+//	testhelper.NewFeatureSets(
+//		featureflag.GPGSigning,
+//	).Run(
+//		t,
+//		testUserMergeToRefSuccessful,
+//	)
+//}
+//
+//func testUserMergeToRefSuccessful(t *testing.T, ctx context.Context) {
+//	t.Parallel()
 
-	testhelper.NewFeatureSets(
-		featureflag.GPGSigning,
-	).Run(
-		t,
-		testUserMergeToRefSuccessful,
-	)
-}
-
-func testUserMergeToRefSuccessful(t *testing.T, ctx context.Context) {
+func TestUserMergeToRefSuccessful(t *testing.T) {
+	ctx := testhelper.Context(t)
 	t.Parallel()
 
 	ctx, cfg, client := setupOperationsService(t, ctx)

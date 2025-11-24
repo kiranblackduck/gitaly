@@ -8,6 +8,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -910,10 +911,17 @@ func TestUserMergeBranch_failingHooks(t *testing.T) {
 func testUserMergeBranchFailingHooks(t *testing.T, ctx context.Context) {
 	t.Parallel()
 
+	//func TestUserMergeBranchFailingHooks(t *testing.T) {
+	//	ctx := testhelper.Context(t)
+	//	t.Parallel()
+
 	ctx, cfg, client := setupOperationsService(t, ctx)
 	repo, repoPath, commits := setupRepoWithMergeableCommits(t, ctx, cfg, "branch")
 
 	hookContent := []byte("#!/bin/sh\necho 'stdout' && echo 'stderr' >&2\nexit 1")
+
+	// OverlayFS lock, we need a lock to clean up the working dir i.e. stacked-overlayfs/
+	overlayfsLock := sync.Mutex{}
 
 	for _, tc := range []struct {
 		hookName   string
@@ -939,6 +947,16 @@ func testUserMergeBranchFailingHooks(t *testing.T, ctx context.Context) {
 		},
 	} {
 		t.Run(tc.hookName, func(t *testing.T) {
+
+			// TODO verlayfs hack:
+			// This may not fix be a real fix. The real fix may be make the working dir
+			// of overlayfs configurable and each test case have an independent working dir.
+			// There is a race potential in this fix. Concurrent 2 test case one may delete
+			// other's working dir and make the test may be unstable
+			overlayfsLock.Lock()
+			gittest.CleanUpOverlayFsSnapshotLowerDir(t, cfg, repo.GetRelativePath(), nil)
+			overlayfsLock.Unlock()
+
 			gittest.WriteCustomHook(t, repoPath, tc.hookName, hookContent)
 
 			mergeBidi, err := client.UserMergeBranch(ctx)

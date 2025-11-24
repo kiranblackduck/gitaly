@@ -54,6 +54,7 @@ func NewLeftoverFileMigration(locator storage.Locator) Migration {
 				}
 
 				srcAbsPath := filepath.Join(tx.FS().Root(), path)
+				srcAbsPathInOriginal := filepath.Join(storagePath, path)
 				targetAbsPath := filepath.Join(storagePath, LostFoundPrefix, path)
 
 				if snapshotFilter.Matches(fileRelPath) {
@@ -68,9 +69,16 @@ func NewLeftoverFileMigration(locator storage.Locator) Migration {
 					}
 				}
 
-				if err := linkToGarbageFolder(srcAbsPath, targetAbsPath, dirEntry.IsDir()); err != nil {
-					return fmt.Errorf("process leftover file: %w", err)
+				if tx.SnapshotDriverName() == "stacked-overlayfs" {
+					if err := linkToGarbageFolder(srcAbsPathInOriginal, targetAbsPath, dirEntry.IsDir()); err != nil {
+						return fmt.Errorf("process leftover file: %w", err)
+					}
+				} else {
+					if err := linkToGarbageFolder(srcAbsPath, targetAbsPath, dirEntry.IsDir()); err != nil {
+						return fmt.Errorf("process leftover file: %w", err)
+					}
 				}
+
 				if err := os.Remove(srcAbsPath); err != nil {
 					return fmt.Errorf("remove file: %w", err)
 				}
