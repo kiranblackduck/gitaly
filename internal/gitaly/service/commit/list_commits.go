@@ -119,43 +119,59 @@ func (s *server) ListCommits(
 		return err
 	}
 
-	chunker := chunk.New(&commitsSender{
-		send: func(commits []*gitalypb.GitCommit) error {
-			return stream.Send(&gitalypb.ListCommitsResponse{
-				Commits: commits,
-			})
-		},
-	})
+    var lastCommitID string
+    var sentCursor bool
 
-	limit := request.GetPaginationParams().GetLimit()
-	parser := catfile.NewParser()
+    chunker := chunk.New(&commitsSender{
+        send: func(commits []*gitalypb.GitCommit) error {
+            response := &gitalypb.ListCommitsResponse{
+                Commits: commits,
+            }
 
-	for i := int32(0); catfileObjectIter.Next(); i++ {
-		// If we hit the pagination limit, then we stop sending commits even if there are
-		// more commits in the pipeline.
-		if limit > 0 && limit <= i {
-			break
-		}
+            // Send the pagination cursor only in the first response to save bandwidth
+            if !sentCursor && lastCommitID != "" {
+                response.PaginationCursor = &gitalypb.PaginationCursor{
+                    NextCursor: lastCommitID,
+                }
+                sentCursor = true
+            }
 
-		object := catfileObjectIter.Result()
+            return stream.Send(response)
+        },
+    })
 
-		commit, err := parser.ParseCommit(object)
-		if err != nil {
-			return structerr.NewInternal("parsing commit: %w", err)
-		}
+    limit := request.GetPaginationParams().GetLimit()
+    parser := catfile.NewParser()
 
-		if err := chunker.Send(commit.GitCommit); err != nil {
-			return structerr.NewInternal("sending commit: %w", err)
-		}
-	}
+    for i := int32(0); catfileObjectIter.Next(); i++ {
+        // If we hit the pagination limit, then we stop sending commits even if there are
+        // more commits in the pipeline.
+        if limit > 0 && limit <= i {
+            break
+        }
 
-	if err := catfileObjectIter.Err(); err != nil {
-		return structerr.NewInternal("iterating objects: %w", err)
-	}
+        object := catfileObjectIter.Result()
 
-	if err := chunker.Flush(); err != nil {
-		return structerr.NewInternal("flushing commits: %w", err)
-	}
+        commit, err := parser.ParseCommit(object)
+        if err != nil {
+            return structerr.NewInternal("parsing commit: %w", err)
+        }
 
-	return nil
+        // Track the last commit ID for pagination cursor
+        lastCommitID = commit.GitCommit.GetId()
+
+        if err := chunker.Send(commit.GitCommit); err != nil {
+            return structerr.NewInternal("sending commit: %w", err)
+        }
+    }
+
+    if err := catfileObjectIter.Err(); err != nil {
+        return structerr.NewInternal("iterating objects: %w", err)
+    }
+
+    if err := chunker.Flush(); err != nil {
+        return structerr.NewInternal("flushing commits: %w", err)
+    }
+
+    return nil
 }
