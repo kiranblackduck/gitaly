@@ -600,6 +600,12 @@ func (mgr *TransactionManager) verifyRepacking(ctx context.Context, transaction 
 		dbTX := mgr.db.NewTransaction(true)
 		defer dbTX.Discard()
 
+		// TODO overlayfs hack
+		var useCopy bool
+		if transaction.stagingSnapshot.DriverName() == "stacked-overlayfs" {
+			useCopy = true
+		}
+
 		return applyOperations(
 			ctx,
 			// We're not committing the changes in to the snapshot, so no need to fsync anything.
@@ -608,6 +614,7 @@ func (mgr *TransactionManager) verifyRepacking(ctx context.Context, transaction 
 			transaction.walEntry.Directory(),
 			transaction.walEntry.Operations(),
 			dbTX,
+			useCopy,
 		)
 	}(); err != nil {
 		return fmt.Errorf("apply operations: %w", err)
@@ -808,6 +815,13 @@ func (mgr *TransactionManager) verifyPackRefsFiles(ctx context.Context, transact
 
 		deletedPaths[relativePath] = struct{}{}
 		transaction.walEntry.RemoveDirectoryEntry(relativePath)
+
+		// TODO overlayfs hack
+		// We directly working the wal entry and didn't perform the action on snapshot, causing the
+		// action is not record on upper layer, manually add the action on the snapshot
+		if err := os.Remove(filepath.Join(transaction.snapshot.Root(), relativePath)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove dir on snapshot: %w", err)
+		}
 
 		return nil
 	}); err != nil {
