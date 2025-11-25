@@ -225,3 +225,9 @@ func ValidateReference(name string) error {
 		name = tail
 	}
 }
+
+// CreateRefURI creates the GIT_REF_URI value for the given
+// reference backend and path.
+func CreateRefURI(backend ReferenceBackend, path string) string {
+	return fmt.Sprintf("%s://%s", backend.Name, path)
+}
