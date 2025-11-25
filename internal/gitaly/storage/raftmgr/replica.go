@@ -1025,11 +1025,17 @@ func (replica *Replica) signalError(err error) {
 
 // IsStarted implements RaftReplica.IsStarted
 func (replica *Replica) IsStarted() bool {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	return replica.started
 }
 
 // Step processes a Raft message from a remote node
 func (replica *Replica) Step(ctx context.Context, msg raftpb.Message) error {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	if !replica.started {
 		return fmt.Errorf("raft replica not started")
 	}
@@ -1231,6 +1237,9 @@ func (replica *Replica) joinCluster(ctx context.Context, targetMemberID uint64, 
 
 // GetLeaderID returns the leader ID of the replica.
 func (replica *Replica) GetLeaderID() (uint64, error) {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	if !replica.started {
 		return 0, fmt.Errorf("raft replica not started")
 	}
@@ -1240,6 +1249,9 @@ func (replica *Replica) GetLeaderID() (uint64, error) {
 
 // GetMemberID returns the member ID of the replica.
 func (replica *Replica) GetMemberID() (uint64, error) {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	if !replica.started {
 		return 0, fmt.Errorf("raft replica not started")
 	}
