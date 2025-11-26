@@ -3,6 +3,7 @@ syntax = "proto3";
 package gitaly;
 
 import "lint.proto";
+import "google/protobuf/timestamp.proto";
 import "raftpb/raft.proto"; // Upstream go.etcd.io/raft/v3/raftpb/raft.proto
 
 option go_package = "gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb";
@@ -197,6 +198,26 @@ message ClusterStatistics {
   map<string, StorageStats> storage_stats = 5;
 }
 
+message NodeStatus {
+  // member_id is the unique identifier assigned by etcd/raft.
+  uint64 member_id = 1;
+  // storage_name is the name of the storage where this replica is hosted.
+  string storage_name = 2;
+  // address is the network address of the replica.
+  string address = 3;
+  // is_healthy indicates whether the replica has a configured address.
+  // Note: This checks configuration presence (metadata.address != ""), not actual
+  // reachability or operational status. A replica marked as healthy may still be
+  // unreachable due to network issues or being offline.
+  bool is_healthy = 4;
+  // is_available indicates if the node is part of raft quorum.
+  bool is_available = 5;
+  // last_seen is the time at which the node was seen as healthy.
+  // Note: This depends on the presence of a valid healthcheck.
+  // Currently, this is simply checking correct configuration.
+  google.protobuf.Timestamp last_seen = 6;
+}
+
 // GetPartitionsResponse is the response for the GetPartitions streaming RPC.
 // Each response message contains information about a single partition.
 message GetPartitionsResponse {
@@ -258,6 +279,20 @@ message RaftClusterInfoResponse {
   ClusterStatistics statistics = 2;
 }
 
+// ListClusterNodesRequest is the request for the ListClusterNodes RPC.
+message ListClusterNodesRequest {
+  // cluster_id is the identifier of the Raft cluster.
+  string cluster_id = 1;
+}
+
+// ListClusterNodesResponse is the response for the ListClusterNodes RPC.
+message ListClusterNodesResponse {
+  // nodes is a map of node IDs to their corresponding status information.
+  map<string, NodeStatus> nodes = 1;
+  // updated_at is the timestamp when the node status information was last refreshed.
+  google.protobuf.Timestamp updated_at = 2;
+}
+
 // RaftService manages the sending of Raft messages to peers.
 service RaftService {
   // SendMessage processes Raft messages and ensures they are handled by
@@ -298,6 +333,14 @@ service RaftService {
   // GetClusterInfo retrieves cluster-wide statistics and overview information.
   // This is a unary RPC that returns only aggregated statistics, not partition details.
   rpc GetClusterInfo(RaftClusterInfoRequest) returns (RaftClusterInfoResponse) {
+    option (op_type) = {
+      op: ACCESSOR
+      scope_level: STORAGE
+    };
+  }
+
+  // ListClusterNodes retrieves a cluster's nodes state.
+  rpc ListClusterNodes(ListClusterNodesRequest) returns (ListClusterNodesResponse) {
     option (op_type) = {
       op: ACCESSOR
       scope_level: STORAGE
