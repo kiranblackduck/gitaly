@@ -460,6 +460,28 @@ func testUserCommitFiles(t *testing.T, ctx context.Context) {
 			},
 		},
 		{
+			desc: "update file fails if the target is a directory",
+			steps: []step{
+				{
+					actions: []*gitalypb.UserCommitFilesRequest{
+						createDirHeaderRequest("directory"),
+					},
+					repoCreated:   true,
+					branchCreated: true,
+					treeEntries: []gittest.TreeEntry{
+						{Mode: DefaultMode, Path: "directory/.gitkeep"},
+					},
+				},
+				{
+					actions: []*gitalypb.UserCommitFilesRequest{
+						updateFileHeaderRequest("directory"),
+						actionContentRequest("content"),
+					},
+					expectedErr: structuredIndexError(t, &indexError{path: "directory", errorType: errFileNotFound}),
+				},
+			},
+		},
+		{
 			desc: "move file with traversal in source",
 			steps: []step{
 				{

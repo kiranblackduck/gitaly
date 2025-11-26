@@ -256,6 +256,18 @@ func applyAction(
 			return translateError(err, action.Path)
 		}
 	case updateFile:
+		entry, err := root.Get(action.Path)
+		if err != nil {
+			return translateError(err, action.Path)
+		}
+
+		if entry.Type != localrepo.Blob {
+			return indexError{
+				path:      action.Path,
+				errorType: errFileNotFound,
+			}
+		}
+
 		if err := root.Modify(
 			action.Path,
 			func(entry *localrepo.TreeEntry) error {
@@ -415,7 +427,6 @@ func (s *Server) userCommitFilesGit(
 	header *gitalypb.UserCommitFilesRequestHeader,
 	parentCommitOID git.ObjectID,
 	quarantineRepo *localrepo.Repo,
-	repoPath string,
 	actions []commitAction,
 ) (git.ObjectID, error) {
 	committerSignature, err := git.SignatureFromRequest(header)
@@ -694,7 +705,6 @@ func (s *Server) userCommitFiles(
 		header,
 		parentCommitOID,
 		quarantineRepo,
-		repoPath,
 		actions,
 	)
 	if err != nil {
