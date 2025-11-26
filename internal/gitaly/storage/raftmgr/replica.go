@@ -1025,11 +1025,17 @@ func (replica *Replica) signalError(err error) {
 
 // IsStarted implements RaftReplica.IsStarted
 func (replica *Replica) IsStarted() bool {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	return replica.started
 }
 
 // Step processes a Raft message from a remote node
 func (replica *Replica) Step(ctx context.Context, msg raftpb.Message) error {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	if !replica.started {
 		return fmt.Errorf("raft replica not started")
 	}
@@ -1082,7 +1088,7 @@ func (replica *Replica) proposeMembershipChange(
 		return replica.proposeAddNode(ctx, changeType, destinationStorageName, memberID, metadata)
 
 	case ConfChangeAddLearnerNode:
-		return replica.proposeAddLearner(ctx, changeType, memberID, metadata)
+		return replica.proposeAddLearner(ctx, changeType, destinationStorageName, memberID, metadata)
 
 	default:
 		return fmt.Errorf("config change type %v not supported", confChangeType)
@@ -1120,8 +1126,25 @@ func (replica *Replica) proposeAddNode(ctx context.Context, changeType, destinat
 	return nil
 }
 
-func (replica *Replica) proposeAddLearner(ctx context.Context, changeType string, memberID uint64, metadata *gitalypb.ReplicaID_Metadata) error {
-	return replica.proposeConfChange(ctx, changeType, memberID, "", ConfChangeAddLearnerNode, metadata)
+func (replica *Replica) proposeAddLearner(ctx context.Context, changeType string, destinationStorageName string, memberID uint64, metadata *gitalypb.ReplicaID_Metadata) (returnedErr error) {
+	// First, propose the configuration change
+	if err := replica.proposeConfChange(ctx, changeType, memberID, destinationStorageName, ConfChangeAddLearnerNode, metadata); err != nil {
+		return err
+	}
+
+	// After conf change commits, call JoinCluster on the target node
+	if err := replica.joinCluster(ctx, memberID, destinationStorageName, metadata); err != nil {
+		// If join fails, attempt to remove the node from the cluster
+		replica.logger.WithError(err).Warn("join cluster failed for learner, attempting to remove node")
+
+		if removeErr := replica.proposeConfChange(ctx, string(removeNode), memberID, "", ConfChangeRemoveNode, nil); removeErr != nil {
+			replica.logger.WithError(removeErr).Error("failed to remove learner node after join failure")
+		}
+
+		return fmt.Errorf("join cluster failed: %w", err)
+	}
+
+	return nil
 }
 
 func (replica *Replica) proposeConfChange(
@@ -1214,6 +1237,9 @@ func (replica *Replica) joinCluster(ctx context.Context, targetMemberID uint64, 
 
 // GetLeaderID returns the leader ID of the replica.
 func (replica *Replica) GetLeaderID() (uint64, error) {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	if !replica.started {
 		return 0, fmt.Errorf("raft replica not started")
 	}
@@ -1223,6 +1249,9 @@ func (replica *Replica) GetLeaderID() (uint64, error) {
 
 // GetMemberID returns the member ID of the replica.
 func (replica *Replica) GetMemberID() (uint64, error) {
+	replica.mutex.Lock()
+	defer replica.mutex.Unlock()
+
 	if !replica.started {
 		return 0, fmt.Errorf("raft replica not started")
 	}

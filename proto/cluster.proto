@@ -138,6 +138,29 @@ message JoinClusterRequest {
 message JoinClusterResponse {
 }
 
+// AddReplicaRequest is the request for the AddReplica RPC.
+message AddReplicaRequest {
+  // partition_key identifies the partition to add a replica to.
+  RaftPartitionKey partition_key = 1;
+  // target_storage is the name of the storage where the new replica should be created.
+  string target_storage = 2;
+  // target_address is the network address of the target storage.
+  string target_address = 3;
+  // replica_type specifies whether to add the replica as a voter or learner.
+  ReplicaID.ReplicaType replica_type = 4;
+}
+
+// AddReplicaResponse is the response for the AddReplica RPC.
+message AddReplicaResponse {
+  // new_replica_id contains details of the newly added replica.
+  ReplicaID new_replica_id = 1;
+  // partition_info contains the current state of the partition after the replica was added.
+  RaftClusterInfoResponse partition_info = 2;
+  // replica_type confirms the type of replica that was added.
+  ReplicaID.ReplicaType replica_type = 3;
+}
+
+
 // GetPartitionsRequest is the request for the GetPartitions RPC.
 message GetPartitionsRequest {
   // cluster_id is the identifier of the Raft cluster to query.
@@ -164,6 +187,7 @@ message GetPartitionsRequest {
   // to reduce memory usage and improve performance.
   bool include_relative_paths = 6;
 }
+
 
 // ClusterStatistics contains aggregated statistics about the entire cluster.
 message ClusterStatistics {
@@ -252,10 +276,38 @@ message RaftClusterInfoRequest {
 
 // RaftClusterInfoResponse is the response for the GetClusterInfo RPC.
 message RaftClusterInfoResponse {
+  // ReplicaStatus contains status information about a single replica.
+  message ReplicaStatus {
+    // replica_id uniquely identifies the replica.
+    ReplicaID replica_id = 1;
+    // is_leader indicates whether this replica is currently the leader.
+    bool is_leader = 2;
+    // is_healthy indicates whether the replica is reachable and functioning.
+    bool is_healthy = 3;
+    // last_index is the index of the last log entry this replica has.
+    uint64 last_index = 4;
+    // match_index is the highest log index known to be replicated on this replica.
+    uint64 match_index = 5;
+    // state represents the Raft state of this replica (follower, candidate, leader).
+    string state = 6;
+  }
+
   // cluster_id is the identifier of the Raft cluster.
   string cluster_id = 1;
   // statistics contains aggregated cluster statistics.
   ClusterStatistics statistics = 2;
+  // partition_key identifies the partition this response describes.
+  RaftPartitionKey partition_key = 3;
+  // replicas contains information about all replicas in this partition.
+  repeated ReplicaStatus replicas = 4;
+  // leader_id is the member ID of the current leader, 0 if no leader.
+  uint64 leader_id = 5;
+  // term is the current Raft term for this partition.
+  uint64 term = 6;
+  // index is the current Raft log index for this partition.
+  uint64 index = 7;
+  // relative_path is the repository path for backward compatibility.
+  string relative_path = 8;
 }
 
 // RaftService manages the sending of Raft messages to peers.
@@ -300,6 +352,16 @@ service RaftService {
   rpc GetClusterInfo(RaftClusterInfoRequest) returns (RaftClusterInfoResponse) {
     option (op_type) = {
       op: ACCESSOR
+      scope_level: STORAGE
+    };
+  }
+
+  // AddReplica adds a new replica to an existing Raft partition. This is an operator-facing
+  // RPC that safely coordinates membership changes, handling config changes, remote replica
+  // initialization, and cleanup on failure. The operation can only be performed by the partition leader.
+  rpc AddReplica(AddReplicaRequest) returns (AddReplicaResponse) {
+    option (op_type) = {
+      op: MUTATOR
       scope_level: STORAGE
     };
   }
