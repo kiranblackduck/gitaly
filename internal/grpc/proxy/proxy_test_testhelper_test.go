@@ -20,10 +20,10 @@ func newListener(tb testing.TB) net.Listener {
 	return listener
 }
 
-func newBackendPinger(tb testing.TB, ctx context.Context) (*grpc.ClientConn, *interceptPinger) {
+func newBackendPinger(tb testing.TB, ctx context.Context, opts ...grpc.ServerOption) (*grpc.ClientConn, *interceptPinger) {
 	ip := &interceptPinger{}
 
-	srvr := grpc.NewServer()
+	srvr := grpc.NewServer(opts...)
 	listener := newListener(tb)
 
 	grpc_testing.RegisterTestServiceServer(srvr, ip)
