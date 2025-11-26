@@ -4,7 +4,7 @@ After=syslog.target network.target remote-fs.target nss-lookup.target mock-gitla
 Requires=mock-gitlab-api.service
 
 [Service]
-ExecStart=/opt/gitaly/bin/gitaly /var/opt/gitaly/config.toml
+ExecStart=/usr/bin/unshare --user --mount --map-root-user /opt/gitaly/bin/gitaly /var/opt/gitaly/config.toml
 ExecReload=/bin/kill -s HUP $MAINPID
 ExecStop=/bin/kill -s TERM $MAINPID
 WorkingDirectory=/var/opt/gitaly
