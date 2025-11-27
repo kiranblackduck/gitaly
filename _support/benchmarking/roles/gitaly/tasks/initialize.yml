@@ -79,6 +79,14 @@
   async: 900
   poll: 30
 
+- name: Set git as owner of repositories directory
+  file:
+    path: /mnt/git-repositories
+    owner: git
+    group: git
+    state: directory
+    recurse: yes
+
 - name: Add additional refs if required
   shell: |
     set -euo pipefail
@@ -117,14 +125,8 @@
   args:
     chdir: /mnt/git-repositories
     executable: /bin/bash
-
-- name: Set git as owner of repositories directory
-  file:
-    path: /mnt/git-repositories
-    owner: git
-    group: git
-    state: directory
-    recurse: yes
+  become: true
+  become_user: git
 
 - name: Create /src directory
   file:
