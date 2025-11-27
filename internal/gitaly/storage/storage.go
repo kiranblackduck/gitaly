@@ -138,6 +138,9 @@ type Transaction interface {
 	// and schedules the rehydrating operation to execute when the transaction commits.
 	// It stores the bucket prefix in the transaction's runRehydrating struct.
 	SetRehydratingConfig(string)
+
+	// SnapshotDriverName give the snapshot driver's name
+	SnapshotDriverName() string
 }
 
 // BeginOptions are used to configure a transaction that is being started.

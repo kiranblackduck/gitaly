@@ -13,7 +13,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	migrationid "gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/migration/id"
-	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
 )
 
@@ -32,7 +32,7 @@ func NewLeftoverFileMigration(locator storage.Locator) Migration {
 		IsDisabled: featureflag.LeftoverMigration.IsDisabled,
 		Fn: func(ctx context.Context, tx storage.Transaction, storageName string, relativePath string) error {
 			// Use snapshotFilter to match entry paths that must be kept in the repo.
-			snapshotFilter := snapshot.NewRegexSnapshotFilter()
+			snapshotFilter := filter.NewRegexSnapshotFilter(ctx)
 			storagePath, err := locator.GetStorageByName(ctx, storageName)
 			if err != nil {
 				return fmt.Errorf("resolve storage path: %w", err)
@@ -54,6 +54,7 @@ func NewLeftoverFileMigration(locator storage.Locator) Migration {
 				}
 
 				srcAbsPath := filepath.Join(tx.FS().Root(), path)
+				srcAbsPathInOriginal := filepath.Join(storagePath, path)
 				targetAbsPath := filepath.Join(storagePath, LostFoundPrefix, path)
 
 				if snapshotFilter.Matches(fileRelPath) {
@@ -68,9 +69,16 @@ func NewLeftoverFileMigration(locator storage.Locator) Migration {
 					}
 				}
 
-				if err := linkToGarbageFolder(srcAbsPath, targetAbsPath, dirEntry.IsDir()); err != nil {
-					return fmt.Errorf("process leftover file: %w", err)
+				if tx.SnapshotDriverName() == "stacked-overlayfs" {
+					if err := linkToGarbageFolder(srcAbsPathInOriginal, targetAbsPath, dirEntry.IsDir()); err != nil {
+						return fmt.Errorf("process leftover file: %w", err)
+					}
+				} else {
+					if err := linkToGarbageFolder(srcAbsPath, targetAbsPath, dirEntry.IsDir()); err != nil {
+						return fmt.Errorf("process leftover file: %w", err)
+					}
 				}
+
 				if err := os.Remove(srcAbsPath); err != nil {
 					return fmt.Errorf("remove file: %w", err)
 				}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1693,6 +1694,7 @@ func TestFailedUserCommitFilesRequestDueToHooks(t *testing.T) {
 	testhelper.NewFeatureSets(
 		featureflag.GPGSigning,
 	).Run(t, testFailedUserCommitFilesRequestDueToHooks)
+
 }
 
 func testFailedUserCommitFilesRequestDueToHooks(t *testing.T, ctx context.Context) {
@@ -1710,8 +1712,13 @@ func testFailedUserCommitFilesRequestDueToHooks(t *testing.T, ctx context.Contex
 	actionsRequest2 := actionContentRequest("My content")
 	hookContent := []byte("#!/bin/sh\nprintenv | grep -e GL_ID -e GL_USERNAME | sort | paste -sd ' ' -\nexit 1")
 
+	overlayfsLock := sync.Mutex{}
 	for _, hookName := range GitlabPreHooks {
 		t.Run(hookName, func(t *testing.T) {
+			overlayfsLock.Lock()
+			gittest.CleanUpOverlayFsSnapshotLowerDir(t, cfg, repoProto.GetRelativePath(), nil)
+			overlayfsLock.Unlock()
+
 			gittest.WriteCustomHook(t, repoPath, hookName, hookContent)
 
 			stream, err := client.UserCommitFiles(ctx)

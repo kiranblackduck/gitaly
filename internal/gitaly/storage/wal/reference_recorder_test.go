@@ -420,7 +420,10 @@ func TestRecorderRecordReferenceUpdates(t *testing.T) {
 			snapshotRoot := filepath.Join(storageRoot, "snapshot")
 			stateDir := t.TempDir()
 			entry := NewEntry(stateDir)
-			recorder, err := NewReferenceRecorder(t.TempDir(), entry, snapshotRoot, relativePath, gittest.DefaultObjectHash.ZeroOID)
+
+			recorder, err := NewReferenceRecorder(t.TempDir(), entry, snapshotRoot, relativePath, gittest.DefaultObjectHash.ZeroOID, func(file string) (string, error) {
+				return file, nil
+			})
 			require.NoError(t, err)
 
 			for _, refTX := range setupData.referenceTransactions {
@@ -431,7 +434,7 @@ func TestRecorderRecordReferenceUpdates(t *testing.T) {
 				}
 			}
 
-			require.NoError(t, recorder.StagePackedRefs())
+			require.NoError(t, recorder.StagePackedRefs(func(file string) (string, error) { return file, nil }))
 
 			require.Nil(t, setupData.expectedError)
 			testhelper.ProtoEqual(t, setupData.expectedOperations, entry.operations)

@@ -68,6 +68,7 @@ func TestApplyOperations(t *testing.T) {
 			walEntryDirectory,
 			walEntry.Operations(),
 			tx,
+			false,
 		)
 	}))
 

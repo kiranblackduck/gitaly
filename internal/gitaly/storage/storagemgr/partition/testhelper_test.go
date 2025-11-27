@@ -636,6 +636,12 @@ func RequireRepositories(tb testing.TB, ctx context.Context, cfg config.Cfg, sto
 		relativePath, err := filepath.Rel(storagePath, path)
 		require.NoError(tb, err)
 
+		// TODO overlayfs hack
+		// ignore stacked-overlayfs dir
+		if strings.HasPrefix(relativePath, "stacked-overlayfs") {
+			return nil
+		}
+
 		actualRelativePaths = append(actualRelativePaths, relativePath)
 		return nil
 	}))
@@ -1247,6 +1253,7 @@ func runTransactionTest(t *testing.T, ctx context.Context, tc transactionTestCas
 			WithRaftConfig(setup.Config.Raft),
 			WithRaftFactory(raftFactory),
 			WithOffloadingSink(setup.OffloadSink),
+			WithSnapshotDriver(testhelper.GetWALDriver()),
 		)
 
 		// transactionManager is the current TransactionManager instance.

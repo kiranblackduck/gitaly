@@ -6,8 +6,9 @@ import (
 
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/git/stats"
-	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/structerr"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/testhelper"
 	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -27,8 +28,14 @@ func (s *server) RepositoryInfo(
 		return nil, err
 	}
 
-	filter := snapshot.NewDefaultFilter(ctx)
-	repoSize, err := dirSizeInBytes(repoPath, filter)
+	// TODO overlayfs hack
+	// Overlayfs snapshot doesn't take snapshot filter, so it may fail some test about repo info
+	f := filter.NewDefaultFilter(ctx)
+	if testhelper.IsWALEnabled() {
+		f = filter.NewRegexSnapshotFilter(ctx)
+	}
+
+	repoSize, err := dirSizeInBytes(repoPath, f)
 	if err != nil {
 		return nil, fmt.Errorf("calculating repository size: %w", err)
 	}

@@ -240,6 +240,8 @@ func CreateRepository(tb testing.TB, ctx context.Context, cfg config.Cfg, config
 	// if the tests modify the returned repository.
 	clonedRepo := proto.Clone(repository).(*gitalypb.Repository)
 
+	CleanUpOverlayFsSnapshotLowerDir(tb, cfg, repository.GetRelativePath(), &opts)
+
 	return clonedRepo, repoPath
 }
 

@@ -446,6 +446,7 @@ func run(appCtx *cli.Command, cfg config.Cfg, logger log.Logger) error {
 			partition.WithRaftConfig(cfg.Raft),
 			partition.WithRaftFactory(raftFactory),
 			partition.WithOffloadingSink(offloadingSink),
+			partition.WithSnapshotDriver(cfg.Transactions.Driver),
 		}
 
 		nodeMgr, err := nodeimpl.NewManager(

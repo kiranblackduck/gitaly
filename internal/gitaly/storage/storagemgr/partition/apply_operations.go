@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 // during an earlier interrupted attempt to apply the log entry. Similarly ErrNotExist is ignored
 // when removing directory entries. We can be stricter once log entry application becomes atomic
 // through https://gitlab.com/gitlab-org/gitaly/-/issues/5765.
-func applyOperations(ctx context.Context, sync func(context.Context, string) error, storageRoot, walEntryDirectory string, operations []*gitalypb.LogEntry_Operation, db keyvalue.ReadWriter) error {
+func applyOperations(ctx context.Context, sync func(context.Context, string) error, storageRoot, walEntryDirectory string, operations []*gitalypb.LogEntry_Operation, db keyvalue.ReadWriter, useCopy bool) error {
 	// dirtyDirectories holds all directories that have been dirtied by the operations.
 	// As files have already been synced to the disk when the log entry was written, we
 	// only need to sync the operations on directories.
@@ -34,13 +35,42 @@ func applyOperations(ctx context.Context, sync func(context.Context, string) err
 			}
 
 			destinationPath := string(op.GetDestinationPath())
-			if err := os.Link(
-				filepath.Join(basePath, string(op.GetSourcePath())),
-				filepath.Join(storageRoot, destinationPath),
-			); err != nil && !errors.Is(err, fs.ErrExist) {
-				return fmt.Errorf("link: %w", err)
-			}
 
+			if useCopy {
+				// TODO overlayfs hack
+				// Overlayfs will have cross device link error if directly link to merged layer
+				// so use copy to workaround.
+				// There are other options:
+				// - write to a temp dir and make that temp dir
+				sourceFile, err := os.Open(filepath.Join(basePath, string(op.GetSourcePath())))
+				if err != nil {
+					return err
+				}
+				defer sourceFile.Close()
+
+				// Create destination file
+				destFile, err := os.Create(filepath.Join(storageRoot, destinationPath))
+				if err != nil {
+					return err
+				}
+				defer destFile.Close()
+
+				// Copy content
+				_, err = io.Copy(destFile, sourceFile)
+				if err != nil {
+					return err
+				}
+
+				// Flush to disk
+				return destFile.Sync()
+			} else {
+				if err := os.Link(
+					filepath.Join(basePath, string(op.GetSourcePath())),
+					filepath.Join(storageRoot, destinationPath),
+				); err != nil && !errors.Is(err, fs.ErrExist) {
+					return fmt.Errorf("link: %w", err)
+				}
+			}
 			// Sync the parent directory of the newly created directory entry.
 			dirtyDirectories[filepath.Dir(destinationPath)] = struct{}{}
 		case *gitalypb.LogEntry_Operation_CreateDirectory_:

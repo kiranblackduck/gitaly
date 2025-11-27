@@ -11,4 +11,8 @@ type FileSystem interface {
 	RelativePath(relativePath string) string
 	// Closes closes the file system and releases resources associated with it.
 	Close() error
+	// PathForStageFile returns the path where a file should be staged within the snapshot.
+	PathForStageFile(relativePath string) string
+
+	DriverName() string
 }

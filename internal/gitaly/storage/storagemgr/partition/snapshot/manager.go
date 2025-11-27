@@ -18,7 +18,17 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/featureflag"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
+	//=======
+	//	"gitlab.com/gitlab-org/gitaly/v16/internal/featureflag"
+	//	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage"
+	//	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
+	//	"gitlab.com/gitlab-org/gitaly/v16/internal/gitaly/storage/storagemgr/partition/snapshot/filter"
+	//	"gitlab.com/gitlab-org/gitaly/v16/internal/log"
+	//>>>>>>> cd4ccd7f2 (snapshot: Introduce pluggable driver architecture for snapshot creation)
 	"golang.org/x/sync/errgroup"
 )
 
@@ -71,6 +81,9 @@ type Manager struct {
 	// both shared and exclusive snapshots, and is mainly used as a
 	// performance debugging metric.
 	activeSnapshotsPerKey map[string]int
+	// driver is the snapshot driver used to create directory snapshots.
+	driver driver.Driver
+
 	// mutex covers access to sharedSnapshots.
 	mutex sync.Mutex
 	// activeSharedSnapshots tracks all of the open shared snapshots
@@ -97,12 +110,21 @@ type Manager struct {
 	deletionWorkers *errgroup.Group
 }
 
-// NewManager returns a new Manager that creates snapshots from storageDir into workingDir.
-func NewManager(logger log.Logger, storageDir, workingDir string, metrics ManagerMetrics) (*Manager, error) {
+// NewManager returns a new Manager that creates snapshots from storageDir into workingDir using the specified driver.
+func NewManager(logger log.Logger, storageDir, workingDir, driverName string, metrics ManagerMetrics) (*Manager, error) {
 	const maxInactiveSharedSnapshots = 25
 	cache, err := lru.New[string, *sharedSnapshot](maxInactiveSharedSnapshots)
 	if err != nil {
 		return nil, fmt.Errorf("new lru: %w", err)
+	}
+
+	if driverName == "" {
+		driverName = driver.DefaultDriverName
+	}
+
+	driver, err := driver.NewDriver(driverName, storageDir, logger)
+	if err != nil {
+		return nil, fmt.Errorf("create snapshot driver: %w", err)
 	}
 
 	deletionWorkers := &errgroup.Group{}
@@ -113,6 +135,7 @@ func NewManager(logger log.Logger, storageDir, workingDir string, metrics Manage
 		storageDir:                 storageDir,
 		workingDir:                 workingDir,
 		activeSnapshotsPerKey:      make(map[string]int),
+		driver:                     driver,
 		activeSharedSnapshots:      make(map[storage.LSN]map[string]*sharedSnapshot),
 		maxInactiveSharedSnapshots: maxInactiveSharedSnapshots,
 		inactiveSharedSnapshots:    cache,
@@ -346,16 +369,16 @@ func (mgr *Manager) Close() error {
 	return mgr.deletionWorkers.Wait()
 }
 
-func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, stats snapshotStatistics, relativePaths []string) {
-	mgr.metrics.snapshotCreationDuration.Observe(stats.creationDuration.Seconds())
-	mgr.metrics.snapshotDirectoryEntries.Observe(float64(stats.directoryCount + stats.fileCount))
+func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, stats driver.SnapshotStatistics, relativePaths []string) {
+	mgr.metrics.snapshotCreationDuration.Observe(stats.CreationDuration.Seconds())
+	mgr.metrics.snapshotDirectoryEntries.Observe(float64(stats.DirectoryCount + stats.FileCount))
 
 	fields := log.Fields{
 		"snapshot": map[string]any{
 			"exclusive":       exclusive,
-			"duration_ms":     float64(stats.creationDuration) / float64(time.Millisecond),
-			"directory_count": stats.directoryCount,
-			"file_count":      stats.fileCount,
+			"duration_ms":     float64(stats.CreationDuration) / float64(time.Millisecond),
+			"directory_count": stats.DirectoryCount,
+			"file_count":      stats.FileCount,
 		},
 	}
 
@@ -373,9 +396,9 @@ func (mgr *Manager) logSnapshotCreation(ctx context.Context, exclusive bool, sta
 }
 
 func (mgr *Manager) newSnapshot(ctx context.Context, relativePaths []string, readOnly bool) (*snapshot, error) {
-	snapshotFilter := NewDefaultFilter(ctx)
+	snapshotFilter := filter.NewDefaultFilter(ctx)
 	if readOnly && featureflag.SnapshotFilter.IsEnabled(ctx) {
-		snapshotFilter = NewRegexSnapshotFilter()
+		snapshotFilter = filter.NewRegexSnapshotFilter(ctx)
 	}
 
 	return newSnapshot(ctx,
@@ -384,6 +407,8 @@ func (mgr *Manager) newSnapshot(ctx context.Context, relativePaths []string, rea
 		relativePaths,
 		snapshotFilter,
 		readOnly,
+		mgr.driver,
+		mgr.currentLSN,
 	)
 }
 
@@ -428,10 +453,79 @@ func (mgr *Manager) logDryRunStatistics(ctx context.Context, stats RepositorySta
 	}).InfoContext(ctx, "collected dry-run snapshot statistics")
 }
 
+// PendUpperLayer link an upper layer to <storage root>+"stacked-overlayfs"+/relativepath/appendedLSN/pending/
+func (mgr *Manager) PendUpperLayer(upperLayerPath, originalRelativePath string, lsn storage.LSN) error {
+	if mgr.driver.Name() == "stacked-overlayfs" {
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "pending")
+		if err := os.MkdirAll(pendingUpperLayerPath, mode.Directory); err != nil {
+			return fmt.Errorf("create pending upper layer layer directory: %w", err)
+		}
+		if err := filepath.Walk(upperLayerPath, func(path string, info fs.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			relativePath, err := filepath.Rel(upperLayerPath, path)
+			if err != nil {
+				return fmt.Errorf("pending layer link: %w", err)
+			}
+			targetPath := filepath.Join(pendingUpperLayerPath, relativePath)
+			if info.IsDir() {
+				if err := os.MkdirAll(targetPath, mode.Directory); err != nil {
+					return err
+				}
+				return nil
+			}
+			if err := os.Link(path, targetPath); err != nil {
+				return err
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("pending layer: %w", err)
+		}
+	}
+	return nil
+}
+
+// SealUpperLayer seals an overlayfs pending upper layer
+func (mgr *Manager) SealUpperLayer(originalRelativePath string, lsn storage.LSN) error {
+	if mgr.driver.Name() == "stacked-overlayfs" {
+		// seal layer
+		pendingUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "pending")
+		if _, err := os.Stat(pendingUpperLayerPath); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				// If the pending dir doesn't exist, it can be a repo creation
+				return nil
+			}
+			return fmt.Errorf("check pending upper layer: %w", err)
+		}
+		sealedUpperLayerPath := filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String(), "sealed")
+		if err := os.MkdirAll(filepath.Dir(sealedUpperLayerPath), mode.Directory); err != nil {
+			return fmt.Errorf("create sealed layer directory: %w", err)
+		}
+
+		if err := os.Rename(pendingUpperLayerPath, sealedUpperLayerPath); err != nil {
+			return fmt.Errorf("seal upper layer: %w", err)
+		}
+
+		fd, err := os.Open(filepath.Join(mgr.storageDir, "stacked-overlayfs", originalRelativePath, lsn.String()))
+		if err != nil {
+			return fmt.Errorf("open stacked overlayfs: %w", err)
+		}
+		defer fd.Close()
+
+		err = fd.Sync() // Force journal commit NOW
+		if err != nil {
+			return fmt.Errorf("sync stacked overlayfs: %w", err)
+		}
+		mgr.logger.Info(fmt.Sprintf("sealed upper layer: %s, %s", originalRelativePath, lsn.String()))
+	}
+	return nil
+}
+
 // WalkPathForStats walks a repository path and counts files and directories
 // without creating any snapshots or hard links.
 func WalkPathForStats(ctx context.Context, repositoryPath string, stats *RepositoryStatistics) error {
-	filter := NewDefaultFilter(ctx)
+	filter := filter.NewDefaultFilter(ctx)
 
 	// Check if the repository exists
 	if _, err := os.Stat(repositoryPath); err != nil {

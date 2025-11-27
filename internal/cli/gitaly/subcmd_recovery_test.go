@@ -348,6 +348,7 @@ Available WAL backup entries: up to LSN: %s`,
 				partition.WithRepoFactory(localrepo.NewFactory(logger, locator, gitCmdFactory, catfileCache)),
 				partition.WithMetrics(partition.NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))),
 				partition.WithRaftConfig(cfg.Raft),
+				partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 			}
 
 			storageMgr, err := storagemgr.NewStorageManager(
@@ -661,6 +662,7 @@ Successfully processed log entries up to LSN: %s`,
 				partition.WithRepoFactory(localrepo.NewFactory(logger, locator, gitCmdFactory, catfileCache)),
 				partition.WithMetrics(partition.NewMetrics(housekeeping.NewMetrics(cfg.Prometheus))),
 				partition.WithRaftConfig(cfg.Raft),
+				partition.WithSnapshotDriver(testhelper.GetWALDriver()),
 			}
 
 			storageMgr, err := storagemgr.NewStorageManager(

@@ -22,7 +22,7 @@ import (
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/keyvalue/databasemgr"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/mode"
 	logmgr "gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/log"
-	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/helper"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/testhelper"
@@ -1028,7 +1028,7 @@ func TestStorageManager(t *testing.T) {
 				readOnlyDir := filepath.Join(stagingDir, "read-only-dir")
 				require.NoError(t, os.Mkdir(readOnlyDir, mode.Directory))
 				require.NoError(t, os.WriteFile(filepath.Join(readOnlyDir, "file-to-remove"), nil, mode.File))
-				require.NoError(t, storage.SetDirectoryMode(readOnlyDir, snapshot.ModeReadOnlyDirectory))
+				require.NoError(t, storage.SetDirectoryMode(readOnlyDir, driver.ModeReadOnlyDirectory))
 
 				// We don't have any steps in the test as we're just asserting that StorageManager initializes
 				// correctly and removes read-only directories in staging directory.

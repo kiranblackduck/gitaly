@@ -11,6 +11,7 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot"
+	"gitlab.com/gitlab-org/gitaly/v18/internal/gitaly/storage/storagemgr/partition/snapshot/driver"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/grpc/protoregistry"
 	"gitlab.com/gitlab-org/gitaly/v18/internal/log"
 	"gitlab.com/gitlab-org/gitaly/v18/middleware"
@@ -215,7 +216,7 @@ func collectDryRunStatsForRPC(ctx context.Context, logger log.Logger, registry *
 	}()
 
 	// Create a minimal snapshot manager for dry-run statistics
-	manager, err := snapshot.NewManager(logger, storagePath, tempDir, snapshot.ManagerMetrics{})
+	manager, err := snapshot.NewManager(logger, storagePath, tempDir, driver.DeepClone, snapshot.ManagerMetrics{})
 	if err != nil {
 		return fmt.Errorf("new snapshot manager: %w", err)
 	}
