@@ -1155,6 +1155,13 @@ func (mgr *TransactionManager) commit(ctx context.Context, transaction *Transact
 		defer transaction.metrics.commitQueueDepth.Dec()
 		defer prometheus.NewTimer(mgr.metrics.commitQueueWaitSeconds).ObserveDuration()
 
+		mgr.logger.WithField("commit_queue_depth", mgr.metrics.commitQueueDepthInt).InfoContext(ctx, "waiting to commit")
+
+		mgr.metrics.commitQueueDepthInt++
+		defer func() {
+			mgr.metrics.commitQueueDepthInt--
+		}()
+
 		select {
 		case mgr.admissionQueue <- transaction:
 			transaction.admitted = true
@@ -2170,7 +2177,9 @@ func (mgr *TransactionManager) applyLogEntry(ctx context.Context, lsn storage.LS
 	mgr.mutex.Unlock()
 
 	// This might take a while, it should better wait out side of mutex lock.
+	s := trace.StartRegion(ctx, "waitForActiveSnapshotters")
 	previousLock.activeSnapshotters.Wait()
+	s.End()
 
 	mgr.mutex.Lock()
 	delete(mgr.snapshotLocks, previousLSN)

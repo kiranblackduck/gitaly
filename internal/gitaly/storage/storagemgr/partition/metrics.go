@@ -109,6 +109,7 @@ type ManagerMetrics struct {
 	housekeeping                            *housekeeping.Metrics
 	snapshot                                snapshot.ManagerMetrics
 	commitQueueDepth                        prometheus.Gauge
+	commitQueueDepthInt                     int
 	commitQueueWaitSeconds                  prometheus.Observer
 	readBeginDurationSeconds                prometheus.Observer
 	writeBeginDurationSeconds               prometheus.Observer
